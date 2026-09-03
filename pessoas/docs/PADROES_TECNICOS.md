@@ -1,0 +1,161 @@
+# Padrões técnicos
+
+> Como construir, não o quê construir. O "quê" vem do `CONTEXTO_MDCA.md` e das specs em `specs/`. O que nunca muda está em `specs/000-constituicao.md` — este documento pode evoluir por PR normal (não precisa da mesma unanimidade da constituição), mas mudar um padrão aqui depois que o código já existe tem custo real: discuta antes de trocar.
+
+## 0. Como este documento se relaciona com SDD e com o backlog
+
+- O backlog (`MDCA_Pessoas_Requisitos (1).docx`, épicos/US, MoSCoW, pontos, releases MVP/Fase 2/Fase 3) decide **o quê** construir e **em que ordem**.
+- SDD (`CONTEXTO_MDCA.md` §11) formaliza **cada item** do backlog antes do código: `spec.md` → `plano.md` → `tarefas.md` → código.
+- Este documento define **como** o código é escrito, testado e revisado, para qualquer spec.
+- Numeração de spec segue o épico que ela cobre (`001-cadastro-usuario-acesso` = EP-01). Uma spec pode cobrir mais de uma US do mesmo épico; não crie uma spec por US isoladamente — com 6 pessoas isso é overhead sem ganho de coordenação real.
+- **Caminho rápido para épico pequeno** (≲ 8 pontos no backlog, ex.: EP-08 Benefícios, EP-11 Alertas): `plano.md` e `tarefas.md` podem virar uma seção só dentro do próprio `spec.md`, em vez de três arquivos separados. Épicos estruturantes (EP-01 a EP-07, que definem schema compartilhado) mantêm os três documentos completos.
+
+## 1. Stack (decidida — ver `CONTEXTO_MDCA.md` §8 para a topologia de hospedagem)
+
+### Backend
+
+| Camada | Escolha | Por quê |
+|---|---|---|
+| Linguagem | Python 3.12 | Já decidido pela turma. |
+| Framework web | FastAPI | Já decidido. |
+| ORM | SQLAlchemy 2.x (estilo declarativo) | Padrão de fato com FastAPI; integra direto com Alembic. |
+| Migrations | Alembic, escopado ao schema Postgres `pessoas` (`version_table_schema="pessoas"`, `target_metadata` com `schema="pessoas"` nos models) | Já decidido (constituição §3). O Postgres é compartilhado com o financeiro (mesma instância, schema separado) — ver `../../CONTRATO-PROJETO-CICLO.md`; migration deste módulo nunca cria/altera nada fora do schema `pessoas`. |
+| Validação/serialização | Pydantic v2 | Nativo do FastAPI; schemas em `backend/app/schemas/`. |
+| Config | `pydantic-settings`, lida de variável de ambiente | Nunca `os.environ` espalhado pelo código — um único `Settings` em `backend/app/core/config.py`. |
+| Autenticação | OAuth2 password flow + **um único JWT de acesso**, sem refresh token, expiração generosa (8-12h, cobre um turno) | Simples, documentado, suficiente para "só equipe interna". Fluxo de refresh token bem feito (armazenamento, invalidação em logout, rotação) é fonte clássica de retrabalho num time de 6 sem necessidade real na elicitação — reavaliar só se aparecer uso contínuo por múltiplos dias sem novo login. |
+| Hash de senha | `passlib[bcrypt]` | Caminho mais documentado com FastAPI; evita reinventar. |
+| Proteção de login | Rate limit no endpoint de autenticação (ex.: `slowapi`) | Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
+| Cliente de storage (R2) | `boto3` (R2 é compatível com S3) | Mesma API do guia de referência. |
+| Testes | `pytest` + `pytest-asyncio` + `httpx` (`TestClient`) | Padrão do ecossistema FastAPI. |
+| Lint + format | `ruff` (lint) + `ruff format` (formatação) | Uma ferramenta só, reduz configuração e discussão de estilo em code review (constituição §8: formatação nunca é assunto de review). |
+| Type checking | `mypy`, recomendado mas não bloqueante no CI inicialmente | Ganha valor conforme o código cresce; não travar o MVP nisso. |
+| Dependências | `requirements.txt` (prod) + `requirements-dev.txt` (dev/test) | Compatível com deploy via buildpacks (`gcloud run deploy --source .`, sem Dockerfile) — Poetry exigiria passo extra de export. |
+
+### Frontend
+
+| Camada | Escolha | Por quê |
+|---|---|---|
+| Framework | React 18 + TypeScript | Maior familiaridade entre estudantes de Engenharia de Software hoje; muita documentação para onboarding rápido de voluntário/aluno novo. |
+| Build | Vite | Build command simples para o Cloudflare Pages (`npm run build`, saída `dist/`). |
+| Roteamento | React Router | Padrão de fato em SPA React. |
+| Dados do servidor | TanStack Query (React Query) | Cache e revalidação de chamadas à API sem estado global manual. |
+| Formulários | React Hook Form + Zod | Validação no frontend espelhando os schemas Pydantic do backend. |
+| Estilo | Tailwind CSS | Utilitário, rápido para interface responsiva (NFR: uso provável em celular durante chamada). |
+| Testes | Vitest + Testing Library | Integra nativamente com Vite. |
+| Lint + format | ESLint + Prettier | Padrão do ecossistema; formatação também não é assunto de review aqui. |
+| Estado global | Evitar biblioteca dedicada (Redux etc.) | React Query cobre estado de servidor; `Context` só para sessão/auth. Não introduzir gerenciador de estado global sem uma necessidade concreta que apareça no código. |
+
+Nenhuma dessas escolhas de frontend/backend estava travada por nenhum documento anterior — são recomendação para fechar o padrão hoje. Se alguém discordar com razão técnica, é PR de discussão neste arquivo, não desvio silencioso no código.
+
+### Esqueleto de pastas do frontend
+
+Com 6 pessoas mexendo em telas diferentes ao mesmo tempo, definir isso agora evita que cada um invente sua própria convenção de onde fica a integração com a API:
+
+```
+frontend/src/
+  api/          # cliente HTTP (fetch/axios) + hooks do TanStack Query, um arquivo por recurso (criancas.ts, matriculas.ts...)
+  components/   # componentes reutilizáveis, sem lógica de negócio
+  pages/        # uma pasta por tela/rota
+  hooks/        # hooks compartilhados que não são de API
+  types/        # tipos TypeScript compartilhados, espelhando os schemas Pydantic do backend
+```
+
+### Segurança adicional em trânsito
+
+Conexão com o Postgres (Neon) sempre com TLS obrigatório (`sslmode=require` na `DATABASE_URL`). Não adicionar criptografia de coluna adicional (ex.: para CPF, endereço) na v1 — decisão aceita dado o prazo do semestre; revisitar se a MDCA ou uma auditoria formal exigir mais.
+
+### Role de banco do módulo financeiro (instância compartilhada)
+
+A role/usuário Postgres do backend deste módulo (`pessoas`) tem acesso total só ao schema `pessoas`. A role do financeiro recebe `GRANT SELECT` **só** em `pessoas.projeto` e `pessoas.ciclo` — nunca acesso amplo ao schema `pessoas` (onde moram `crianca`, `familia`, `atendimento_conteudo`). Esse GRANT é uma migration deste módulo, revisada com mais cuidado que uma migration comum por afetar outro time — ver `../../CONTRATO-PROJETO-CICLO.md`.
+
+### Upload de arquivo — fora do esqueleto inicial
+
+Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentimento/documentação sem exigir upload do arquivo. Quando o upload real entrar (Fase 2/3), construir **uma vez só** um serviço de storage reutilizável (`backend/app/services/storage.py`: gera URL assinada de upload e de leitura via `boto3`/R2, sempre atrás da mesma checagem de RBAC do recurso dono do arquivo) — não implementar upload separadamente em cada spec que precisar dele (consentimento, documentos de RH).
+
+## 2. Contrato de API
+
+- Prefixo de versão: `/api/v1/...`.
+- Recursos REST no plural, em português, espelhando o vocabulário do domínio: `/api/v1/criancas`, `/api/v1/ciclos`, `/api/v1/matriculas`.
+- Verbos: `GET` (leitura), `POST` (criação), `PATCH` (atualização parcial). `DELETE` é **raramente exposto** — RN01/RN13 dizem que registro nunca é excluído; "desativar" é um `PATCH` de status, não um `DELETE`. Onde `DELETE` fizer sentido (ex.: cancelar algo que nunca chegou a existir de fato), justifique na spec.
+- Erro em formato consistente:
+  ```json
+  { "erro": { "codigo": "string_estavel", "mensagem": "texto para humano", "detalhes": [] } }
+  ```
+- Paginação por envelope, parâmetros em português:
+  ```
+  GET /api/v1/criancas?pagina=1&tamanho=20
+  { "itens": [...], "total": 137, "pagina": 1, "tamanho": 20 }
+  ```
+- Datas: sempre UTC, formato ISO 8601 (`2026-09-01T00:00:00Z`) no armazenamento e na API. Conversão de fuso é responsabilidade do frontend. Lembrete de RN07: **data da atividade** (`data`) e **data do registro** (`criado_em`/`registrado_em`) são sempre campos distintos quando a entidade permitir lançamento retroativo.
+- Autenticação via header `Authorization: Bearer <token>`. Toda dependência de autorização confere `usuario.ativo` a cada requisição — revogar acesso (US-04) precisa ser imediato, não esperar o token expirar.
+- Documentação automática do FastAPI (`/docs`, `/redoc`) disponível em dev/staging; em produção, atrás de autenticação ou desabilitada — nunca pública, mesmo sendo "só documentação", porque expõe o formato de dados de criança.
+- Endpoint que gera URL assinada de storage (consentimento, documento de RH) passa pela **mesma checagem de RBAC** do recurso a que o arquivo pertence — a URL assinada não é uma exceção de autorização, só uma forma de servir o binário.
+
+## 3. Convenções de nomenclatura de código
+
+- Python: `snake_case` para funções/variáveis/módulos, `PascalCase` para classes.
+- TypeScript: `camelCase` para variáveis/funções, `PascalCase` para componentes e tipos.
+- Nome de domínio (entidade, campo de negócio) em português nos dois lados — `crianca`, `matricula`, `dataNascimento`. Nome técnico (utilitário, infra) em inglês — já definido na constituição §8.
+- Um router por domínio no backend (`backend/app/routers/criancas.py`, `matriculas.py`...), espelhando os épicos do backlog.
+
+## 4. Git e Pull Request
+
+- Commits em português, formato `tipo(escopo): descrição breve` (inspirado em Conventional Commits). Tipos: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`. Exemplo: `feat(matriculas): impede duplicidade de matrícula no mesmo ciclo`.
+- Branch por spec: `feat/NNN-nome-da-spec`; correção pontual: `fix/NNN-descricao-curta`.
+- Título do PR referencia a spec: `[001] Cadastro de usuários e RBAC`.
+- Descrição do PR lista os critérios de aceite da spec atendidos por aquele PR (não precisa fechar a spec inteira num só PR — PR pequeno é preferível, conforme constituição §8).
+- Checklist mínimo antes de pedir revisão: lint limpo, testes novos/alterados passando, migration incluída quando há mudança de schema, nenhum segredo no diff.
+- Uma migration por PR; migration já mergeada nunca é editada — correção vira migration nova.
+
+## 5. CI (mínimo esperado desde a Fase 0)
+
+- Lint: `ruff check` (backend), `eslint` (frontend).
+- Testes: `pytest` (backend), `vitest` (frontend).
+- Checagem de migration: `alembic upgrade head` roda sem erro contra um banco limpo (detecta migration quebrada ou fora de ordem antes do merge).
+- Falha em qualquer um dos três bloqueia o merge.
+
+## 6. Variáveis de ambiente (nomes padronizados)
+
+Documentar sempre em `backend/.env.example` (sem valor real) quando o backend existir. Nomes já reservados para não haver divergência entre specs:
+
+```
+ENVIRONMENT=local|staging|production
+DATABASE_URL=            # sempre com sslmode=require; mesma instância do financeiro, aponta pro schema `pessoas` via search_path
+JWT_SECRET=
+JWT_EXPIRES_MINUTES=
+CORS_ALLOWED_ORIGINS=
+R2_BUCKET=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_ENDPOINT_URL=
+```
+
+`JWT_SECRET` é rotacionado manualmente (documentar o procedimento no runbook de operação da Fase 5) — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe.
+
+## 7. Testes — o que é obrigatório cobrir
+
+Não há meta de cobertura numérica arbitrária. É obrigatório ter teste automatizado para:
+
+- Toda regra de RBAC negada (ex.: `educador` tentando ler cadastro fora do seu ciclo; `coordenacao` tentando ler conteúdo psicossocial).
+- Toda operação de escrita que deve gerar entrada em `log_auditoria` — e, para entidades confidenciais, que a entrada **não** contém o conteúdo protegido (RN08).
+- Todo caminho "nunca excluir, sempre desativar/desligar" (RN01, RN13).
+- Que um usuário revogado é rejeitado no próximo request, mesmo com token ainda não expirado (checagem de `usuario.ativo`).
+- Os critérios de aceite listados na spec — se um critério não é testável, ele não deveria estar na spec (constituição/`spec.md` template, seção "Critérios de aceite").
+
+## 8. Definition of Ready / Definition of Done
+
+**Ready** (pode começar a implementar):
+- `spec.md` existe e foi revisada por quem vai mexer no schema compartilhado.
+- Dependências (outras specs/US listadas no backlog) estão prontas, ou a spec justifica explicitamente por que seguir sem elas.
+- Perguntas em aberto da spec que bloqueiam a implementação foram respondidas pelo cliente (não pelo time).
+
+**Done**:
+- Todos os critérios de aceite da spec têm teste automatizado passando.
+- Migration (se houver) revisada por PR, aplicável a partir de um banco limpo.
+- CI verde (lint, testes, migration check).
+- RBAC verificado no backend para o recurso novo (não só no frontend).
+- Auditoria gerada onde a spec exige (RN09/RN14).
+
+## 9. Personas
+
+Toda spec usa os papéis definidos em `docs/PERSONAS.md` — não redefina um ator novo dentro de uma spec sem atualizar aquele arquivo primeiro.

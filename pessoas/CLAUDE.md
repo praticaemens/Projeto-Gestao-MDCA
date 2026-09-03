@@ -1,0 +1,39 @@
+# Instruções para agentes de codificação neste módulo (pessoas)
+
+Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aqui) e `financeiro/`. Se você chegou aqui a partir da raiz, releia o `CLAUDE.md` raiz primeiro. Leia **[CONTEXTO_MDCA.md](./CONTEXTO_MDCA.md)** inteiro antes de qualquer tarefa neste módulo — este arquivo é só um resumo operacional.
+
+## Regra de fronteira com o módulo financeiro
+
+- **Nunca crie ou altere tabela fora do schema Postgres `pessoas`.** O schema `financeiro` é do outro time — nem leitura direta faz sentido a partir do código deste módulo, exceto onde `../CONTRATO-PROJETO-CICLO.md` explicitamente permitir.
+- `Projeto` e `Ciclo` são dados por este módulo para o financeiro consumir (referência cruzada de schema, não API). Qualquer mudança de campo/tipo neles é mudança de contrato — ver `../CONTRATO-PROJETO-CICLO.md` antes de alterar.
+- Nunca modele campo financeiro (orçamento, verba, nota fiscal) dentro de `pessoas` — isso vive inteiramente em `financeiro`.
+
+## Regras inegociáveis
+
+- **Não escreva código sem spec aprovada** em `specs/`. Se pedirem implementação sem spec, ofereça escrever a spec primeiro (modelo em `CONTEXTO_MDCA.md` §11.4).
+- **Não invente regra de negócio.** Caso não coberto pela spec vira "Pergunta em aberto" — não vira suposição.
+- **Nunca** dado real da MDCA em dev/teste — só dados fictícios. **Nunca** endpoint sem autenticação. **Nunca** bucket público. **Nunca** commitar `.env`/segredo. **Nunca** logar dado pessoal (nome, endereço, documento) em log de aplicação (stdout, exceções). `log_auditoria` é exceção deliberada e controlada a essa regra — ver constituição §1.
+- Autorização é sempre verificada no **backend**, nunca só escondendo botão no frontend. Revogação de acesso é imediata: toda rota confere `usuario.ativo` a cada requisição, não só na emissão do token.
+- Toda escrita relevante gera **auditoria** (RN09): quem, o quê, quando. **Exceção:** auditoria de `atendimento_conteudo` nunca inclui o texto do atendimento, só o metadado (RN08) — nem para `admin`.
+- Criança/família/pessoal **nunca é excluído** — só desativado/desligado, com data e motivo (RN01, RN13).
+- Schema só muda por **migration Alembic versionada, via PR revisado** — nunca editar migration já aplicada, nunca `CREATE TABLE IF NOT EXISTS` solto no startup.
+- Stack já decidida (§8): FastAPI + Postgres/Neon + Cloudflare Pages/R2 + Cloud Run. Não é ponto de discussão. Bibliotecas específicas e convenções de código: `docs/PADROES_TECNICOS.md`.
+
+## Fluxo (SDD)
+
+`spec.md` (o quê/por quê) → `plano.md` (como) → `tarefas.md` (execução) → código. Specs vivem em `specs/NNN-nome/`, numeradas pelo épico do backlog que cobrem. `specs/000-constituicao.md` tem os princípios que nunca mudam.
+
+## Onde estão as coisas
+
+- `CONTEXTO_MDCA.md` — domínio, regras de negócio (RN01–RN14), modelo de dados proposto, permissões, riscos.
+- `MDCA_Pessoas_Requisitos (1).docx` + `MDCA_Pessoas_Requisitos_Correcoes.docx` — backlog completo (épicos, user stories, spikes, priorização). Fonte do "o quê" antes de virar spec.
+- `specs/` — specs por funcionalidade, numeradas por épico.
+- `docs/PADROES_TECNICOS.md` — stack detalhada, contrato de API, convenções de nomenclatura, git/PR, CI, variáveis de ambiente, Definition of Ready/Done.
+- `docs/PERSONAS.md` — lista fechada de atores/papéis; use-a na seção "Permissões" de toda spec nova.
+- `backend/app/` — `core` (config/segurança), `models`, `schemas` (Pydantic), `routers` (um por domínio), `services`, `auth`.
+- `backend/migrations/`, `backend/seeds/` (gerador de dados fictícios), `backend/tests/`.
+- `frontend/src/`.
+
+## Convenções rápidas
+
+Domínio em português, técnico em inglês. Tabelas singular/snake_case dentro do schema `pessoas`, PK `id`, timestamps `criado_em`/`atualizado_em`. API REST plural, versionada (`/api/v1/criancas`). Branch por spec, com prefixo do módulo (monorepo compartilhado com financeiro): `feat/pessoas/NNN-nome`. Formatação é assunto de linter/CI, não de review. Detalhes completos em `docs/PADROES_TECNICOS.md`.

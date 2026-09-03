@@ -1,6 +1,6 @@
 # Projeto MDCA — Módulo de Gestão de Pessoas
 
-> **Como usar este documento:** ele é o contexto-raiz do projeto. Se você é um agente de codificação (Claude Code) iniciando uma sessão neste repositório, leia-o inteiro antes de escrever qualquer linha. Ele contém o domínio, as restrições legais, as decisões de arquitetura já tomadas e a metodologia de trabalho acordada (SDD). Onde houver conflito entre este documento e uma instrução pontual do usuário, **pergunte** em vez de assumir.
+> **Como usar este documento:** ele é o contexto-raiz do **módulo de gestão de pessoas** — um dos dois módulos deste monorepo (o outro é `financeiro/`, ver `../README.md` e `../CONTRATO-PROJETO-CICLO.md`). Se você é um agente de codificação (Claude Code) iniciando uma sessão neste módulo, leia-o inteiro antes de escrever qualquer linha. Ele contém o domínio, as restrições legais, as decisões de arquitetura já tomadas e a metodologia de trabalho acordada (SDD). Onde houver conflito entre este documento e uma instrução pontual do usuário, **pergunte** em vez de assumir.
 
 ---
 
@@ -8,7 +8,7 @@
 
 Estamos construindo uma plataforma web para a **MDCA — Movimento pelos Direitos da Criança e do Adolescente**, uma OSC sem fins lucrativos de Porto Alegre/RS, como projeto da disciplina de Prática em Engenharia de Software (PUCRS).
 
-A necessidade original relatada pela ONG foi *"controlar e monitorar projetos e iniciativas executados internamente e junto a parceiros"*. Depois da elicitação, o escopo foi dividido em dois módulos. **Este repositório trata exclusivamente do módulo de gestão de pessoas.**
+A necessidade original relatada pela ONG foi *"controlar e monitorar projetos e iniciativas executados internamente e junto a parceiros"*. Depois da elicitação, o escopo foi dividido em dois módulos. **Esta pasta (`pessoas/`) trata exclusivamente do módulo de gestão de pessoas** — o financeiro é outro módulo, de outra equipe, no mesmo repositório (`financeiro/`).
 
 **O sistema precisa responder, na prática, a perguntas como:**
 
@@ -21,6 +21,8 @@ A necessidade original relatada pela ONG foi *"controlar e monitorar projetos e 
 ---
 
 ## 2. O cliente
+
+> Endereço, horário e detalhes de voluntariado remoto abaixo vêm do material institucional público da MDCA (site institucional), não da elicitação direta — fonte permitida pelas premissas do backlog (`MDCA_Pessoas_Requisitos (1).docx` §8), mas vale menos que informação confirmada pela representante da MDCA se algum dia divergirem.
 
 **MDCA — Movimento pelos Direitos da Criança e do Adolescente**
 Av. Antônio Carvalho, 535 — Jardim Carvalho, Porto Alegre/RS
@@ -38,7 +40,7 @@ Trabalha com equipe fixa pequena e **voluntariado rotativo**, inclusive remoto (
 
 ## 3. Escopo
 
-### 3.1. Dentro do escopo (este repositório)
+### 3.1. Dentro do escopo (este módulo)
 
 - Cadastro de **crianças e adolescentes**
 - Cadastro de **famílias e responsáveis legais**
@@ -52,6 +54,7 @@ Trabalha com equipe fixa pequena e **voluntariado rotativo**, inclusive remoto (
 - **Trilha de auditoria** (log de quem fez o quê)
 - **Alertas por data** e visualização de tarefas por prazo
 - **Exportação completa** dos dados
+- **Cadastro de funcionários e voluntários** (dados pessoais, admissionais e documentação — RH), substituindo as fichas de papel hoje usadas. Adicionado por revisão cruzada com o material institucional da MDCA (ver `MDCA_Pessoas_Requisitos_Correcoes.docx`, EP-13). Não se confunde com o cadastro de **usuário do sistema** (acesso), que é outra entidade — ver spec 001.
 
 ### 3.2. Fora do escopo (outro módulo / outra equipe)
 
@@ -61,14 +64,15 @@ Trabalha com equipe fixa pequena e **voluntariado rotativo**, inclusive remoto (
 - Fontes de recurso e conciliação bancária
 - Gestão de editais e propostas
 
-> **Importante:** o módulo financeiro existe e é feito por outra equipe. O ponto de costura entre os dois é a entidade **Projeto/Ciclo**, que é compartilhada conceitualmente. Não implemente nada financeiro aqui, mas **não modele Projeto de um jeito que impeça o financeiro de pendurar dados nele depois**.
+> **Importante:** o módulo financeiro existe, é feito por outra equipe, e vive no mesmo repositório (`../financeiro/`) e no mesmo banco Postgres, em schema separado (`financeiro`, vs. `pessoas` aqui). O ponto de costura entre os dois é a entidade **Projeto/Ciclo** — este módulo é dono dela; o financeiro referencia `pessoas.projeto`/`pessoas.ciclo` por chave estrangeira entre schemas, nunca escreve nelas. O contrato completo (campos garantidos, o que pode mudar, o que não pode) está em `../CONTRATO-PROJETO-CICLO.md` — qualquer mudança em `Projeto`/`Ciclo` passa por lá antes de virar migration. Não implemente nada financeiro aqui.
 
 ---
 
 ## 4. Contexto organizacional (afeta decisões técnicas)
 
-- **Duas turmas grandes trabalhando juntas (~40 pessoas).** Isso significa: convenções explícitas valem mais que elegância; qualquer coisa que exija coordenação fina entre muitas pessoas vai falhar.
-- **A divisão é por fatia vertical de domínio**, não por camada. Cada time entrega da tela ao banco. Não existe "time de frontend" e "time de backend".
+- **Este módulo (gestão de pessoas) é desenvolvido por uma equipe de 6 pessoas.** É o tamanho de time que efetivamente mexe no schema `pessoas` e neste código — as regras de disciplina de schema/migration/spec valem por boa prática de qualquer forma, mas o risco de "muita gente pisando no mesmo schema sem perceber" aqui é moderado, não extremo.
+- **O módulo financeiro é um projeto à parte, de outra equipe**, dentro da mesma disciplina (Prática em Engenharia de Software, ~40 pessoas na turma como um todo, divididas em várias frentes). Ele compartilha este repositório e o mesmo banco Postgres (schemas separados) com o módulo de pessoas — decisão tomada para simplificar a coordenação entre os dois times sem forçar um schema único. A integração de dados (além da referência a Projeto/Ciclo) segue sendo trabalho futuro — ver §3.2 e `../CONTRATO-PROJETO-CICLO.md`.
+- **A divisão dentro da equipe é por fatia vertical de domínio quando fizer sentido**, não necessariamente por camada — mas com 6 pessoas, é aceitável que a mesma pessoa toque frontend e backend da própria funcionalidade sem que isso vire regra rígida.
 - **O semestre acaba.** O sistema precisa sobreviver sem seus autores. Isso torna documentação, exportação de dados e transferência de contas requisitos de primeira classe, não boas intenções.
 - **Contas de serviço devem ficar em nome da MDCA**, com e-mail institucional — nunca no e-mail pessoal de um aluno.
 
@@ -80,7 +84,7 @@ Tudo abaixo veio de conversa direta com a representante da MDCA. É informação
 
 ### 5.1. Projetos
 
-- Existem pelo menos dois tipos: **(a)** edital lançado por governo ou empresa, ao qual a ONG submete proposta; **(b)** projeto da casa, idealizado internamente, para o qual buscam patrocinadores. Um terceiro tipo foi mencionado mas não registrado — **pergunta em aberto**.
+- Existem pelo menos dois tipos: **(a)** edital lançado por governo ou empresa, ao qual a ONG submete proposta; **(b)** projeto da casa, idealizado internamente, para o qual buscam patrocinadores. Um terceiro tipo foi mencionado mas não registrado. **Decisão da equipe:** seguir a implementação com apenas esses dois tipos (`edital_externo`, `projeto_da_casa`); o terceiro tipo não bloqueia o desenvolvimento — ver §5.6 #1 e §9.3.
 - Projetos **duram cerca de um ano** e **podem ser renovados**.
 - Quando renovam, **pode ser o mesmo projeto** — não um projeto novo.
 - **Existe pelo menos um projeto que se mantém anualmente.**
@@ -122,14 +126,20 @@ Tudo abaixo veio de conversa direta com a representante da MDCA. É informação
 
 Registre aqui as respostas quando chegarem. Não invente valores para nenhuma delas.
 
-1. Qual é o **terceiro tipo de projeto**?
+1. Qual é o **terceiro tipo de projeto**? Ainda não sabemos — **não bloqueia o desenvolvimento**: seguimos com os dois tipos conhecidos (`edital_externo`, `projeto_da_casa`) e o valor `a_definir` fica reservado para quando a resposta chegar (§9.3). Não modelar como enum fechado de forma que impeça adicionar um terceiro valor depois.
 2. Cesta básica vai para a **família** ou para a **criança**? (Caso de irmãos em projetos diferentes.)
-3. De onde veio o número **20 anos**? Suspeita: norma de conselho profissional sobre guarda de prontuário psicológico. Se for isso, o prazo pode se aplicar **só ao registro psicossocial**, e não a todo o cadastro.
+3. ~~De onde veio o número 20 anos?~~ **Parcialmente respondido pelo cliente.** Duas coisas diferentes aqui — não misturar:
+   - **Fato confirmado pela MDCA:** os 20 anos de guarda são uma exigência do governo, e a organização afirma ter permissão legal para reter os dados por esse período. Não temos, neste repositório, a citação exata da norma — se for necessária para a documentação acadêmica do projeto, é informação a buscar com a coordenação, não a inventar aqui.
+   - **Ainda não respondido:** se o prazo vale para **todo o cadastro** ou só para o **prontuário psicossocial** — essa é exatamente a pergunta original do SPIKE-02 do backlog, e continua sem resposta explícita do cliente. **Decisão de trabalho da equipe, não fato confirmado:** até haver resposta, tratamos os 20 anos como aplicáveis de forma geral (ver §7.2), por ser a leitura mais conservadora — mas se o cliente confirmar depois que é só o psicossocial, os demais dados voltam a ter prazo de guarda em aberto.
+   
+   Isso **eleva a prioridade dos requisitos de segurança da seção 7.1** de qualquer forma: reter dado sensível de criança por duas décadas aumenta a superfície e o custo de qualquer vazamento — nenhuma das regras de segurança da constituição (`specs/000-constituicao.md` §1) é negociável em nome de prazo ou conveniência.
 4. Presença no papel é por **falta de sinal/dispositivo** na sala, ou por **hábito**? Define se precisamos de registro offline.
 5. Com que frequência a coordenação senta no computador? (Define se alerta no portal funciona.)
 6. Quando um psicólogo sai da ONG, **quem herda o acesso** ao histórico dele?
 7. Existe **prazo após o qual um cadastro pode ser eliminado** a pedido do responsável?
 8. Quantas pessoas há na coordenação, e alguém já usou algum sistema antes?
+9. **Como impedir (ou pelo menos detectar de forma mais forte) que um `admin` conceda acesso indevido a si mesmo ("conta fantasma")?** Decisão da equipe por ora: não implementar controle técnico adicional na v1 — confiamos que quem tem papel `admin` não vai abusar disso, e a criação de qualquer usuário (inclusive pelo próprio admin) já fica registrada, com autor e momento, em `log_auditoria` (RN09/RN14), que ninguém consegue editar ou apagar. Melhoria barata a considerar sem esperar spec própria: notificar automaticamente (e-mail para lista institucional da MDCA) sempre que um usuário `admin` for criado ou promovido — não exige workflow de segundo aprovador. Revisitar controle mais forte (ex.: segundo aprovador) mais adiante, se a MDCA achar necessário.
+10. **O que acontece aos dados depois de vencidos os 20 anos de retenção (§7.2)?** Anonimização, purga, ou continuam retidos indefinidamente? Não foi perguntado ao cliente ainda — registrar como lacuna reconhecida, não decidir por suposição.
 
 ---
 
@@ -146,11 +156,13 @@ Estas regras já estão decididas e devem ser respeitadas na implementação.
 | RN05 | Matrícula vincula **criança ↔ ciclo**, com data de entrada e possível data de saída. |
 | RN06 | Presença é sempre relativa a uma **sessão** (data concreta de um ciclo), não a um projeto genérico. |
 | RN07 | **Data da atividade** e **data do registro** são campos distintos. Registro retroativo é normal e esperado. |
-| RN08 | O **conteúdo** do atendimento psicossocial é visível apenas ao papel `psicologo`. O **metadado** (que houve atendimento, com quem, quando) é visível à coordenação. |
-| RN09 | Toda escrita relevante gera **registro de auditoria** com usuário, ação, entidade, identificador e momento. |
+| RN08 | O **conteúdo** do atendimento psicossocial é visível apenas ao papel `psicologo`. O **metadado** (que houve atendimento, com quem, quando) é visível à coordenação. **Isso vale também para a auditoria (RN09):** uma alteração em `atendimento_conteudo` gera entrada em `log_auditoria` só com o metadado da alteração (quem, quando) — o texto anterior/novo do conteúdo **nunca** entra em `detalhes_json`. Sem essa exceção, a auditoria genérica furaria a confidencialidade pela porta dos fundos. |
+| RN09 | Toda escrita relevante gera **registro de auditoria** com usuário, ação, entidade, identificador e momento. Para entidades não confidenciais, `detalhes_json` pode registrar valor anterior/novo de campos alterados — **isso é uma exceção deliberada e controlada** à proibição de logar dado pessoal (§7.1): vale só para `log_auditoria` (tabela de negócio, RBAC restrito, mesma política de retenção do dado de origem), nunca para log de aplicação (stdout, exceções, logs de request/response), que continua proibido de conter nome/endereço/documento sem exceção. |
 | RN10 | Consentimento do responsável legal é vinculado ao cadastro e pode ser **revogado**. |
-| RN11 | Cadastro pode ter estado **"aguardando aprovação externa"** (ex.: CRAS) — que não bloqueia o registro, mas bloqueia a matrícula. |
+| RN11 | Cadastro pode ter estado **"aguardando aprovação externa"** (ex.: CRAS) — que não bloqueia o registro, mas bloqueia a matrícula. **Nota de rastreabilidade:** os critérios de aceite originais de US-10/US-11 no backlog só previam um alerta, sem bloqueio; a correção ao backlog (`MDCA_Pessoas_Requisitos_Correcoes.docx` §5) reescreveu a US-11 para alinhar com esta RN, em vez de a RN ter sido revista. O comportamento de bloqueio em si ainda não foi confirmado explicitamente pelo cliente por escrito neste repositório — **SPIKE-04 segue em aberto** exatamente sobre em que situações a admissão depende de aprovação externa. Tratar como regra de trabalho da equipe até confirmação. |
 | RN12 | Um ciclo tem **dias de ocorrência** próprios; sessões são geradas a partir deles. |
+| RN13 | Funcionário ou voluntário **nunca é excluído**, apenas desligado, com data e motivo. Extensão da RN01 ao cadastro de pessoal (`MDCA_Pessoas_Requisitos_Correcoes.docx`). |
+| RN14 | O **log de auditoria é imutável** — nenhum papel, incluindo `admin`, pode editar ou apagar um registro de auditoria já gravado. (Derivada dos critérios de aceite de US-03; formalizada na spec 001.) |
 
 ---
 
@@ -175,9 +187,11 @@ Este é o requisito que mais restringe o projeto. Estamos lidando com **dados pe
 
 Volume não é problema: 150 crianças/ano × 20 anos são poucos milhares de registros de pessoa e algumas centenas de milhares de linhas de presença. Cabe em qualquer Postgres gratuito.
 
-Os problemas reais são dois:
+**Base legal confirmada pelo cliente** (ver pergunta em aberto #3, §5.6): os 20 anos são uma exigência do governo, e a MDCA afirma ter permissão legal para essa guarda. **O escopo do prazo (todo o cadastro vs. só o prontuário psicossocial) não foi confirmado** — é o próprio SPIKE-02, ainda em aberto. Por ora, decisão de trabalho da equipe (não fato do cliente): aplicar o prazo de forma geral, por ser a leitura mais conservadora, revisando se o cliente responder de outra forma. Se a citação legal exata for necessária para a documentação acadêmica do projeto, é algo a buscar com a coordenação — este repositório registra a confirmação do cliente, não substitui um parecer jurídico.
 
-1. **Base legal.** Confirmar com o cliente de onde vem o prazo (ver pergunta em aberto #3). É provável que 20 anos se apliquem só ao prontuário psicossocial.
+Isso não elimina os dois problemas reais, só muda a natureza do primeiro:
+
+1. **Segurança, não mais base legal, é o ponto crítico.** Com a retenção confirmada por 20 anos, o sistema vai guardar dado sensível de criança por muito mais tempo do que o ciclo de vida do próprio time que o constrói. Isso **não reduz** nenhuma das regras da seção 7.1 — ao contrário, é o motivo pelo qual elas são inegociáveis (ver também `specs/000-constituicao.md` §1). Segurança é prioridade deste projeto, não um item de backlog entre outros.
 2. **Sobrevivência do sistema.** Prometer guarda de 20 anos num sistema mantido por estudantes é irresponsável **a menos que** exista exportação completa em formato aberto, executável pela própria coordenação, sem depender de ninguém do time. Isso é `Must`.
 
 ### 7.3. Outros
@@ -202,6 +216,8 @@ A stack foi **definida pela turma** seguindo o guia do Prof. Filipo Novo Mór ("
 
 Todos os serviços têm camada gratuita permanente.
 
+> **O banco Postgres (Neon) é compartilhado com o módulo financeiro** — um projeto Neon só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Cloud Run próprio) — só o banco é a mesma instância.
+
 ### 8.1. O que herdar do guia
 
 - A topologia inteira (Pages + Cloud Run + Neon + R2)
@@ -218,7 +234,7 @@ O guia foi escrito para um cadastro de produtos didático. Três padrões dele s
 |---|---|---|
 | `--allow-unauthenticated` + `allow_origins=["*"]` sem login | Deixa qualquer pessoa da internet ler e escrever dados de criança | Autenticação obrigatória; CORS restrito à origem do Pages |
 | Bucket R2 público (`r2.dev subdomain`) | O próprio guia avisa para nunca usar com dado sigiloso | Bucket privado + URL assinada de curta duração. Melhor ainda: adiar upload de arquivo na v1 |
-| `CREATE TABLE IF NOT EXISTS` no startup | Não aplica alterações de schema; com ~40 devs cada banco vira um diferente | **Migrations versionadas (Alembic)**, revisadas por PR |
+| `CREATE TABLE IF NOT EXISTS` no startup | Não aplica alterações de schema; sem migration, cada ambiente diverge silenciosamente do outro | **Migrations versionadas (Alembic)**, revisadas por PR |
 
 ### 8.3. Ajuste compatível
 
@@ -228,11 +244,11 @@ O Cloudflare Pages suporta build. Basta preencher *Build command* e *Build outpu
 
 | Ambiente | Onde | Dados |
 |---|---|---|
-| Local | Docker Compose com Postgres | Fictícios (seed) |
+| Local | `../docker-compose.yml` (raiz do monorepo) com Postgres único, schemas `pessoas`+`financeiro` | Fictícios (seed) |
 | Staging | Cloud Run + Neon (branch/projeto separado) | Fictícios |
 | Produção | Cloud Run + Neon | Reais, só após entrega |
 
-**Ninguém desenvolve apontando para o banco compartilhado.**
+**Ninguém desenvolve apontando para o banco de staging/produção.** ("Compartilhado" aqui é sobre dev vs. staging/prod — não confundir com o compartilhamento schema-a-schema com o financeiro, que é o modelo normal em todo ambiente.)
 
 ---
 
@@ -240,17 +256,26 @@ O Cloudflare Pages suporta build. Basta preencher *Build command* e *Build outpu
 
 Ponto de partida, não verdade final. Domínio nomeado em **português** (é o vocabulário do cliente e da turma); termos técnicos em inglês.
 
-### 9.1. Identidade e acesso
+### 9.1. Organização, identidade e acesso
 
 ```
-usuario           (id, nome, email, ativo, criado_em)
+organizacao       (id, nome, eixos_atuacao, capacidade_maxima_atendimento,
+                   horario_funcionamento)
+
+usuario           (id, nome, email, senha_hash, ativo, criado_em)
 papel             (id, codigo, descricao)
 usuario_papel     (usuario_id, papel_id)
 log_auditoria     (id, usuario_id, acao, entidade, entidade_id,
                    ocorrido_em, detalhes_json)
 ```
 
-Papéis previstos: `admin`, `coordenacao`, `educador`, `psicologo`.
+`organizacao` guarda os parâmetros institucionais (US-01) — eixos de atuação, capacidade máxima, horário — usados como referência em painéis e relatórios de outras specs. Deliberadamente uma linha só (singleton): a MDCA é uma organização.
+
+Papéis previstos: `admin`, `coordenacao`, `educador`, `psicologo`. (Persona `Administrativo/RH`, do épico EP-13, ainda não tem papel de acesso mapeado — spec futura decide se reaproveita um papel existente ou cria um novo.)
+
+### 9.1.1. Pessoal (RH) — modelo pendente
+
+`funcionario`, `voluntario` e os documentos associados (EP-13) ainda não têm modelo de dados formal — depende de spec própria. Não inventar campos aqui; os campos citados no backlog (CPF, RG, PIS, CTPS, etc.) são um ponto de partida do cliente, não um schema aprovado.
 
 ### 9.2. Pessoas
 
@@ -332,6 +357,7 @@ entrega_beneficio (id, ciclo_id, familia_id, crianca_id,
 
 | Recurso | admin | coordenacao | educador | psicologo |
 |---|---|---|---|---|
+| Parâmetros institucionais (`organizacao`) | CRUD | leitura | leitura | leitura |
 | Cadastro de criança | CRUD | CRUD | leitura | leitura |
 | Família / responsáveis | CRUD | CRUD | leitura | leitura |
 | Fila de espera | CRUD | CRUD | — | — |
@@ -352,7 +378,7 @@ Observe que **nem `admin` vê o conteúdo psicossocial**. Isso é intencional e 
 
 ## 11. Metodologia: SDD (Spec-Driven Development)
 
-Adotamos desenvolvimento guiado por especificação. Com ~40 pessoas, a especificação escrita é o único mecanismo de coordenação que escala — e é também o que torna o trabalho com agentes de codificação previsível.
+Adotamos desenvolvimento guiado por especificação. Com uma equipe de 6 pessoas trabalhando com agentes de codificação, sobre um domínio de dado sensível (criança/adolescente) e um sistema que precisa sobreviver ao fim do semestre, a especificação escrita é o que torna o comportamento esperado verificável e o trabalho do agente previsível — sem depender de decisão tácita de quem escreveu o código.
 
 ### 11.1. O princípio
 
@@ -371,19 +397,21 @@ Cada etapa é revisada antes da seguinte. O ganho maior está entre 1 e 2: é on
 
 ### 11.3. Onde as specs vivem
 
+Numeração segue o épico do backlog que a spec cobre (ver `docs/PADROES_TECNICOS.md` §0) — não a ordem de implementação nem uma spec por User Story:
+
 ```
 specs/
-  000-constituicao.md          # princípios inegociáveis do projeto
-  001-cadastro-crianca/
+  000-constituicao.md            # princípios inegociáveis do projeto
+  001-cadastro-usuario-acesso/   # EP-01 — fundação, usuários, RBAC, auditoria
     spec.md
     plano.md
     tarefas.md
-  002-fila-espera/
-  003-projetos-e-ciclos/
-  004-matriculas/
-  005-presencas/
-  006-psicossocial/
-  007-auditoria/
+  002-projetos-e-ciclos/         # EP-02
+  003-fila-espera/               # EP-03
+  004-cadastro-crianca-familia/  # EP-04
+  005-matriculas/                # EP-05
+  006-frequencia/                # EP-06
+  007-psicossocial/              # EP-07
 ```
 
 A **constituição** contém o que nunca muda: as regras de proteção de dados da seção 7.1, a exigência de autorização no backend, a proibição de dado real em desenvolvimento, a obrigatoriedade de migrations versionadas.
@@ -425,7 +453,7 @@ O que ainda depende do cliente.
 - **Não invente regra de negócio.** Se a spec não cobre um caso, registre em "Perguntas em aberto" e pergunte.
 - **Não altere schema fora de migration.** Toda mudança de banco é uma migration nova; migration já aplicada nunca é editada.
 - **Não relaxe segurança para destravar tarefa.** Se um endpoint não funciona por causa de autenticação, corrija a autenticação — não a remova.
-- **Prefira a solução óbvia.** O código será lido e mantido por dezenas de estudantes e depois por ninguém.
+- **Prefira a solução óbvia.** O código será lido e mantido pela equipe de 6 pessoas e, depois do semestre, por ninguém do time original.
 
 > Existem ferramentas que automatizam este fluxo (o *spec-kit* do GitHub é uma delas). Vale avaliar, mas o fluxo acima funciona só com pastas e markdown. Verifique a documentação atual antes de adotar qualquer ferramenta.
 
@@ -433,17 +461,19 @@ O que ainda depende do cliente.
 
 ## 12. Estrutura do repositório
 
+Este módulo é uma pasta dentro de um monorepo compartilhado com o financeiro — ver a raiz do repositório (`../README.md`, `../CLAUDE.md`, `../CONTRATO-PROJETO-CICLO.md`, `../docker-compose.yml`). Dentro de `pessoas/`:
+
 ```
-.
+pessoas/
 ├── CONTEXTO_MDCA.md          # este documento
-├── CLAUDE.md                 # instruções curtas para o agente
-├── docker-compose.yml        # Postgres local
+├── CLAUDE.md                 # instruções curtas para o agente, deste módulo
+├── docs/                     # PADROES_TECNICOS.md, PERSONAS.md
 ├── specs/                    # ver seção 11.3
 ├── backend/
 │   ├── main.py
 │   ├── requirements.txt
 │   ├── Procfile
-│   ├── alembic.ini
+│   ├── alembic.ini           # migrations só no schema `pessoas`
 │   ├── migrations/
 │   ├── app/
 │   │   ├── core/             # config, segurança, dependências
@@ -463,10 +493,10 @@ O que ainda depende do cliente.
 ## 13. Convenções
 
 - **Idioma:** domínio em português; termos técnicos em inglês; comentários e commits em português.
-- **Banco:** tabelas no singular e em snake_case; chave primária `id`; timestamps `criado_em` / `atualizado_em`.
-- **API:** REST, recursos no plural (`/api/criancas`), verbos HTTP padrão, erro em formato consistente.
-- **Migrations:** Alembic, numeração sequencial, uma migration por PR, nunca editar migration já aplicada. **O time de plataforma é dono do schema** — migration só entra via PR revisado.
-- **Branches:** `main` protegida; feature branch por spec (`feat/001-cadastro-crianca`).
+- **Banco:** todas as tabelas deste módulo vivem no schema Postgres `pessoas` (compartilhado por instância, não por schema, com o financeiro — ver `../CONTRATO-PROJETO-CICLO.md`). Tabelas no singular e em snake_case; chave primária `id`; timestamps `criado_em` / `atualizado_em`.
+- **API:** REST, recursos no plural e versionados (`/api/v1/criancas`), verbos HTTP padrão, erro em formato consistente. (Versionamento `/v1` decidido em `docs/PADROES_TECNICOS.md`, como refinamento posterior a esta seção.)
+- **Migrations:** Alembic, numeração sequencial, uma migration por PR, nunca editar migration já aplicada. **Este módulo é dono único do schema `pessoas`** — migration só entra via PR revisado pelo time de pessoas; nunca cria/altera nada no schema `financeiro`.
+- **Branches:** `main` protegida; feature branch por spec, com prefixo do módulo: `feat/pessoas/001-cadastro-usuario-acesso`.
 - **PR:** pequeno, com referência à spec, revisão obrigatória.
 - **Formatação:** linter e formatter rodando no CI. Formatação nunca é assunto de code review.
 - **Segredos:** só em variável de ambiente. Nenhuma credencial no repositório, nem em exemplo.
@@ -475,20 +505,24 @@ O que ainda depende do cliente.
 
 ## 14. Plano de execução
 
-### Fase 0 — Plataforma (bloqueia todo o resto)
+> Nota sobre pontos do MVP: o roadmap do backlog (`MDCA_Pessoas_Requisitos (1).docx` §7) soma 122 pontos de MVP, calculados **antes** de `MDCA_Pessoas_Requisitos_Correcoes.docx` introduzir o EP-13 (RH). US-43, US-44, US-45 e US-47 (todas Must/MVP) somam mais 18 pontos. **O MVP real é ~140 pontos**, não 122 — planejar a capacidade da equipe de 6 pessoas por esse número, não pelo do roadmap original.
 
-Entregue pelo time de infraestrutura antes de qualquer time de domínio começar:
+### Fase 0 — Plataforma
 
-- [ ] Repositório com estrutura, `.gitignore`, README de setup
-- [ ] `docker-compose.yml` com Postgres local
-- [ ] Alembic configurado; primeira migration: `usuario`, `papel`, `usuario_papel`, `log_auditoria`
+Com 6 pessoas, transformar a Fase 0 inteira num gate único antes de liberar o resto do time é caro — é essencialmente um produto de plataforma completo para 1-2 pessoas construírem sozinhas. Ela se divide em duas partes:
+
+**0a — Esqueleto mínimo (bloqueia o resto, mantenha curto):**
+- [ ] Estrutura do módulo, README de setup (`docker-compose.yml` com Postgres já existe na raiz do monorepo, compartilhado com o financeiro — nada a criar aqui)
+- [ ] Alembic configurado, escopado ao schema `pessoas`; primeira migration: `organizacao`, `usuario`, `papel`, `usuario_papel`, `log_auditoria`
 - [ ] Autenticação ponta a ponta, com um endpoint protegido de exemplo
-- [ ] Middleware/dependência de autorização por papel
-- [ ] Registro automático de auditoria
+- [ ] Middleware/dependência de autorização por papel (incluindo checagem de `usuario.ativo` por requisição)
 - [ ] CI: lint, testes, migration check
-- [ ] Staging no ar, mesmo com tela vazia
-- [ ] Gerador de dados fictícios (150 crianças, famílias, projetos, presenças)
 - [ ] `specs/000-constituicao.md` escrita
+
+**0b — Pode rodar em paralelo à Fase 1, feito por quem sobrar da Fase 0a:**
+- [ ] Registro automático de auditoria (a dependência básica de RN09 pode nascer em 0a; consolidar cobertura em 0b)
+- [ ] Staging no ar
+- [ ] Gerador de dados fictícios (150 crianças, famílias, projetos, presenças)
 
 ### Fase 1 — Núcleo
 
@@ -496,15 +530,26 @@ Projeto → Ciclo → Dia de atividade. Tudo depende disso.
 
 ### Fase 2 — Paralelizável
 
-Cadastro de criança/família · Fila de espera · Matrículas
+Cadastro de criança/família · Fila de espera · Matrículas · Papel de acesso do Administrativo/RH (decisão bloqueia a spec de EP-13, ver `docs/PERSONAS.md`)
 
 ### Fase 3
 
-Presenças · Psicossocial · Benefícios
+Presenças · Psicossocial · Benefícios · Cadastro de funcionários/voluntários (EP-13, sem upload de documento ainda — ver decisão abaixo)
 
 ### Fase 4
 
 Alertas e prazos · Exportação completa · Indicadores agregados
+
+### Decisão de escopo: upload de arquivo fica fora do MVP
+
+O backlog marca US-30 (consentimento assinado) e US-45 (documentos de RH) como Must/MVP, mas a própria adaptação do guia de referência (§8.2) recomenda adiar upload de arquivo — bucket privado + URL assinada é trabalho real, não detalhe de uma spec de domínio. **Decisão da equipe:** MVP registra o **metadado** de consentimento e de documentação (quem assinou/entregou, quando, tipo) sem exigir o upload do arquivo escaneado; `arquivo_ref` fica no schema como campo nulo desde já, para não migrar depois. Upload real (bucket R2 + URL assinada) entra como funcionalidade da Fase 2/3, num único esforço de infraestrutura reaproveitado por todas as specs que precisam anexar arquivo (consentimento, documentos de RH), em vez de cada spec implementar seu próprio storage.
+
+### Risco de cronograma: ordem de corte se o semestre apertar
+
+US-39 (migração de dados reais) e US-42 (piloto em paralelo ao papel) são Must/MVP mas dependem de calendário que só se resolve nas últimas semanas do semestre — e o próprio backlog já lista qualidade dos dados históricos como risco. Ordem de corte decidida **agora**, para não decidir sob pressão na última semana:
+1. Primeiro a ser reduzido: **US-42** (piloto) vira recomendação documentada para a próxima turma, em vez de execução formal medida, se não houver tempo.
+2. Segundo: **US-39** (migração) vira um relatório de mapeamento/spike sem carga efetiva de dados reais, entregando o plano de migração em vez da migração executada.
+3. **Nunca cortar:** US-35 (exportação completa), US-40 (dados fictícios) e US-41 (transferência de contas) — são os três que impedem a MDCA de ficar dependente da equipe depois do semestre (§15).
 
 ### Fase 5 — Entrega e saída
 
@@ -519,12 +564,13 @@ Alertas e prazos · Exportação completa · Indicadores agregados
 
 | Risco | Impacto | Mitigação |
 |---|---|---|
-| Vazamento de dado de criança | Gravíssimo, legal e reputacional | Dados fictícios em dev; auth obrigatória; bucket privado; auditoria |
+| Vazamento de dado de criança | Gravíssimo, legal e reputacional | Dados fictícios em dev; auth obrigatória; bucket privado; auditoria — **prioridade elevada pela guarda confirmada de 20 anos (§5.6, §7.2)** |
 | Sistema sem mantenedor após o semestre | Alto | Exportação aberta; documentação; contas em nome da ONG |
-| 40 pessoas no mesmo schema | Alto | Dono único do schema; migration por PR |
+| Vários devs no mesmo schema | Médio | Dono único do schema; migration por PR — risco moderado com equipe de 6, mas a disciplina vale independente do tamanho do time |
 | Ferramenta exigir treinamento | Médio-alto | Interface autoexplicativa; voluntariado é rotativo |
-| Escopo crescer para o financeiro | Médio | Fronteira declarada na seção 3.2 |
+| Escopo crescer para o financeiro | Médio | Fronteira declarada na seção 3.2; integração com o módulo financeiro de outra equipe é trabalho futuro, não vira dependência de bloqueio hoje |
 | Presença sem sinal na sala | Médio | Confirmar pergunta em aberto #4 antes de decidir sobre offline |
+| Admin criar acesso indevido para si mesmo (conta fantasma) | Médio | Sem controle técnico adicional na v1 — mitigação aceita é a trilha de auditoria (RN09/RN14), que torna a criação de qualquer usuário, inclusive pelo próprio admin, rastreável e não editável. Ver §5.6, pergunta em aberto #9. |
 
 ---
 
@@ -544,3 +590,8 @@ Alertas e prazos · Exportação completa · Indicadores agregados
 | **Fila de espera** | Candidatos antes de vaga garantida |
 | **SDD** | Spec-Driven Development |
 | **Edital** | Chamada pública de financiamento à qual a ONG submete proposta |
+| **RBAC** | Role-Based Access Control — controle de acesso baseado em papéis |
+| **MVP** | Minimum Viable Product — versão mínima viável do sistema |
+| **DoD** | Definition of Done — condição de aceite que define quando uma história está pronta |
+| **Spike** | Tarefa de investigação delimitada por tempo, usada para reduzir incerteza antes do desenvolvimento (ver `MDCA_Pessoas_Requisitos (1).docx` §5) |
+| **EP** / **US** | Épico / User Story — unidades do backlog em `MDCA_Pessoas_Requisitos (1).docx`, que alimentam as specs em `specs/` |

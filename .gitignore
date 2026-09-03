@@ -1,0 +1,33 @@
+# Segredos — nunca commitar (seção 7.1 / 13 do CONTEXTO_MDCA.md)
+.env
+.env.*
+!.env.example
+env-vars.yaml
+*.pem
+*.key
+
+# Python / backend
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+.vite/
+
+# Bancos e dumps locais
+*.sql
+*.dump
+pgdata/
+
+# Editores e SO
+.vscode/
+.idea/
+.DS_Store
