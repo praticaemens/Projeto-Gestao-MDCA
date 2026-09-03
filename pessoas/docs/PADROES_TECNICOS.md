@@ -24,7 +24,7 @@
 | Config | `pydantic-settings`, lida de variável de ambiente | Nunca `os.environ` espalhado pelo código — um único `Settings` em `backend/app/core/config.py`. |
 | Autenticação | OAuth2 password flow + **um único JWT de acesso**, sem refresh token, expiração generosa (8-12h, cobre um turno) | Simples, documentado, suficiente para "só equipe interna". Fluxo de refresh token bem feito (armazenamento, invalidação em logout, rotação) é fonte clássica de retrabalho num time de 6 sem necessidade real na elicitação — reavaliar só se aparecer uso contínuo por múltiplos dias sem novo login. |
 | Hash de senha | `passlib[bcrypt]` | Caminho mais documentado com FastAPI; evita reinventar. |
-| Proteção de login | Rate limit no endpoint de autenticação (ex.: `slowapi`) | Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
+| Proteção de login | Rate limit por contador atômico no Postgres (`pessoas.limite_login`, ver `specs/001-cadastro-usuario-acesso/plano.md` §2.8/§4) — **não** `slowapi`/memória de processo | Um contador em memória (por instância) não sobrevive a múltiplas instâncias/autoscale do Cloud Run e foi descartado em revisão adversarial da spec 001. Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
 | Cliente de storage (R2) | `boto3` (R2 é compatível com S3) | Mesma API do guia de referência. |
 | Testes | `pytest` + `pytest-asyncio` + `httpx` (`TestClient`) | Padrão do ecossistema FastAPI. |
 | Lint + format | `ruff` (lint) + `ruff format` (formatação) | Uma ferramenta só, reduz configuração e discussão de estilo em code review (constituição §8: formatação nunca é assunto de review). |
@@ -68,6 +68,27 @@ Conexão com o Postgres (Neon) sempre com TLS obrigatório (`sslmode=require` na
 
 A role/usuário Postgres do backend deste módulo (`pessoas`) tem acesso total só ao schema `pessoas`. A role do financeiro recebe `GRANT SELECT` **só** em `pessoas.projeto` e `pessoas.ciclo` — nunca acesso amplo ao schema `pessoas` (onde moram `crianca`, `familia`, `atendimento_conteudo`). Esse GRANT é uma migration deste módulo, revisada com mais cuidado que uma migration comum por afetar outro time — ver `../../CONTRATO-PROJETO-CICLO.md`.
 
+**Nome da role deste módulo: `pessoas_app`** — é a conexão que o backend usa (`DATABASE_URL`). Decidido na spec 001 (`specs/001-cadastro-usuario-acesso/plano.md`), registrado aqui porque é convenção transversal, não específica daquela spec.
+
+### Reforço de banco para RN01/RN08/RN13/RN14 — obrigatório, não opcional (Definition of Done)
+
+Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa"; RN14 — log de auditoria imutável; RN08 — conteúdo psicossocial nunca vaza pela auditoria) são fortes demais para depender só de disciplina de código. Toda spec que criar a tabela relevante **precisa** fazer o seguinte na própria migration, e isso é item de checklist de PR (§4) e de Definition of Done (§8), não sugestão:
+
+- **Toda tabela de entidade "pessoa" sob RN01/RN13** (`usuario` — spec 001; e depois `crianca`, `familia`, `funcionario`, `voluntario`) recebe, na mesma migration que a cria:
+  ```sql
+  REVOKE DELETE ON pessoas.<tabela> FROM pessoas_app;
+  ```
+  `UPDATE` continua permitido — é como o "desativar"/"desligar" acontece. Teste de regressão obrigatório no CI daquela spec: conectar como `pessoas_app` e verificar que `DELETE` falha por permissão (pega o caso de uma migration futura rodar `GRANT ALL ON ALL TABLES IN SCHEMA pessoas` sem lembrar da exceção).
+- **`log_auditoria`** (criada uma vez, na spec 001) já nasce com:
+  ```sql
+  REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;
+  GRANT INSERT, SELECT ON pessoas.log_auditoria TO pessoas_app;
+  ```
+  com o mesmo teste de regressão. Nenhuma spec futura recria isso — só a spec 001 tem essa migration.
+- **Toda tabela de conteúdo confidencial** (hoje, só `atendimento_conteudo`, spec 007) tem seu nome adicionado à constante `ENTIDADES_CONFIDENCIAIS` em `backend/app/services/auditoria.py` **na mesma PR** que cria a tabela — é isso que faz `registrar()` (o único ponto de escrita em `log_auditoria`, ver plano da spec 001 §5) descartar `detalhes_json` para essa entidade, independentemente do que o código do endpoint tentar passar. Use a constante compartilhada (`from app.services.auditoria import ENTIDADE_ATENDIMENTO_CONTEUDO`, não a string literal `"atendimento_conteudo"` reescrita à mão) para um erro de digitação virar erro de importação, não um vazamento silencioso. **Teste obrigatório dessa PR:** uma escrita em `atendimento_conteudo` gera entrada em `log_auditoria` com `detalhes_json IS NULL`, mesmo que o código do endpoint tente passar algo.
+- **Todo campo sensível-mas-não-confidencial** (hoje, só `usuario.senha_hash`) tem seu nome adicionado à constante `CAMPOS_NUNCA_LOGADOS` no mesmo arquivo — diferente do ponto acima (que descarta `detalhes_json` inteiro por causa da *tabela*), este filtra por *nome de campo*, então vale para qualquer tabela que um dia tiver uma coluna com esse nome. RN09 permite logar valor anterior/novo de campos alterados para entidades não confidenciais — isso não é um convite para acumular hash de senha, token de sessão, ou qualquer segredo técnico numa tabela retida por 20 anos só porque um diff genérico de campos os incluiria. Ver `specs/001-cadastro-usuario-acesso/plano.md` §5 para a implementação de referência.
+- **Nenhum endpoint expõe estatística de `pessoas.limite_login` por chave individual** (ver `specs/001-.../plano.md` §2.8) — essa tabela existe só para a decisão interna de rate limit; um endpoint que devolvesse "quantas tentativas falhas para este e-mail" viraria um oráculo de existência de conta por outra via que não o próprio login.
+
 ### Upload de arquivo — fora do esqueleto inicial
 
 Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentimento/documentação sem exigir upload do arquivo. Quando o upload real entrar (Fase 2/3), construir **uma vez só** um serviço de storage reutilizável (`backend/app/services/storage.py`: gera URL assinada de upload e de leitura via `boto3`/R2, sempre atrás da mesma checagem de RBAC do recurso dono do arquivo) — não implementar upload separadamente em cada spec que precisar dele (consentimento, documentos de RH).
@@ -90,6 +111,7 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
 - Autenticação via header `Authorization: Bearer <token>`. Toda dependência de autorização confere `usuario.ativo` a cada requisição — revogar acesso (US-04) precisa ser imediato, não esperar o token expirar.
 - Documentação automática do FastAPI (`/docs`, `/redoc`) disponível em dev/staging; em produção, atrás de autenticação ou desabilitada — nunca pública, mesmo sendo "só documentação", porque expõe o formato de dados de criança.
 - Endpoint que gera URL assinada de storage (consentimento, documento de RH) passa pela **mesma checagem de RBAC** do recurso a que o arquivo pertence — a URL assinada não é uma exceção de autorização, só uma forma de servir o binário.
+- **Qualquer middleware de log de request/response (se um dia existir) exclui, sem exceção**: o corpo de `POST /api/v1/auth/login` (contém senha em texto puro por natureza) e o header `Authorization` de toda rota (contém o JWT). A constituição §1 já proíbe logar dado pessoal em log de aplicação "sem exceção" — senha em texto puro é o caso mais grave possível dessa regra, e um middleware de log genérico adicionado depois "só para depurar mais rápido" é o jeito mais provável de violá-la sem ninguém perceber. Nenhuma spec deste projeto adiciona esse tipo de middleware sem esta exclusão já configurada.
 
 ## 3. Convenções de nomenclatura de código
 
@@ -104,7 +126,7 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
 - Branch por spec: `feat/NNN-nome-da-spec`; correção pontual: `fix/NNN-descricao-curta`.
 - Título do PR referencia a spec: `[001] Cadastro de usuários e RBAC`.
 - Descrição do PR lista os critérios de aceite da spec atendidos por aquele PR (não precisa fechar a spec inteira num só PR — PR pequeno é preferível, conforme constituição §8).
-- Checklist mínimo antes de pedir revisão: lint limpo, testes novos/alterados passando, migration incluída quando há mudança de schema, nenhum segredo no diff.
+- Checklist mínimo antes de pedir revisão: lint limpo, testes novos/alterados passando, migration incluída quando há mudança de schema, nenhum segredo no diff. Se a migration cria tabela "pessoa" (RN01/RN13) ou de conteúdo confidencial (RN08): reforço de banco/constante de §1 aplicado, com teste de regressão.
 - Uma migration por PR; migration já mergeada nunca é editada — correção vira migration nova.
 
 ## 5. CI (mínimo esperado desde a Fase 0)
@@ -137,9 +159,10 @@ R2_ENDPOINT_URL=
 Não há meta de cobertura numérica arbitrária. É obrigatório ter teste automatizado para:
 
 - Toda regra de RBAC negada (ex.: `educador` tentando ler cadastro fora do seu ciclo; `coordenacao` tentando ler conteúdo psicossocial).
-- Toda operação de escrita que deve gerar entrada em `log_auditoria` — e, para entidades confidenciais, que a entrada **não** contém o conteúdo protegido (RN08).
-- Todo caminho "nunca excluir, sempre desativar/desligar" (RN01, RN13).
+- Toda operação de escrita que deve gerar entrada em `log_auditoria` — e, para entidades confidenciais, que a entrada **não** contém o conteúdo protegido (RN08); e que campos em `CAMPOS_NUNCA_LOGADOS` (ex.: `senha_hash`) nunca aparecem em `detalhes_json`, de nenhuma entidade.
+- Todo caminho "nunca excluir, sempre desativar/desligar" (RN01, RN13) — incluindo a checagem de permissão de banco (`REVOKE DELETE`), não só o comportamento da API.
 - Que um usuário revogado é rejeitado no próximo request, mesmo com token ainda não expirado (checagem de `usuario.ativo`).
+- Rate limit de login: excede o limite por e-mail e é bloqueado (`429`); excede o limite por IP (com IPs de e-mails diferentes) e é bloqueado — os dois eixos, não só um.
 - Os critérios de aceite listados na spec — se um critério não é testável, ele não deveria estar na spec (constituição/`spec.md` template, seção "Critérios de aceite").
 
 ## 8. Definition of Ready / Definition of Done
@@ -155,6 +178,7 @@ Não há meta de cobertura numérica arbitrária. É obrigatório ter teste auto
 - CI verde (lint, testes, migration check).
 - RBAC verificado no backend para o recurso novo (não só no frontend).
 - Auditoria gerada onde a spec exige (RN09/RN14).
+- **Se a migration criar uma tabela de entidade "pessoa" (RN01/RN13) ou de conteúdo confidencial (RN08):** os reforços de banco/constante descritos em §1 "Reforço de banco para RN01/RN08/RN13/RN14" foram aplicados e têm teste de regressão — não é opcional, é parte do Done da migration, não um passo à parte.
 
 ## 9. Personas
 

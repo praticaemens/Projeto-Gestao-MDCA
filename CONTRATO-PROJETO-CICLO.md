@@ -21,7 +21,7 @@ Os dois módulos são independentes (schema próprio, backend próprio, time pr�
 | `id` | inteiro/UUID | **Sim, para sempre** | Nunca muda, nunca é reciclado, mesmo com projeto inativo. É a chave que o financeiro guarda para "este projeto" ao longo dos anos. |
 | `nome` | texto | Sim | |
 | `tipo` | enum: `edital_externo` \| `projeto_da_casa` \| `a_definir` | **Não fechado** | O terceiro tipo real ainda não foi confirmado pelo cliente (ver pergunta em aberto #1 abaixo) — o enum pode ganhar um valor novo. Não codificar lógica financeira que assuma só esses três. |
-| `eixo` | texto/enum | Sim | educação / nutrição / apoio psicossocial |
+| `eixo` | texto/enum | Sim | educação / nutrição / apoio psicossocial. **Nota para quem escrever a spec 002 (achado em revisão adversarial da spec 001):** a spec 001 criou uma tabela `eixo_atuacao`/`organizacao_eixo` (M:N) só para as necessidades de `organizacao` — **não copie esse padrão por precedente**. `projeto.eixo` já é campo escalar, estável e prometido ao financeiro nesta linha; virar M:N quebraria esse contrato (o financeiro só tem `GRANT` nas colunas de `projeto`/`ciclo`, não em `eixo_atuacao`). Se a spec 002 quiser vocabulário único entre `organizacao` e `projeto` (evitar `projeto.eixo` divergir do que `eixo_atuacao` lista), a opção que preserva a promessa acima é uma FK escalar (`projeto.eixo_atuacao_id → eixo_atuacao.id`, um valor só por projeto) — nunca uma tabela de junção. |
 | `ativo` | booleano | Sim | Nunca vira `false` por exclusão — só por desativação explícita (RN01-análogo). Projeto inativo continua existindo e sendo referenciável. |
 
 ### Tabela `pessoas.ciclo`
