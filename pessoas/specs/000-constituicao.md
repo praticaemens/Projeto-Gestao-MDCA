@@ -52,7 +52,7 @@ Se um endpoint não funciona por causa de autenticação/autorização, corrige-
 
 ## 7. O que herdar do guia de referência vs. o que não herdar
 
-A topologia (Cloudflare Pages + Cloud Run + Neon + R2), deploy via `gcloud run deploy --source .`, configuração por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór.
+A topologia (Cloudflare Pages + Cloud Run + Supabase + R2), deploy via `gcloud run deploy --source .`, configuração por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór.
 
 **Não são herdados** três padrões do guia, por serem incompatíveis com dado sensível de criança:
 

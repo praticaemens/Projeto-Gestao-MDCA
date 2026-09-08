@@ -38,7 +38,7 @@ Os dois módulos são independentes (schema próprio, backend próprio, time pr�
 
 ## Mecanismo técnico
 
-Mesma instância Postgres (`docker-compose.yml` na raiz local; um projeto Neon só em staging/produção), schemas `pessoas` e `financeiro` separados. `financeiro` lê `pessoas.projeto`/`pessoas.ciclo` via FK entre schemas ou consulta direta, com uma **role de banco somente leitura**, concedida (`GRANT SELECT`) apenas nessas duas tabelas — nunca acesso amplo ao schema `pessoas` inteiro (lá moram `crianca`, `familia`, `atendimento_conteudo`, dados protegidos por LGPD/ECA que o financeiro não tem motivo para ver). Esse GRANT é gerenciado por uma migration do módulo pessoas, revisada com atenção redobrada por afetar outro módulo.
+Mesma instância Postgres (`docker-compose.yml` na raiz local; um projeto Supabase só em staging/produção), schemas `pessoas` e `financeiro` separados. `financeiro` lê `pessoas.projeto`/`pessoas.ciclo` via FK entre schemas ou consulta direta, com uma **role de banco somente leitura**, concedida (`GRANT SELECT`) apenas nessas duas tabelas — nunca acesso amplo ao schema `pessoas` inteiro (lá moram `crianca`, `familia`, `atendimento_conteudo`, dados protegidos por LGPD/ECA que o financeiro não tem motivo para ver). Esse GRANT é gerenciado por uma migration do módulo pessoas, revisada com atenção redobrada por afetar outro módulo.
 
 Autenticação de aplicação (login humano, RBAC de `admin`/`coordenacao`/etc.) **não é compartilhada** — cada módulo mantém seu próprio `usuario`. Se o backend do financeiro precisar chamar alguma rota HTTP do backend de pessoas no futuro (além do acesso direto ao banco), isso exige um mecanismo de serviço-a-serviço próprio (API key ou client credential), ainda não definido — não inventar um agora sem necessidade concreta.
 
@@ -61,3 +61,4 @@ _(preencher conforme o contrato evoluir: data, o que mudou, quem validou de cada
 | Data | Mudança | Validado por (pessoas) | Validado por (financeiro) |
 |---|---|---|---|
 | — | Rascunho inicial, unilateral (lado pessoas) | — | — |
+| 2026-09-08 | Trocado Neon por Supabase como provedor do Postgres compartilhado. Mecanismo técnico não muda (mesma instância, mesmos schemas, mesmo GRANT SELECT) — só onde a instância mora | pessoas (a validar) | — |

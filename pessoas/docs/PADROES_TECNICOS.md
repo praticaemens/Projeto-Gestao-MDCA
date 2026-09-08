@@ -62,7 +62,7 @@ frontend/src/
 
 ### Segurança adicional em trânsito
 
-Conexão com o Postgres (Neon) sempre com TLS obrigatório (`sslmode=require` na `DATABASE_URL`). Não adicionar criptografia de coluna adicional (ex.: para CPF, endereço) na v1 — decisão aceita dado o prazo do semestre; revisitar se a MDCA ou uma auditoria formal exigir mais.
+Conexão com o Postgres (Supabase) sempre com TLS obrigatório (`sslmode=require` na `DATABASE_URL`). Não adicionar criptografia de coluna adicional (ex.: para CPF, endereço) na v1 — decisão aceita dado o prazo do semestre; revisitar se a MDCA ou uma auditoria formal exigir mais.
 
 ### Role de banco do módulo financeiro (instância compartilhada)
 

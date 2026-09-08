@@ -210,17 +210,17 @@ A stack foi **definida pela turma** seguindo o guia do Prof. Filipo Novo Mór ("
 |---|---|---|
 | Frontend | Aplicação web (build estático) | Cloudflare Pages |
 | Backend | Python + FastAPI | Google Cloud Run |
-| Banco | PostgreSQL | Neon |
+| Banco | PostgreSQL | Supabase |
 | Arquivos | Object storage S3-compatible | Cloudflare R2 |
 | Código | Git | GitHub |
 
 Todos os serviços têm camada gratuita permanente.
 
-> **O banco Postgres (Neon) é compartilhado com o módulo financeiro** — um projeto Neon só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Cloud Run próprio) — só o banco é a mesma instância.
+> **O banco Postgres (Supabase) é compartilhado com o módulo financeiro** — um projeto Supabase só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Cloud Run próprio) — só o banco é a mesma instância.
 
 ### 8.1. O que herdar do guia
 
-- A topologia inteira (Pages + Cloud Run + Neon + R2)
+- A topologia inteira (Pages + Cloud Run + Supabase + R2)
 - Deploy do backend via `gcloud run deploy --source .` (buildpacks, sem Dockerfile)
 - Frontend publicado automaticamente a cada push na `main`
 - Configuração exclusivamente por variável de ambiente
@@ -245,8 +245,8 @@ O Cloudflare Pages suporta build. Basta preencher *Build command* e *Build outpu
 | Ambiente | Onde | Dados |
 |---|---|---|
 | Local | `../docker-compose.yml` (raiz do monorepo) com Postgres único, schemas `pessoas`+`financeiro` | Fictícios (seed) |
-| Staging | Cloud Run + Neon (branch/projeto separado) | Fictícios |
-| Produção | Cloud Run + Neon | Reais, só após entrega |
+| Staging | Cloud Run + Supabase (branch/projeto separado) | Fictícios |
+| Produção | Cloud Run + Supabase | Reais, só após entrega |
 
 **Ninguém desenvolve apontando para o banco de staging/produção.** ("Compartilhado" aqui é sobre dev vs. staging/prod — não confundir com o compartilhamento schema-a-schema com o financeiro, que é o modelo normal em todo ambiente.)
 

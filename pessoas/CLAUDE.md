@@ -17,7 +17,7 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 - Toda escrita relevante gera **auditoria** (RN09): quem, o quê, quando. **Exceção:** auditoria de `atendimento_conteudo` nunca inclui o texto do atendimento, só o metadado (RN08) — nem para `admin`.
 - Criança/família/pessoal **nunca é excluído** — só desativado/desligado, com data e motivo (RN01, RN13).
 - Schema só muda por **migration Alembic versionada, via PR revisado** — nunca editar migration já aplicada, nunca `CREATE TABLE IF NOT EXISTS` solto no startup.
-- Stack já decidida (§8): FastAPI + Postgres/Neon + Cloudflare Pages/R2 + Cloud Run. Não é ponto de discussão. Bibliotecas específicas e convenções de código: `docs/PADROES_TECNICOS.md`.
+- Stack já decidida (§8): FastAPI + Postgres/Supabase + Cloudflare Pages/R2 + Cloud Run. Não é ponto de discussão. Bibliotecas específicas e convenções de código: `docs/PADROES_TECNICOS.md`.
 
 ## Fluxo (SDD)
 
