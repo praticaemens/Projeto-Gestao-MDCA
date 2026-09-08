@@ -142,7 +142,8 @@ Documentar sempre em `backend/.env.example` (sem valor real) quando o backend ex
 
 ```
 ENVIRONMENT=local|staging|production
-DATABASE_URL=            # sempre com sslmode=require; mesma instância do financeiro, aponta pro schema `pessoas` via search_path
+DATABASE_URL=            # role pessoas_app (runtime da aplicação — nunca tem CREATE no schema); sempre com sslmode=require
+DATABASE_URL_MIGRATIONS= # só o Alembic lê; role com privilégio de criar/alterar tabela (dona dos objetos). Nunca lida em runtime.
 JWT_SECRET=
 JWT_EXPIRES_MINUTES=
 CORS_ALLOWED_ORIGINS=
@@ -153,6 +154,8 @@ R2_ENDPOINT_URL=
 ```
 
 `JWT_SECRET` é rotacionado manualmente (documentar o procedimento no runbook de operação da Fase 5) — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe.
+
+**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-0-<região>.pooler.supabase.com:5432/postgres`. Confirmado por teste de conectividade direta durante o setup da spec 001.
 
 ## 7. Testes — o que é obrigatório cobrir
 

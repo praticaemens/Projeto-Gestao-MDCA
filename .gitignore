@@ -22,9 +22,12 @@ dist/
 build/
 .vite/
 
-# Bancos e dumps locais
-*.sql
+# Bancos e dumps locais — NÃO usar `*.sql` aqui: isso bloqueava
+# infra/postgres-init/01-schemas.sql (script de setup versionado, não dump)
+# silenciosamente desde que foi criado. Padrões de dump são específicos.
 *.dump
+dump.sql
+backup*.sql
 pgdata/
 
 # Editores e SO
