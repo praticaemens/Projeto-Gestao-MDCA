@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     func,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,10 +32,19 @@ class Usuario(Base):
     nome: Mapped[str] = mapped_column(String(200), nullable=False)
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     senha_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # server_default alem de `default=`: ver comentario equivalente em
+    # organizacao.py — `default` sozinho nao existe no banco.
+    ativo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # onupdate: US-04 (revogar acesso via `ativo=false`) e uma atualizacao —
+    # sem isto o campo nunca muda e mente sobre quando o acesso foi revogado.
     atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )

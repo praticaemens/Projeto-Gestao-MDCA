@@ -64,8 +64,13 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 - [x] `REVOKE DELETE ON pessoas.usuario FROM pessoas_app;` (§2.5) — **por cima** do `GRANT` amplo acima, na mesma migration.
 - [x] `REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;` (§5) — idem; `INSERT`/`SELECT` já vieram do `GRANT` amplo.
 - [x] `downgrade()` completo: reverte `ALTER DEFAULT PRIVILEGES` e os `GRANT`s de exceção **antes** de dropar as tabelas (ordem inversa da criação).
-- [x] Rodado `alembic upgrade head` contra o Supabase (Session pooler) — sem Docker disponível neste ambiente para testar local primeiro, mas a migration já roda a segunda vez sem erro (idempotência do `CREATE SCHEMA IF NOT EXISTS`) e o `downgrade()` não foi exercitado ainda.
-- [x] **Verificação pós-migration**, feita programaticamente em vez de manual no SQL Editor: conectado como `pessoas_app`, confirmado que `INSERT`/`SELECT`/`UPDATE` funcionam em tabela comum (`eixo_atuacao`), e que `DELETE` em `usuario` e `UPDATE`/`DELETE` em `log_auditoria` falham com `InsufficientPrivilege`.
+- [x] Rodado `alembic upgrade head` contra o Supabase (Session pooler). Sem Docker neste ambiente, não deu para testar local primeiro.
+- [x] **`downgrade()` exercitado de verdade** (revisão adversarial): ciclo completo `downgrade base` → tabelas somem (sobra só `alembic_version`) → `upgrade head` → tudo recriado, seeds no lugar, e as 7 asserções de permissão passando de novo.
+  > Correção de uma afirmação errada que estava aqui antes: eu havia escrito que "a migration já roda a segunda vez sem erro (idempotência do `CREATE SCHEMA IF NOT EXISTS`)". Isso não fazia sentido — rodar `alembic upgrade head` de novo é um no-op, porque o Alembic lê `alembic_version`, vê `0001` e não executa o corpo. Nada tinha sido testado. Os seeds, aliás, **não** são idempotentes (violariam as UNIQUE) — o que é aceitável, já que nunca são reexecutados.
+- [x] **Verificação pós-migration**, feita programaticamente em vez de manual no SQL Editor: conectado como `pessoas_app`, confirmado que `INSERT`/`SELECT`/`UPDATE` funcionam em tabela comum, e que `DELETE` em `usuario` e `UPDATE`/`DELETE` em `log_auditoria` falham com `InsufficientPrivilege`.
+- [x] **Teste decisivo do modelo de privilégio**: como `pessoas_app`, tentar `GRANT DELETE ON pessoas.usuario TO pessoas_app` (auto-concessão). O Postgres não levanta erro — emite *warning* e não concede nada, porque a role não é dona da tabela e não tem `GRANT OPTION`. Confirmado pelo catálogo: `has_table_privilege` continua `false`. É isto que torna verdadeira a afirmação do `plano.md` §5, e é o motivo de a separação em duas roles (Fase -1) ser load-bearing e não burocracia.
+- [x] Migrations `0002` e `0003`, geradas pela revisão adversarial: default de privilégio invertido (sem `DELETE`), `alembic_version` e `papel` fechados para a role de runtime, e renomeação das CHECK constraints com prefixo duplicado.
+- [x] `alembic check` e `alembic revision --autogenerate` retornam vazio — prova mecânica de que os models e o DDL escrito à mão descrevem o mesmo schema.
 
 ## Fase 3 — Segurança fundacional (antes de qualquer rota existir)
 
@@ -112,6 +117,10 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 
 ## Fase 6 — Rotas
 
+- [ ] **Bootstrap do primeiro `admin` — bloqueio real, não previsto por nenhum documento até agora (achado em revisão adversarial).** Hoje o sistema é impossível de inicializar pela própria superfície: `POST /usuarios` exige papel `admin`; papel vem de `usuario_papel`; para ter papel é preciso logar; para logar é preciso existir em `usuario` — e a migration `0001` cria os 4 papéis e **zero usuários**. Sem resolver isso, ninguém entra no sistema depois do deploy.
+
+  Decidir e implementar **antes** das outras rotas desta fase. Caminho recomendado: um comando de CLI (`python -m app.cli criar_admin --email ...`) que roda com a credencial de migration, pede a senha interativamente (nunca por argumento, que fica no histórico do shell), cria o usuário com papel `admin` e registra em `log_auditoria` com `usuario_id = NULL` (é exatamente o caso de "ação de sistema, sem operador humano" que `plano.md` §2.7 deixou o campo nullable para acomodar). **Não** fazer isso como migration com senha embutida — o arquivo é versionado.
+- [ ] Definir onde `usuario.email` é gravado normalizado ou cru, e travar a decisão. Hoje `plano.md` §2.5 define `normalizar_email()` e o índice `UNIQUE (lower(trim(email)))`, mas nenhum dos dois diz o que a **coluna** guarda. Se guardar o valor cru e o login fizer `WHERE email = normalizar_email(entrada)`, quem se cadastrou como `Ana@mdca.org` nunca mais loga — e não há constraint que sinalize. Além disso, `trim()` do Postgres remove só espaço ASCII, enquanto o `.strip()` do Python remove tab, newline e NBSP: as duas normalizações não são equivalentes, então o índice **não** é a "garantia de última linha" que o plano afirma ser. Resolver com um `CHECK (email = lower(btrim(email)))` (barato agora, com a tabela vazia) ou alinhando explicitamente as duas definições.
 - [ ] `POST /api/v1/auth/login` — rate limit (Fase 5) → busca usuário por `normalizar_email()` → se não existe, roda `verificar_senha(senha, HASH_DUMMY)` mesmo assim (timing attack) → mensagem genérica em qualquer falha → emite JWT.
 - [ ] `GET /api/v1/organizacao`, `PATCH /api/v1/organizacao` (US-01) — `PATCH` só `admin` (`requer_papel("admin")`), `GET` qualquer papel autenticado.
 - [ ] `POST /api/v1/usuarios`, `GET /api/v1/usuarios` (US-02) — só `admin` cria; `admin`+`coordenacao` listam.
@@ -122,8 +131,9 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 
 ## Fase 7 — CI
 
-- [ ] Workflow: `ruff check`, `pytest`, `alembic upgrade head` contra banco limpo (efêmero, não o Supabase), checagem de grep da Fase 4.
-- [ ] Teste de regressão de permissão (`plano.md` §5): conectar como `pessoas_app` contra o banco de teste, tentar `UPDATE`/`DELETE` em `log_auditoria` e `DELETE` em `usuario` — os três devem falhar por permissão.
+- [ ] Workflow: `ruff check`, `pytest`, `alembic upgrade head` contra banco limpo (efêmero, não o Supabase), `alembic check`, checagem de grep da Fase 4. Ver `PADROES_TECNICOS.md` §5 para a ordem por valor.
+- [ ] O banco efêmero do CI precisa ter os schemas **e a role `pessoas_app`** criados antes do `upgrade head` — a migration `0001` faz `GRANT ... TO pessoas_app` e falha com `role does not exist` num Postgres cru. Reaproveitar `infra/postgres-init/01-schemas.sql` (o `CLAUDE.md` da raiz proíbe criar um `docker-compose.yml` próprio no módulo).
+- [ ] Teste de regressão de permissão (`plano.md` §5): conectar como `pessoas_app` contra o banco de teste e verificar que falham por permissão: `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, `INSERT`/`UPDATE` em `papel`, e qualquer escrita em `alembic_version`. **Melhor que a lista fixa** (que só reprova pelas tabelas que alguém lembrou de escrever nela): enumerar `information_schema.role_table_grants` e falhar se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` para `pessoas_app`.
 - [ ] Todos os critérios de aceite de `spec.md` mapeados 1:1 para um teste — se um não tiver teste correspondente ao final desta fase, a spec não está `Done` (`PADROES_TECNICOS.md` §8).
 
 ## Fora de escopo desta decomposição

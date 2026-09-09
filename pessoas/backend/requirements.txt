@@ -5,5 +5,19 @@ alembic==1.14.0
 psycopg[binary]==3.2.3
 pydantic==2.10.3
 pydantic-settings==2.6.1
+
+# Hash de senha. `passlib` 1.7.4 e de 2020 e nao recebe manutencao; ele le
+# `bcrypt.__about__.__version__`, atributo removido no bcrypt 4.1+. Deixar o
+# bcrypt solto significa que o caminho de hash de senha quebra sozinho quando
+# alguem instalar o projeto meses depois, sem nenhuma mudanca no repositorio.
+# Por isso o bcrypt e pinado junto. Ver PADROES_TECNICOS.md secao 1.
 passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+
 pyjwt==2.10.1
+# Exigida pelo OAuth2PasswordRequestForm (OAuth2 password flow, decidido em
+# PADROES_TECNICOS.md secao 1) — sem ela o FastAPI levanta erro na definicao
+# da rota de login, ja na Fase 6.
+python-multipart==0.0.20
+# Necessaria assim que um schema Pydantic usar EmailStr para usuario.email.
+email-validator==2.2.0

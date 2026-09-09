@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, String
+from sqlalchemy import DateTime, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -19,4 +19,9 @@ class LimiteLogin(Base):
     janela_inicio: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), primary_key=True
     )
-    contador: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # server_default e o que realmente vale aqui: o incremento e SQL cru
+    # (UPSERT), nao passa pelo ORM, entao depende do DEFAULT do banco — e o
+    # banco tem (migration 0001). Sem declarar, os dois lados divergem.
+    contador: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )

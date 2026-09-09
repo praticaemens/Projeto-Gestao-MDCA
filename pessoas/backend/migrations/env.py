@@ -17,18 +17,64 @@ target_metadata = Base.metadata
 # tarefas.md Fase -1). Nunca hardcoded no alembic.ini nem lido direto aqui
 # via os.environ (docs/PADROES_TECNICOS.md secao 1).
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.migrations_database_url)
+# `set_main_option` grava no ConfigParser, que trata `%` como interpolacao.
+# Uma senha percent-encoded na URL (`@` -> `%40`, comum e obrigatorio quando a
+# senha tem caractere especial) faria o Alembic estourar com
+# `InterpolationSyntaxError` — erro que nao menciona senha nem URL, exatamente
+# na hora de uma rotacao de credencial, quando a pressa e maior.
+config.set_main_option(
+    "sqlalchemy.url", settings.migrations_database_url.replace("%", "%%")
+)
+
+SCHEMA_DESTE_MODULO = "pessoas"
+
+# Indices de expressao (ex.: uq_usuario_email = lower(trim(email))) nao sao
+# comparaveis de forma confiavel pelo autogenerate do Alembic: ele reflete
+# 'lower(TRIM(BOTH FROM email))' do banco e compara com 'lower(trim(email))'
+# do model, conclui que mudou, e gera um drop+create espurio a cada rodada.
+# Dropar/recriar um indice UNIQUE numa tabela viva derruba a garantia de
+# unicidade durante a janela — entao esses indices ficam de fora da
+# comparacao e sao mantidos a mao, pela migration que os criou.
+INDICES_DE_EXPRESSAO = {"uq_usuario_email"}
+
+
+def include_name(name, type_, parent_names):
+    """Restringe o autogenerate ao schema deste modulo.
+
+    Sem isto, `include_schemas=True` faz o Alembic refletir TODOS os schemas
+    do banco — que aqui inclui o schema `financeiro` (de outro time) e os
+    schemas internos do Supabase (`auth`, `storage`, `realtime`, `vault`).
+    Como nenhum deles esta no nosso `target_metadata`, o autogenerate os
+    interpreta como "tabelas removidas" e gera `op.drop_table` para cada uma:
+    verificado empiricamente, 35 drops, incluindo `auth.users` e
+    `storage.objects`. Rodar essa migration destruiria o projeto Supabase.
+    """
+    if type_ == "schema":
+        return name == SCHEMA_DESTE_MODULO
+    return True
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    return not (type_ == "index" and name in INDICES_DE_EXPRESSAO)
+
+
+def _opcoes_comuns() -> dict:
+    return {
+        "target_metadata": target_metadata,
+        "version_table_schema": SCHEMA_DESTE_MODULO,
+        "include_schemas": True,
+        "include_name": include_name,
+        "include_object": include_object,
+    }
 
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
-        target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        version_table_schema="pessoas",
-        include_schemas=True,
+        **_opcoes_comuns(),
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -45,12 +91,7 @@ def run_migrations_online() -> None:
         # version_table_schema="pessoas": este modulo e dono unico do schema
         # pessoas (constituicao secao 3) — a tabela de controle do Alembic
         # tambem mora la, nunca em public/financeiro.
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            version_table_schema="pessoas",
-            include_schemas=True,
-        )
+        context.configure(connection=connection, **_opcoes_comuns())
         with context.begin_transaction():
             context.run_migrations()
 

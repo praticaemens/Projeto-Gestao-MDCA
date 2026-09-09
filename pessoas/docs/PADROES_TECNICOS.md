@@ -74,11 +74,15 @@ A role/usuário Postgres do backend deste módulo (`pessoas`) tem acesso total s
 
 Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa"; RN14 — log de auditoria imutável; RN08 — conteúdo psicossocial nunca vaza pela auditoria) são fortes demais para depender só de disciplina de código. Toda spec que criar a tabela relevante **precisa** fazer o seguinte na própria migration, e isso é item de checklist de PR (§4) e de Definition of Done (§8), não sugestão:
 
-- **Toda tabela de entidade "pessoa" sob RN01/RN13** (`usuario` — spec 001; e depois `crianca`, `familia`, `funcionario`, `voluntario`) recebe, na mesma migration que a cria:
+- **`DELETE` não é concedido por padrão — é a exceção, e precisa de `GRANT` explícito.** A migration `0002` fixou `ALTER DEFAULT PRIVILEGES IN SCHEMA pessoas REVOKE DELETE ON TABLES FROM pessoas_app`: toda tabela criada daqui em diante nasce com `SELECT`/`INSERT`/`UPDATE` para a role de runtime, **sem `DELETE`**. Consequência prática, e é o ponto: uma tabela sob RN01/RN13 (`crianca`, `familia`, `funcionario`, `voluntario`) já nasce protegida sem ninguém precisar lembrar de nada.
+
+  A versão anterior desta regra fazia o oposto (default permissivo + `REVOKE` manual por tabela) e foi corrigida em revisão adversarial: esquecer o `REVOKE` era um buraco de segurança silencioso, que nenhum teste pegava porque a aplicação funcionava normalmente. Com o default restritivo, esquecer o `GRANT` quebra alto e cedo — erro de permissão no primeiro teste do endpoint, em desenvolvimento.
+
+  Portanto: se uma tabela nova **precisa** de `DELETE` (é a minoria — hoje só `usuario_papel`, `limite_login` e `organizacao_eixo`), a migration que a cria concede explicitamente, com justificativa no comentário:
   ```sql
-  REVOKE DELETE ON pessoas.<tabela> FROM pessoas_app;
+  GRANT DELETE ON pessoas.<tabela> TO pessoas_app;  -- por que esta tabela precisa
   ```
-  `UPDATE` continua permitido — é como o "desativar"/"desligar" acontece. Teste de regressão obrigatório no CI daquela spec: conectar como `pessoas_app` e verificar que `DELETE` falha por permissão (pega o caso de uma migration futura rodar `GRANT ALL ON ALL TABLES IN SCHEMA pessoas` sem lembrar da exceção).
+  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Melhor ainda (e recomendado quando a spec 004 chegar): um teste que **enumera** `information_schema.role_table_grants` e falha se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` — checagem central, imune a esquecimento, em vez de uma lista de tabelas escrita à mão no teste.
 - **`log_auditoria`** (criada uma vez, na spec 001) já nasce com:
   ```sql
   REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;
@@ -88,6 +92,24 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
 - **Toda tabela de conteúdo confidencial** (hoje, só `atendimento_conteudo`, spec 007) tem seu nome adicionado à constante `ENTIDADES_CONFIDENCIAIS` em `backend/app/services/auditoria.py` **na mesma PR** que cria a tabela — é isso que faz `registrar()` (o único ponto de escrita em `log_auditoria`, ver plano da spec 001 §5) descartar `detalhes_json` para essa entidade, independentemente do que o código do endpoint tentar passar. Use a constante compartilhada (`from app.services.auditoria import ENTIDADE_ATENDIMENTO_CONTEUDO`, não a string literal `"atendimento_conteudo"` reescrita à mão) para um erro de digitação virar erro de importação, não um vazamento silencioso. **Teste obrigatório dessa PR:** uma escrita em `atendimento_conteudo` gera entrada em `log_auditoria` com `detalhes_json IS NULL`, mesmo que o código do endpoint tente passar algo.
 - **Todo campo sensível-mas-não-confidencial** (hoje, só `usuario.senha_hash`) tem seu nome adicionado à constante `CAMPOS_NUNCA_LOGADOS` no mesmo arquivo — diferente do ponto acima (que descarta `detalhes_json` inteiro por causa da *tabela*), este filtra por *nome de campo*, então vale para qualquer tabela que um dia tiver uma coluna com esse nome. RN09 permite logar valor anterior/novo de campos alterados para entidades não confidenciais — isso não é um convite para acumular hash de senha, token de sessão, ou qualquer segredo técnico numa tabela retida por 20 anos só porque um diff genérico de campos os incluiria. Ver `specs/001-cadastro-usuario-acesso/plano.md` §5 para a implementação de referência.
 - **Nenhum endpoint expõe estatística de `pessoas.limite_login` por chave individual** (ver `specs/001-.../plano.md` §2.8) — essa tabela existe só para a decisão interna de rate limit; um endpoint que devolvesse "quantas tentativas falhas para este e-mail" viraria um oráculo de existência de conta por outra via que não o próprio login.
+
+### Data API do Supabase (PostgREST) — o schema `pessoas` fica fora, e isso precisa continuar verdade
+
+O Supabase expõe automaticamente uma API REST sobre o Postgres, alcançável pela **publishable key** (a antiga *anon key*), que é pública por design — vai no bundle do frontend. A única autorização nesse caminho é Row Level Security, e **nenhuma tabela deste módulo tem RLS habilitado**. Ou seja: se o schema `pessoas` for exposto nessa API, o cadastro de crianças fica legível por qualquer pessoa que tenha a chave pública, sem passar por nenhuma linha do nosso backend, sem autenticação e sem auditoria — contornando por fora a constituição §1 e §6.
+
+**Estado verificado empiricamente em 2026-09-08** (não é suposição — foi testado contra o projeto real):
+
+- O PostgREST responde `Only the following schemas are exposed: public, graphql_public` — `pessoas` **não** está exposto.
+- As roles `anon`, `authenticated` e `service_role` **não têm `USAGE`** no schema `pessoas`, nem nenhum privilégio nas suas tabelas (a migration 001 concedeu só a `pessoas_app`).
+- O schema `public` está **vazio** — nenhuma tabela nossa caiu lá por acidente.
+
+São três camadas independentes, e nenhuma delas é garantida por código: as duas primeiras se desfazem com um clique no dashboard (Settings → API → Exposed schemas) ou um `GRANT USAGE ON SCHEMA pessoas TO anon;` no SQL Editor. Por isso, **item de Definition of Done de qualquer spec que crie tabela com dado pessoal**:
+
+- Conferir que `pessoas` continua fora de *Exposed schemas*.
+- Conferir que `anon`/`authenticated` continuam sem privilégio no schema (`SELECT has_schema_privilege('anon','pessoas','USAGE')` deve dar `false`).
+- Nunca criar tabela sem `schema="pessoas"` explícito — uma tabela que caia em `public` fica legível pela chave pública no mesmo instante. Os models estão protegidos (`MetaData(schema="pessoas")` em `core/db.py`), mas um `op.execute` com SQL cru não está.
+
+**Nota sobre as variáveis `NEXT_PUBLIC_*`:** o `.env` de desenvolvimento tem `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, coladas do snippet padrão do Supabase. Elas não são usadas por nada neste backend (nosso frontend é Vite, não Next.js, e o caminho de acesso a dados é o nosso próprio backend, não o SDK do Supabase). Não são segredo — a publishable key é pública por definição —, mas deveriam sair do `.env` do backend para não sugerir que existe um caminho de acesso alternativo suportado.
 
 ### Upload de arquivo — fora do esqueleto inicial
 
@@ -131,10 +153,15 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
 
 ## 5. CI (mínimo esperado desde a Fase 0)
 
-- Lint: `ruff check` (backend), `eslint` (frontend).
-- Testes: `pytest` (backend), `vitest` (frontend).
-- Checagem de migration: `alembic upgrade head` roda sem erro contra um banco limpo (detecta migration quebrada ou fora de ordem antes do merge).
-- Falha em qualquer um dos três bloqueia o merge.
+Nenhum destes existe ainda como workflow (não há `.github/` no repositório) — enquanto não existir, várias garantias dos documentos são só prosa. Ordem de implementação por valor:
+
+- **`alembic check`** — falha se os models divergirem do banco. É o teste que pega drift automaticamente, e o único que garante que o DDL escrito à mão nas migrations continua descrevendo o mesmo schema que os models. Roda contra o banco efêmero do CI, depois do `upgrade head`.
+- Checagem de migration: `alembic upgrade head` contra um banco **limpo e efêmero** — nunca o Supabase. Esse banco precisa ter os schemas e a role `pessoas_app` criados antes (o `infra/postgres-init/01-schemas.sql` faz isso; um CI que suba um Postgres cru sem esse script falha nos `GRANT`, porque a role não existe).
+- Lint: `ruff check` (backend), `eslint` (frontend). Fixar a mesma versão de `ruff` do `requirements-dev.txt`, senão formatação vira assunto de review na primeira PR — o oposto do que a constituição §8 quer.
+- Testes: `pytest` (backend), `vitest` (frontend). O `tests/conftest.py` recusa rodar contra banco remoto — o CI precisa exportar `DATABASE_URL` apontando para o Postgres efêmero.
+- **Ponto único de escrita em `log_auditoria`**: passo de grep que falha se aparecer `INSERT INTO ... log_auditoria` ou `insert(LogAuditoria` fora de `app/services/auditoria.py` (ver plano da spec 001 §5).
+- **Regressão de privilégio**: conectar como `pessoas_app` e verificar que `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, e escrita em `papel` e `alembic_version` falham por permissão.
+- Falha em qualquer um bloqueia o merge.
 
 ## 6. Variáveis de ambiente (nomes padronizados)
 
