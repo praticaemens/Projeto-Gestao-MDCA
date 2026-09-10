@@ -54,6 +54,8 @@ Se um endpoint não funciona por causa de autenticação/autorização, corrige-
 
 A topologia (Cloudflare Pages + Cloud Run + Supabase + R2), deploy via `gcloud run deploy --source .`, configuração por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór.
 
+Isso vale para **este módulo**. O módulo `financeiro` documentou hospedagem própria (Render ou Railway) e ainda não fechou entre Django e FastAPI — e não precisa fechar igual à nossa: o único recurso compartilhado entre os dois é a instância do Postgres. Ver `CONTEXTO_MDCA.md` §8.
+
 **Não são herdados** três padrões do guia, por serem incompatíveis com dado sensível de criança:
 
 | Padrão do guia | Substituído por |

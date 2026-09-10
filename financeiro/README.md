@@ -16,6 +16,25 @@ Prestação de contas e relatórios a financiadores; orçamento, rubricas e rema
 
 Este módulo é livre para escolher sua própria stack técnica, seu próprio processo de spec e suas próprias convenções de código — não precisa herdar as decisões de `pessoas/` além do que está fixado no contrato (schema Postgres próprio, nunca tocar `pessoas.*` exceto leitura de `pessoas.projeto`/`pessoas.ciclo`, nunca commitar segredo/dado real). Ao decidir a stack, vale seguir o mesmo espírito de `pessoas/docs/PADROES_TECNICOS.md`: documentar as escolhas por escrito antes de codificar, para quem entrar depois no time.
 
+### O que já foi documentado por vocês (E1)
+
+Anotado aqui a partir do documento de entrega **"E1 Prática em Engenharia de Software"** (Bryan Melo, Gabriel Vieira, Guilherme Sanches, Pedro Munhoz), para que o time de pessoas não precise reabrir o PDF a cada dúvida. **Se algo aqui estiver desatualizado, a versão de vocês vence — corrijam este trecho.**
+
+| Camada | Escolha registrada no E1 |
+|---|---|
+| Frontend | React (SPA); React Native/PWA como possibilidade da 2ª sprint |
+| Backend | Python — **Django ou FastAPI, ainda em aberto** |
+| Banco | PostgreSQL, mesmo projeto Supabase do módulo de pessoas |
+| Storage | Cloudflare R2 (ou S3), guardando só a URL no banco |
+| Auth | Django auth e/ou JWT, RBAC por papel (Diretoria, Tesouraria, Coordenador, Admin) |
+| Hospedagem | **Render ou Railway** (free tier) |
+| Segurança | HTTPS obrigatório; **backups automáticos diários do banco** |
+
+Dois pontos que valem atenção dos dois lados:
+
+- **Hospedagem diferente é esperado, não é problema.** O módulo de pessoas usa Cloudflare Pages + Cloud Run (herdado do guia do professor). O único recurso compartilhado é a instância do Postgres — cada módulo faz o próprio deploy.
+- **Os backups diários são a única política de backup que existe no projeto inteiro.** O módulo de pessoas não tem uma própria, e a instância é a mesma. Vale confirmar entre os times quem configurou, para onde vai, e se alguém já testou uma restauração — backup nunca testado é suposição, e o lado de pessoas prometeu ao cliente guarda de 20 anos.
+
 ## Estrutura sugerida (a definir pelo time)
 
 ```
