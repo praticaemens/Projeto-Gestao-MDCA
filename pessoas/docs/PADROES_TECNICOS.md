@@ -16,7 +16,7 @@
 
 | Camada | Escolha | Por quê |
 |---|---|---|
-| Linguagem | Python 3.12 | Já decidido pela turma. |
+| Linguagem | Python 3.12 | Já decidido pela turma. **Não usar 3.14 no ambiente local:** os pins de `pydantic-core` e `psycopg-binary` não têm wheel para 3.14 e a instalação quebra. Se a máquina só tiver outro Python, `uv venv --python 3.12 .venv` baixa o 3.12 sem mexer no sistema (foi o que destravou o ambiente em 2026-09-15). |
 | Framework web | FastAPI | Já decidido. |
 | ORM | SQLAlchemy 2.x (estilo declarativo) | Padrão de fato com FastAPI; integra direto com Alembic. |
 | Migrations | Alembic, escopado ao schema Postgres `pessoas` (`version_table_schema="pessoas"`, `target_metadata` com `schema="pessoas"` nos models) | Já decidido (constituição §3). O Postgres é compartilhado com o financeiro (mesma instância, schema separado) — ver `../../CONTRATO-PROJETO-CICLO.md`; migration deste módulo nunca cria/altera nada fora do schema `pessoas`. |
@@ -60,6 +60,25 @@ frontend/src/
   types/        # tipos TypeScript compartilhados, espelhando os schemas Pydantic do backend
 ```
 
+### Região de hospedagem — tudo em North Virginia (decidido em 2026-09-15)
+
+| Serviço | Região |
+|---|---|
+| Supabase (Postgres compartilhado) | **`us-east-1`** (N. Virginia). Escolher a região *específica*, não a opção geral "East US", que não garante o local exato. |
+| Cloud Run (backend deste módulo) | **`us-east4`** (N. Virginia) |
+| Cloudflare R2 | location hint **`enam`** (leste da América do Norte) |
+| Cloudflare Pages | Rede de borda global, sem região a escolher |
+| Módulo financeiro (Render/Railway) | Virginia — o time do financeiro acompanha esta decisão |
+
+**Por que não São Paulo**, mesmo com Supabase (`sa-east-1`) e Cloud Run (`southamerica-east1`) tendo região lá:
+
+- **A latência que pesa é backend↔banco, não usuário↔backend.** Cada requisição faz várias consultas (usuário e papéis a cada request por causa da revogação imediata, a operação, o INSERT de auditoria), e cada uma paga a ida e volta. O banco é um só para dois backends, e **Render e Railway não têm região na América do Sul** — com o banco em São Paulo, o financeiro pagaria ~120 ms *por consulta*. Em Virginia os dois backends ficam ao lado do banco e o custo vira uma ida e volta por requisição do usuário.
+- `us-east4` é **Tier 1** de preço no Cloud Run e aceita **domain mapping nativo**. `southamerica-east1` é Tier 2 e não aceita — domínio próprio exigiria Load Balancer (pago) ou Firebase Hosting.
+- **Medido em 2026-09-15:** `SELECT 1` do Brasil até o pooler em `us-east-1` levou ~150–210 ms de ida e volta (mediana de 7, variando entre rodadas). É a ordem de grandeza que o usuário em Porto Alegre sente por requisição.
+- **LGPD:** dado de criança armazenado fora do Brasil é transferência internacional (art. 33). O R2 não tem região na América do Sul, então essa condição existiria mesmo com o banco em São Paulo — precisa ser registrada e justificada de qualquer forma (`CONTEXTO_MDCA.md` §15).
+
+A região de um projeto Supabase **não muda depois de criado** — trocar é criar projeto novo e migrar (foi o que se fez com o projeto anterior, em `us-west-2`, enquanto ainda não tinha dado real). A decisão volta a ser São Paulo se o financeiro sair de Render/Railway para algo com região no Brasil, ou se a ONG/orientação exigir dado fisicamente no país — neste caso o R2 também precisa ser trocado.
+
 ### Segurança adicional em trânsito
 
 Conexão com o Postgres (Supabase) sempre com TLS obrigatório (`sslmode=require` na `DATABASE_URL`). Não adicionar criptografia de coluna adicional (ex.: para CPF, endereço) na v1 — decisão aceita dado o prazo do semestre; revisitar se a MDCA ou uma auditoria formal exigir mais.
@@ -102,6 +121,8 @@ O Supabase expõe automaticamente uma API REST sobre o Postgres, alcançável pe
 - O PostgREST responde `Only the following schemas are exposed: public, graphql_public` — `pessoas` **não** está exposto.
 - As roles `anon`, `authenticated` e `service_role` **não têm `USAGE`** no schema `pessoas`, nem nenhum privilégio nas suas tabelas (a migration 001 concedeu só a `pessoas_app`).
 - O schema `public` está **vazio** — nenhuma tabela nossa caiu lá por acidente.
+
+**Reverificado em 2026-09-15 no projeto novo (`us-east-1`)** com `scripts/valida_ambiente.py`: `anon`, `authenticated` e `service_role` sem `USAGE` em `pessoas`, nenhum grant de tabela para eles, `public` sem tabelas. A resposta HTTP do PostgREST (lista de *Exposed schemas*) **não** foi refeita no projeto novo — conferir no dashboard (Settings → API).
 
 São três camadas independentes, e nenhuma delas é garantida por código: as duas primeiras se desfazem com um clique no dashboard (Settings → API → Exposed schemas) ou um `GRANT USAGE ON SCHEMA pessoas TO anon;` no SQL Editor. Por isso, **item de Definition of Done de qualquer spec que crie tabela com dado pessoal**:
 
@@ -160,7 +181,7 @@ Nenhum destes existe ainda como workflow (não há `.github/` no repositório) �
 - Lint: `ruff check` (backend), `eslint` (frontend). Fixar a mesma versão de `ruff` do `requirements-dev.txt`, senão formatação vira assunto de review na primeira PR — o oposto do que a constituição §8 quer.
 - Testes: `pytest` (backend), `vitest` (frontend). O `tests/conftest.py` recusa rodar contra banco remoto — o CI precisa exportar `DATABASE_URL` apontando para o Postgres efêmero.
 - **Ponto único de escrita em `log_auditoria`**: passo de grep que falha se aparecer `INSERT INTO ... log_auditoria` ou `insert(LogAuditoria` fora de `app/services/auditoria.py` (ver plano da spec 001 §5).
-- **Regressão de privilégio**: conectar como `pessoas_app` e verificar que `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, e escrita em `papel` e `alembic_version` falham por permissão.
+- **Regressão de privilégio**: conectar como `pessoas_app` e verificar que `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, e escrita em `papel` e `alembic_version` falham por permissão. **Já existe como script** — `python -m scripts.testa_privilegios` (de `backend/`); falta só virar passo do workflow. Ele exige o SQLSTATE `42501` especificamente, não "qualquer erro": um erro de sintaxe também faria a tentativa falhar e esconderia um privilégio que existe.
 - Falha em qualquer um bloqueia o merge.
 
 ## 6. Variáveis de ambiente (nomes padronizados)
@@ -182,7 +203,11 @@ R2_ENDPOINT_URL=
 
 `JWT_SECRET` é rotacionado manualmente (documentar o procedimento no runbook de operação da Fase 5) — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe.
 
-**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-0-<região>.pooler.supabase.com:5432/postgres`. Confirmado por teste de conectividade direta durante o setup da spec 001.
+**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
+
+**Cada role tem a própria senha, e nenhum segredo é reaproveitado.** `DATABASE_URL` leva a senha da `pessoas_app` (criada em `infra/supabase-provisionamento.sql`); `DATABASE_URL_MIGRATIONS` leva a senha do banco do painel do Supabase; `JWT_SECRET` é um terceiro valor. Senha repetida entre as duas URLs anula a separação de privilégio; `JWT_SECRET` igual a uma senha de banco faz um vazamento abrir as duas portas. Gerar com `openssl rand -hex 32` — hex não tem caractere que precise de escape na URL.
+
+**Validar o `.env` sem abrir o arquivo:** `python -m scripts.valida_ambiente` (de `backend/`). Carrega as variáveis pelo `app.core.config`, confere formato, região, senhas distintas, conexão das duas roles e postura da Data API, e imprime só OK/FALHOU — nenhum valor, e mensagens de erro redigidas.
 
 ## 7. Testes — o que é obrigatório cobrir
 

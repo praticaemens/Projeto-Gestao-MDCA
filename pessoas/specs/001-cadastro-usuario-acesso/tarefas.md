@@ -20,11 +20,16 @@
   - `DATABASE_URL_MIGRATIONS` — role admin do projeto (dona das tabelas). Só o Alembic usa, só na hora de rodar migration. Nunca vira variável lida pelo `main.py` da aplicação.
 - [x] `pessoas/backend/.env` tem as duas, fora do commit (`.gitignore` cobre `.env`; corrigido nesta fase para não bloquear mais `infra/**/*.sql` também — ver nota no `.gitignore`).
 - [x] Descoberta ao longo do caminho, **não estava prevista**: a "Direct connection" do Supabase resolve só em IPv6 — usar o "Session pooler" (IPv4). Documentado em `docs/PADROES_TECNICOS.md` §6.
+- [x] **Projeto Supabase recriado em `us-east-1` (N. Virginia)** em 2026-09-15, substituindo o de `us-west-2` (decisão de região em `docs/PADROES_TECNICOS.md` §1). Refeito: `infra/supabase-provisionamento.sql` no SQL Editor, `alembic upgrade head` (0001→0003), `alembic check` vazio. Validado sem abrir o `.env`: `python -m scripts.valida_ambiente` e `python -m scripts.testa_privilegios`, tudo OK.
+  - [ ] Apagar o projeto antigo em `us-west-2` — sem dado real, mas as credenciais dele continuam válidas enquanto existir.
+  - [ ] Apagar do SQL Editor do projeto novo o snippet que contém a senha da `pessoas_app`.
+  - [ ] Conferir no dashboard do projeto novo que `pessoas` está fora de *Exposed schemas* (Settings → API) — a checagem HTTP do PostgREST não foi refeita.
 
 ## Fase 0 — Esqueleto do backend (sem lógica de negócio ainda)
 
 Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é só fazer existir.
 
+- [x] Ambiente local com **Python 3.12** em `backend/.venv`, criado com `uv venv --python 3.12` — a máquina só tinha 3.14, onde os pins não instalam (`docs/PADROES_TECNICOS.md` §1).
 - [x] `backend/requirements.txt` + `backend/requirements-dev.txt` (FastAPI, SQLAlchemy 2.x, Alembic, `pydantic-settings`, `passlib[bcrypt]`, `pyjwt`, `psycopg[binary]`, `pytest`, `pytest-asyncio`, `httpx`, `ruff`).
 - [x] `backend/app/core/config.py` — `Settings(BaseSettings)` lendo `DATABASE_URL`, `DATABASE_URL_MIGRATIONS`, `JWT_SECRET`, `JWT_EXPIRES_MINUTES`, `CORS_ALLOWED_ORIGINS`, `ENVIRONMENT`. Nenhum `os.environ` direto em outro arquivo.
 - [x] `backend/app/core/db.py`:

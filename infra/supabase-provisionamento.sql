@@ -34,6 +34,12 @@ CREATE SCHEMA IF NOT EXISTS financeiro;
 --    Troque <SENHA> por uma senha forte gerada aleatoriamente, guarde-a só
 --    no gerenciador de segredos / no .env local, e NÃO deixe este arquivo
 --    com a senha preenchida.
+--
+--    Gere com `openssl rand -hex 32` (hex não precisa de escape na URL) e
+--    use um valor EXCLUSIVO desta role — nunca reaproveite a senha do
+--    postgres nem o JWT_SECRET (ver PADROES_TECNICOS.md seção 6).
+--    Depois de rodar, apague do SQL Editor o snippet/histórico com a senha:
+--    o projeto é compartilhado com o time do financeiro.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'pessoas_app') THEN

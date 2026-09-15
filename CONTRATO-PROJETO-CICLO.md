@@ -68,3 +68,4 @@ _(preencher conforme o contrato evoluir: data, o que mudou, quem validou de cada
 |---|---|---|---|
 | — | Rascunho inicial, unilateral (lado pessoas) | — | — |
 | 2026-09-08 | Trocado Neon por Supabase como provedor do Postgres compartilhado. Mecanismo técnico não muda (mesma instância, mesmos schemas, mesmo GRANT SELECT) — só onde a instância mora | pessoas (a validar) | — |
+| 2026-09-15 | Projeto Supabase recriado em **`us-east-1` (N. Virginia)**, substituindo o de `us-west-2` (sem dado real). Os dois backends fazem deploy em Virginia para ficar ao lado do banco: pessoas no Cloud Run `us-east4`, financeiro no Render/Railway região Virginia. Mecanismo técnico não muda. Motivo em `pessoas/docs/PADROES_TECNICOS.md` §1 | pessoas | acordo repassado verbalmente ao time de pessoas — a formalizar |

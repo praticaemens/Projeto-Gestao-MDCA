@@ -216,6 +216,8 @@ A stack foi **definida pela turma** seguindo o guia do Prof. Filipo Novo Mór ("
 
 Todos os serviços têm camada gratuita permanente.
 
+> **Região: North Virginia para tudo** — Supabase `us-east-1`, Cloud Run `us-east4`, R2 `enam` —, decidida em 2026-09-15 e acompanhada pelo time do financeiro. Motivo, medição de latência e quando reabrir a decisão: `docs/PADROES_TECNICOS.md` §1.
+
 > **O banco Postgres (Supabase) é compartilhado com o módulo financeiro** — um projeto Supabase só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Cloud Run próprio) — só o banco é a mesma instância.
 
 > **A hospedagem dos dois módulos é diferente de propósito — isto não é inconsistência.** O documento de entrega E1 do time do financeiro (Bryan Melo, Gabriel Vieira, Guilherme Sanches, Pedro Munhoz) registra a hospedagem deles como **Render ou Railway**, e o backend como **Python (Django ou FastAPI)**, ainda em aberto do lado deles. A tabela acima vale para **este** módulo. As duas escolhas convivem porque o único recurso compartilhado é o banco — cada módulo faz o próprio deploy, com a própria stack, como o `CLAUDE.md` da raiz já estabelece ("cada módulo decide sua própria stack técnica"). Registrado aqui porque quem ler os dois documentos vai estranhar a diferença e tentar "corrigir" um dos lados.
@@ -575,6 +577,7 @@ US-39 (migração de dados reais) e US-42 (piloto em paralelo ao papel) são Mus
 | Escopo crescer para o financeiro | Médio | Fronteira declarada na seção 3.2; integração com o módulo financeiro de outra equipe é trabalho futuro, não vira dependência de bloqueio hoje |
 | Presença sem sinal na sala | Médio | Confirmar pergunta em aberto #4 antes de decidir sobre offline |
 | Admin criar acesso indevido para si mesmo (conta fantasma) | Médio | Sem controle técnico adicional na v1 — mitigação aceita é a trilha de auditoria (RN09/RN14), que torna a criação de qualquer usuário, inclusive pelo próprio admin, rastreável e não editável. Ver §5.6, pergunta em aberto #9. |
+| **Transferência internacional de dado de criança (LGPD art. 33)** | Médio-alto | Banco (Supabase `us-east-1`) e arquivos (R2, sem região na América do Sul) ficam nos EUA. A LGPD não proíbe, mas exige base legal para a transferência — e o dado é de criança (art. 14). **Sem mitigação registrada ainda:** documentar a justificativa no material de LGPD entregue à ONG e confirmar com a orientação se há exigência de residência no Brasil **antes** de entrar dado real. Se houver, a decisão de região (`docs/PADROES_TECNICOS.md` §1) volta para São Paulo e o R2 precisa ser trocado. |
 | **Perda de dados sem backup** | Alto | **Lacuna reconhecida, ainda sem mitigação nossa.** Prometemos guarda de 20 anos (§7.2) e não há política de backup em nenhum documento deste módulo. O documento de entrega do time do financeiro exige "backups automáticos diários do banco" — como a instância Supabase é a mesma, essa política cobriria nossos dados também, mas ela é *deles*, não está sob nosso controle, e ninguém verificou se está ligada. Definir com os dois times: quem configura, com que frequência, para onde vai o backup, e quem testa a restauração. Sem teste de restauração, backup é suposição. |
 
 ---

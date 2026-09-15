@@ -24,14 +24,15 @@ Anotado aqui a partir do documento de entrega **"E1 Prática em Engenharia de So
 |---|---|
 | Frontend | React (SPA); React Native/PWA como possibilidade da 2ª sprint |
 | Backend | Python — **Django ou FastAPI, ainda em aberto** |
-| Banco | PostgreSQL, mesmo projeto Supabase do módulo de pessoas |
+| Banco | PostgreSQL, mesmo projeto Supabase do módulo de pessoas — região **`us-east-1` (N. Virginia)** |
 | Storage | Cloudflare R2 (ou S3), guardando só a URL no banco |
 | Auth | Django auth e/ou JWT, RBAC por papel (Diretoria, Tesouraria, Coordenador, Admin) |
-| Hospedagem | **Render ou Railway** (free tier) |
+| Hospedagem | **Render ou Railway** (free tier) — deploy na **região Virginia**, ao lado do banco (combinado com o time de pessoas em 2026-09-15) |
 | Segurança | HTTPS obrigatório; **backups automáticos diários do banco** |
 
 Dois pontos que valem atenção dos dois lados:
 
+- **A região importa mais que o provedor.** Cada consulta ao banco paga a distância entre o backend e o Supabase. Com o banco em Virginia, um backend em Oregon, Frankfurt ou Singapura fica lento em toda tela, especialmente relatório com muitas consultas. Render e Railway têm Virginia — escolher essa ao criar o serviço (motivo completo em `../pessoas/docs/PADROES_TECNICOS.md` §1).
 - **Hospedagem diferente é esperado, não é problema.** O módulo de pessoas usa Cloudflare Pages + Cloud Run (herdado do guia do professor). O único recurso compartilhado é a instância do Postgres — cada módulo faz o próprio deploy.
 - **Os backups diários são a única política de backup que existe no projeto inteiro.** O módulo de pessoas não tem uma própria, e a instância é a mesma. Vale confirmar entre os times quem configurou, para onde vai, e se alguém já testou uma restauração — backup nunca testado é suposição, e o lado de pessoas prometeu ao cliente guarda de 20 anos.
 
