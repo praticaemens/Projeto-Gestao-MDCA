@@ -1,0 +1,74 @@
+# Backup diario do schema `pessoas` — plano B (pessoas/docs/BACKUP.md).
+# Desligado ate alguem configurar tudo e criar a variavel de repositorio
+# PESSOAS_BACKUP_ATIVO=true: um backup que falha em silencio e pior do que
+# nenhum, e um workflow sem segredos falharia todo dia.
+name: pessoas — backup diario
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # 03:00 em Brasilia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Para abrir issue quando o backup falhar: notificacao de workflow agendado
+  # vai so para quem criou/editou o cron, e depois do semestre isso e ninguem.
+  issues: write
+
+concurrency:
+  group: pessoas-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.PESSOAS_BACKUP_ATIVO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Segredos ficam no environment, nao no repositorio: da para restringir
+    # quem aprova/edita e de qual branch o job pode rodar.
+    environment: pessoas-backup
+    steps:
+      # Pinado por SHA (v4): tag pode ser movida para outro commit.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Instalar pg_dump 17 e age
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Dump cifrado para o R2
+        env:
+          PESSOAS_BACKUP_DATABASE_URL: ${{ secrets.PESSOAS_BACKUP_DATABASE_URL }}
+          PGPASSWORD: ${{ secrets.PESSOAS_BACKUP_DB_PASSWORD }}
+          R2_BUCKET: ${{ vars.PESSOAS_BACKUP_R2_BUCKET }}
+          R2_ENDPOINT_URL: ${{ secrets.PESSOAS_BACKUP_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.PESSOAS_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PESSOAS_BACKUP_R2_SECRET_ACCESS_KEY }}
+        run: infra/backup/backup_pessoas.sh
+
+      - name: Abrir issue se o backup falhar
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Sem --label: `gh` falha se o label nao existir no repositorio, e
+          # sem `|| true`: um aviso que falha em silencio nao e aviso.
+          corpo="O backup diario falhou. Execucao: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Ver pessoas/docs/BACKUP.md."
+          titulo="Backup do schema pessoas falhou"
+          aberta=$(gh issue list --state open --search "in:title $titulo" --json number --jq '.[0].number')
+          if [ -n "$aberta" ]; then
+            # Uma issue por incidente, nao uma por dia enquanto o problema durar.
+            gh issue comment "$aberta" --body "$corpo"
+          else
+            gh issue create --title "$titulo" --body "$corpo"
+          fi

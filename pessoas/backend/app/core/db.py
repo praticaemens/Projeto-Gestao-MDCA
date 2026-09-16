@@ -24,7 +24,17 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+# hide_parameters: sem isso a mensagem de um erro de banco (DataError,
+# IntegrityError) carrega os parametros do comando — inclusive senha_hash,
+# nome e e-mail — para stderr e para o log, o que a constituicao secao 1
+# proibe sem excecao.
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    hide_parameters=True,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

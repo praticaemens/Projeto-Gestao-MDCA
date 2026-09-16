@@ -23,3 +23,31 @@ BEGIN
 END
 $$;
 GRANT USAGE ON SCHEMA pessoas TO pessoas_app;
+
+-- Role de backup do módulo pessoas (pessoas/docs/BACKUP.md): só leitura.
+-- Pré-requisito da migration 0005, que concede o SELECT.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'pessoas_backup') THEN
+        CREATE ROLE pessoas_backup WITH LOGIN PASSWORD 'pessoas_backup_dev';
+    END IF;
+END
+$$;
+ALTER ROLE pessoas_backup SET default_transaction_read_only = on;
+ALTER ROLE pessoas_backup CONNECTION LIMIT 1;
+ALTER ROLE pessoas_backup SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE pessoas_app SET idle_in_transaction_session_timeout = '30s';
+
+-- Marca de banco descartável. A suíte de testes (pessoas/backend/tests/conftest.py)
+-- se recusa a rodar — e portanto a dar TRUNCATE — em banco sem esta marca.
+-- Estar em localhost não basta: o teste de restauração de backup manda restaurar
+-- um dump com dado real num Postgres local (pessoas/docs/BACKUP.md).
+DO $$
+BEGIN
+    EXECUTE format(
+        'COMMENT ON DATABASE %I IS %L',
+        current_database(),
+        'descartavel: banco local de desenvolvimento e teste — a suíte apaga usuários e auditoria'
+    );
+END
+$$;

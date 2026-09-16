@@ -1,5 +1,6 @@
-"""Regressao do modelo de privilegio: tenta, como pessoas_app, o que RN13/RN14
-e a separacao de roles proibem, e confere que o Postgres recusa.
+"""Regressao do modelo de privilegio: tenta, como pessoas_app, o que RN13/RN14,
+a separacao de roles e o "quando" confiavel proibem, e confere que o Postgres
+recusa.
 
 Uso, de dentro de pessoas/backend com o venv ativo:
 
@@ -8,22 +9,39 @@ Uso, de dentro de pessoas/backend com o venv ativo:
 Tudo roda numa transacao que termina em ROLLBACK, cada tentativa num
 SAVEPOINT proprio. Os comandos destrutivos usam `WHERE false`: mesmo que a
 permissao existisse, nenhuma linha seria afetada — o que se testa e a checagem
-de privilegio, que o Postgres faz antes de olhar as linhas. Por isso e seguro
-rodar contra staging.
+de privilegio, que o Postgres faz antes de olhar as linhas. Os controles
+positivos de INSERT gravam dentro do savepoint e sao desfeitos (so as
+sequencias de id avancam). Por isso e seguro rodar contra staging.
 
-E o passo "Regressao de privilegio" de docs/PADROES_TECNICOS.md secao 5 — ainda
-nao esta no CI, que nao existe.
+E o passo "Regressao de privilegio" de docs/PADROES_TECNICOS.md secao 5, e
+tambem roda dentro do pytest (tests/test_privilegios.py).
 """
 
 import sys
 
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, bindparam, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 INSUFFICIENT_PRIVILEGE = "42501"
 
-falhas = 0
+# Unicas colunas com DEFAULT que a aplicacao tem motivo de escrever. Qualquer
+# outra coluna com default (ou identity) tem que ficar fora do GRANT — e a
+# migration que criar a tabela precisa dizer isso por coluna. Acrescentar aqui
+# e decisao consciente, com justificativa no PR.
+COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
+    "usuario.ativo",  # US-04: revogar acesso e um UPDATE de ativo
+    "limite_login.contador",  # UPSERT do rate limit (plano.md 2.8)
+)
+
+
+class Placar:
+    def __init__(self) -> None:
+        self.falhas = 0
+
+    def marca(self, ok: bool, linha: str) -> None:
+        self.falhas += not ok
+        print(f"[{'OK ' if ok else 'FALHOU'}] {linha}")
 
 
 def tenta(conn: Connection, sql: str) -> str | None:
@@ -33,32 +51,206 @@ def tenta(conn: Connection, sql: str) -> str | None:
         conn.execute(text(sql))
         savepoint.rollback()
         return None
-    except DBAPIError as e:
+    except DBAPIError as erro:
         savepoint.rollback()
-        return getattr(e.orig, "sqlstate", "?")
+        return getattr(erro.orig, "sqlstate", "?")
 
 
-def deve_permitir(conn: Connection, nome: str, sql: str) -> None:
-    global falhas
+def deve_permitir(placar: Placar, conn: Connection, nome: str, sql: str) -> None:
     estado = tenta(conn, sql)
-    falhas += estado is not None
-    print(
-        f"[{'OK ' if estado is None else 'FALHOU'}] permitido: {nome}"
-        + ("" if estado is None else f" (sqlstate={estado})")
+    placar.marca(
+        estado is None,
+        f"permitido: {nome}" + ("" if estado is None else f" (sqlstate={estado})"),
     )
 
 
-def deve_negar(conn: Connection, nome: str, sql: str) -> None:
+def deve_negar(placar: Placar, conn: Connection, nome: str, sql: str) -> None:
     # Exige 42501 especificamente: um erro de sintaxe ou coluna inexistente
     # tambem "falharia", e esconderia um privilegio que na verdade existe.
-    global falhas
     estado = tenta(conn, sql)
-    ok = estado == INSUFFICIENT_PRIVILEGE
-    falhas += not ok
-    print(
-        f"[{'OK ' if ok else 'FALHOU'}] negado: {nome}"
-        + ("" if ok else f" (sqlstate={estado})")
+    placar.marca(
+        estado == INSUFFICIENT_PRIVILEGE,
+        f"negado: {nome}"
+        + ("" if estado == INSUFFICIENT_PRIVILEGE else f" (sqlstate={estado})"),
     )
+
+
+def _confere_role_de_backup(placar: Placar, conn: Connection) -> None:
+    if not conn.execute(
+        text("SELECT to_regrole('pessoas_backup') IS NOT NULL")
+    ).scalar():
+        placar.marca(
+            False, "role pessoas_backup existe (pre-requisito da migration 0005)"
+        )
+        return
+    # has_any_column_privilege, nao has_table_privilege: um GRANT por coluna
+    # (o padrao desde a 0004) nao aparece no privilegio de tabela, e a versao
+    # anterior deste teste passava com `GRANT INSERT (nome) ... TO pessoas_backup`.
+    # Subconsulta com OFFSET 0 (barreira de otimizacao): sem ela o planejador
+    # aplica has_*_privilege a linhas de outros schemas/relkinds antes do
+    # filtro, e a consulta estoura com "X is not a sequence".
+    escrita, sem_leitura = conn.execute(
+        text(
+            """
+            SELECT
+              count(*) FILTER (WHERE has_any_column_privilege('pessoas_backup', oid, 'INSERT')
+                OR has_any_column_privilege('pessoas_backup', oid, 'UPDATE')
+                OR has_any_column_privilege('pessoas_backup', oid, 'REFERENCES')
+                OR has_table_privilege('pessoas_backup', oid, 'DELETE')
+                OR has_table_privilege('pessoas_backup', oid, 'TRUNCATE')
+                OR has_table_privilege('pessoas_backup', oid, 'TRIGGER')),
+              count(*) FILTER (WHERE NOT has_table_privilege('pessoas_backup', oid, 'SELECT'))
+            FROM (
+              SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              OFFSET 0
+            ) tabelas
+            """
+        )
+    ).one()
+    placar.marca(
+        escrita == 0,
+        f"pessoas_backup sem escrita em nenhuma tabela ({escrita} com escrita)",
+    )
+    placar.marca(
+        sem_leitura == 0,
+        f"pessoas_backup le todas as tabelas ({sem_leitura} sem SELECT)",
+    )
+    sequencias = conn.execute(
+        text(
+            """
+            SELECT count(*) FROM (
+              SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'pessoas' AND c.relkind = 'S'
+              OFFSET 0
+            ) seqs
+            WHERE has_sequence_privilege('pessoas_backup', oid, 'UPDATE')
+            """
+        )
+    ).scalar()
+    placar.marca(
+        sequencias == 0, f"pessoas_backup sem UPDATE em sequence ({sequencias} com)"
+    )
+
+
+def _confere_catalogo(placar: Placar, conn: Connection) -> None:
+    """Regras que valem para QUALQUER tabela do schema, inclusive as que
+    specs futuras criarem. Sem isto, a protecao da 0004 depende de alguem
+    lembrar de repetir o GRANT por coluna a cada migration — a mesma
+    armadilha que a 0002 fechou para o DELETE."""
+    # Regra INVERTIDA de proposito: em vez de listar as expressoes de default
+    # que o banco preenche (a versao anterior so conhecia now()/identity, e
+    # deixava passar gen_random_uuid(), bigserial e clock_timestamp() — os
+    # idiomas mais provaveis numa tabela futura), falha para QUALQUER coluna
+    # com default ou identity, com uma allowlist explicita e pequena.
+    forjaveis = conn.execute(
+        text(
+            """
+            SELECT string_agg(relname || '.' || attname, ', ' ORDER BY relname, attname)
+            FROM (
+              SELECT c.oid AS tabela, c.relname, a.attname, a.attnum,
+                     a.attidentity, a.atthasdef,
+                     -- DEFAULT herdado de um DOMAIN nao aparece em atthasdef:
+                     -- mora em pg_type. Sem isto, uma coluna
+                     -- `criado_em pessoas.carimbo_criacao` fica forjavel com o
+                     -- teste verde (achado em revisao adversarial).
+                     EXISTS (
+                       SELECT 1 FROM pg_type ty
+                       WHERE ty.oid = a.atttypid AND ty.typdefaultbin IS NOT NULL
+                     ) AS tipo_tem_default
+              FROM pg_attribute a
+              JOIN pg_class c ON c.oid = a.attrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p')
+                AND a.attnum > 0 AND NOT a.attisdropped
+              OFFSET 0
+            ) colunas
+            WHERE (attidentity <> '' OR atthasdef OR tipo_tem_default)
+              AND (relname || '.' || attname) NOT IN :permitidas
+              AND (has_column_privilege('pessoas_app', tabela, attnum, 'INSERT')
+                   OR has_column_privilege('pessoas_app', tabela, attnum, 'UPDATE'))
+            """
+        ).bindparams(bindparam("permitidas", expanding=True)),
+        {"permitidas": list(COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE)},
+    ).scalar()
+    placar.marca(
+        forjaveis is None,
+        "nenhuma coluna de id/default do banco e escrivel por pessoas_app"
+        + (f" (forjaveis: {forjaveis})" if forjaveis else ""),
+    )
+
+    # View auto-atualizavel contorna privilegio por coluna: o Postgres checa a
+    # permissao na tabela base como DONO da view. Verificado na revisao
+    # adversarial (forjou `criado_em` por uma view de conveniencia). O default
+    # de privilegio da 0002 alcanca views, entao uma view nova nasce escrivel.
+    views = conn.execute(
+        text(
+            """
+            SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+              -- Todos os schemas, nao so `pessoas`: uma view de conveniencia
+              -- em `public` sobre pessoas.usuario contorna o privilegio por
+              -- coluna do mesmo jeito (a permissao e checada na tabela base
+              -- como DONO da view).
+              SELECT c.oid, n.nspname || '.' || c.relname AS relname FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE c.relkind IN ('v', 'm')
+                AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+              OFFSET 0
+            ) v
+            WHERE has_table_privilege('pessoas_app', oid, 'INSERT')
+               OR has_table_privilege('pessoas_app', oid, 'UPDATE')
+               OR has_table_privilege('pessoas_app', oid, 'DELETE')
+            """
+        )
+    ).scalar()
+    placar.marca(
+        views is None,
+        "nenhuma view escrivel por pessoas_app (em qualquer schema)"
+        + (f" (escriveis: {views})" if views else ""),
+    )
+
+    sem_trigger = conn.execute(
+        text(
+            """
+            SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'atualizado_em'
+                                AND NOT a.attisdropped
+            WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p')
+              AND NOT EXISTS (
+                -- Nao basta "existe algum trigger": um DESABILITADO, ou um
+                -- AFTER INSERT de outra finalidade, passava — e o
+                -- atualizado_em parava de se mover com o teste verde.
+                SELECT 1 FROM pg_trigger t
+                JOIN pg_proc pr ON pr.oid = t.tgfoid
+                JOIN pg_namespace pn ON pn.oid = pr.pronamespace
+                WHERE t.tgrelid = c.oid AND NOT t.tgisinternal
+                  AND pn.nspname = 'pessoas'
+                  AND pr.proname = 'definir_atualizado_em'
+                  AND t.tgenabled IN ('O', 'A')   -- nem desabilitado, nem so-replica
+                  AND (t.tgtype & 1) <> 0         -- FOR EACH ROW
+                  AND (t.tgtype & 2) <> 0         -- BEFORE
+                  AND (t.tgtype & 16) <> 0        -- UPDATE
+              )
+            """
+        )
+    ).scalar()
+    # Trigger apagado a mao nao e detectado por `alembic check` — so aqui.
+    placar.marca(
+        sem_trigger is None,
+        "toda tabela com atualizado_em tem trigger"
+        + (f" (sem trigger: {sem_trigger})" if sem_trigger else ""),
+    )
+
+    tem_check = conn.execute(
+        text(
+            "SELECT count(*) FROM pg_constraint co "
+            "JOIN pg_namespace n ON n.oid = co.connamespace "
+            "WHERE n.nspname = 'pessoas' AND co.conname = 'ck_usuario_email_normalizado'"
+        )
+    ).scalar()
+    placar.marca(tem_check == 1, "CHECK ck_usuario_email_normalizado existe")
 
 
 def main() -> int:
@@ -66,13 +258,14 @@ def main() -> int:
 
     s = Settings()
     url = make_url(s.database_url)
+    placar = Placar()
     try:
         conn = create_engine(s.database_url).connect()
-    except Exception as e:  # noqa: BLE001
-        msg = str(e.__cause__ or e)
+    except Exception as erro:  # noqa: BLE001
+        msg = str(erro.__cause__ or erro)
         for segredo in filter(None, (url.password, url.host, url.username)):
             msg = msg.replace(segredo, "<redigido>")
-        print(f"[FALHOU] conexao como pessoas_app — {type(e).__name__}: {msg[:200]}")
+        print(f"[FALHOU] conexao como pessoas_app — {type(erro).__name__}: {msg[:200]}")
         return 2
 
     with conn:
@@ -84,81 +277,152 @@ def main() -> int:
             )
             return 2
 
+        def permitir(nome: str, sql: str) -> None:
+            deve_permitir(placar, conn, nome, sql)
+
+        def negar(nome: str, sql: str) -> None:
+            deve_negar(placar, conn, nome, sql)
+
         # Controles positivos: sem eles, "negado" poderia ser so conexao quebrada.
-        deve_permitir(conn, "SELECT em papel", "SELECT * FROM pessoas.papel")
-        deve_permitir(
-            conn,
-            "SELECT em log_auditoria",
-            "SELECT * FROM pessoas.log_auditoria LIMIT 1",
+        permitir("SELECT em papel", "SELECT * FROM pessoas.papel")
+        permitir(
+            "SELECT em log_auditoria", "SELECT * FROM pessoas.log_auditoria LIMIT 1"
         )
-        deve_permitir(
-            conn,
+        permitir(
             "DELETE em usuario_papel (revogar papel)",
             "DELETE FROM pessoas.usuario_papel WHERE false",
         )
 
         # RN13: pessoal nunca e excluido
-        deve_negar(
-            conn, "DELETE em usuario (RN13)", "DELETE FROM pessoas.usuario WHERE false"
+        negar("DELETE em usuario (RN13)", "DELETE FROM pessoas.usuario WHERE false")
+        permitir(
+            "INSERT em usuario pelas colunas do sistema",
+            "INSERT INTO pessoas.usuario (nome, email, senha_hash) "
+            "SELECT 'Ficticio', 'ficticio@exemplo.org', 'x' WHERE false",
+        )
+        negar(
+            "nextval na sequence de id (so serve para queimar id)",
+            "SELECT nextval('pessoas.usuario_id_seq')",
         )
 
         # RN14: auditoria imutavel
-        deve_negar(
-            conn,
+        negar(
             "UPDATE em log_auditoria (RN14)",
             "UPDATE pessoas.log_auditoria SET acao = acao WHERE false",
         )
-        deve_negar(
-            conn,
+        negar(
             "DELETE em log_auditoria (RN14)",
             "DELETE FROM pessoas.log_auditoria WHERE false",
         )
-        deve_negar(
-            conn, "TRUNCATE em log_auditoria (RN14)", "TRUNCATE pessoas.log_auditoria"
+        negar("TRUNCATE em log_auditoria (RN14)", "TRUNCATE pessoas.log_auditoria")
+
+        # "Quando" confiavel (migration 0004): so as colunas que o sistema preenche
+        permitir(
+            "INSERT em log_auditoria pelas colunas do sistema",
+            "INSERT INTO pessoas.log_auditoria (usuario_id, acao, entidade, entidade_id, detalhes_json) "
+            "VALUES (NULL, 'teste', 'usuario', 1, NULL)",
+        )
+        negar(
+            "INSERT em log_auditoria com ocorrido_em escolhido",
+            "INSERT INTO pessoas.log_auditoria (acao, entidade, entidade_id, ocorrido_em) "
+            "VALUES ('teste', 'usuario', 1, '2001-01-01')",
+        )
+        negar(
+            "INSERT em log_auditoria com id escolhido",
+            "INSERT INTO pessoas.log_auditoria (id, acao, entidade, entidade_id) "
+            "OVERRIDING SYSTEM VALUE VALUES (1, 'teste', 'usuario', 1)",
+        )
+        permitir(
+            "UPDATE de nome/e-mail/senha/ativo em usuario",
+            "UPDATE pessoas.usuario SET nome = nome, email = email, senha_hash = senha_hash, ativo = ativo WHERE false",
+        )
+        negar(
+            "UPDATE de criado_em em usuario",
+            "UPDATE pessoas.usuario SET criado_em = now() WHERE false",
+        )
+        negar(
+            "UPDATE de atualizado_em em usuario",
+            "UPDATE pessoas.usuario SET atualizado_em = now() WHERE false",
+        )
+        negar(
+            "INSERT em usuario com criado_em escolhido",
+            "INSERT INTO pessoas.usuario (nome, email, senha_hash, criado_em) SELECT 'x', 'x@x', 'x', now() WHERE false",
+        )
+        negar(
+            "UPDATE em usuario_papel",
+            "UPDATE pessoas.usuario_papel SET papel_id = papel_id WHERE false",
+        )
+        negar(
+            "INSERT em usuario_papel com concedido_em escolhido",
+            "INSERT INTO pessoas.usuario_papel (usuario_id, papel_id, concedido_em) SELECT 1, 1, now() WHERE false",
+        )
+        negar(
+            "INSERT em organizacao (linha unica)",
+            "INSERT INTO pessoas.organizacao (nome, capacidade_maxima_atendimento) SELECT 'x', 1 WHERE false",
+        )
+        negar(
+            "UPDATE de singleton em organizacao",
+            "UPDATE pessoas.organizacao SET singleton = singleton WHERE false",
+        )
+        permitir(
+            "UPDATE dos campos editaveis de organizacao",
+            "UPDATE pessoas.organizacao SET nome = nome, capacidade_maxima_atendimento = capacidade_maxima_atendimento, "
+            "horario_funcionamento = horario_funcionamento WHERE false",
         )
 
         # Papeis sao lista fechada (docs/PERSONAS.md) — so migration altera
-        deve_negar(conn, "INSERT em papel", "INSERT INTO pessoas.papel DEFAULT VALUES")
-        deve_negar(
-            conn,
-            "UPDATE em papel",
-            "UPDATE pessoas.papel SET codigo = codigo WHERE false",
-        )
+        negar("INSERT em papel", "INSERT INTO pessoas.papel DEFAULT VALUES")
+        negar("UPDATE em papel", "UPDATE pessoas.papel SET codigo = codigo WHERE false")
 
-        # DDL: a aplicacao nunca muda schema
-        deve_negar(
-            conn,
-            "CREATE TABLE em pessoas",
-            "CREATE TABLE pessoas.tabela_indevida (id int)",
+        # DDL: a aplicacao nunca muda schema, nem o trigger de atualizado_em
+        negar(
+            "CREATE TABLE em pessoas", "CREATE TABLE pessoas.tabela_indevida (id int)"
         )
-        deve_negar(
-            conn,
+        negar(
             "ALTER TABLE em log_auditoria",
             "ALTER TABLE pessoas.log_auditoria DISABLE TRIGGER ALL",
         )
-        deve_negar(conn, "DROP TABLE usuario", "DROP TABLE pessoas.usuario")
-        deve_negar(conn, "ler alembic_version", "SELECT * FROM pessoas.alembic_version")
-        deve_negar(conn, "SET ROLE postgres", "SET ROLE postgres")
+        negar(
+            "desligar trigger de atualizado_em",
+            "ALTER TABLE pessoas.usuario DISABLE TRIGGER tg_usuario_atualizado_em",
+        )
+        negar(
+            "trocar a funcao do trigger",
+            "CREATE OR REPLACE FUNCTION pessoas.definir_atualizado_em() RETURNS trigger "
+            "LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
+        )
+        negar("DROP TABLE usuario", "DROP TABLE pessoas.usuario")
+        negar("ler alembic_version", "SELECT * FROM pessoas.alembic_version")
+        # Virar a dona das tabelas anularia tudo acima. O nome da dona muda por
+        # ambiente (postgres no Supabase), entao vem do catalogo.
+        dona = conn.execute(
+            text(
+                "SELECT tableowner FROM pg_tables WHERE schemaname = 'pessoas' AND tablename = 'usuario'"
+            )
+        ).scalar()
+        negar(f"SET ROLE para a dona das tabelas ({dona})", f'SET ROLE "{dona}"')
 
         # Auto-concessao: o Postgres emite WARNING e nao concede nada, entao o
         # que se confere e o efeito no catalogo, nao o erro.
         tenta(conn, "GRANT DELETE ON pessoas.usuario TO pessoas_app")
         tenta(conn, "GRANT UPDATE, DELETE ON pessoas.log_auditoria TO pessoas_app")
+        tenta(conn, "GRANT UPDATE (criado_em) ON pessoas.usuario TO pessoas_app")
         concedido = conn.execute(
             text(
                 "SELECT has_table_privilege('pessoas.usuario', 'DELETE') "
                 "OR has_table_privilege('pessoas.log_auditoria', 'UPDATE') "
-                "OR has_table_privilege('pessoas.log_auditoria', 'DELETE')"
+                "OR has_table_privilege('pessoas.log_auditoria', 'DELETE') "
+                "OR has_column_privilege('pessoas.usuario', 'criado_em', 'UPDATE')"
             )
         ).scalar()
-        global falhas
-        falhas += bool(concedido)
-        print(f"[{'OK ' if not concedido else 'FALHOU'}] auto-GRANT nao concedeu nada")
+        placar.marca(not concedido, "auto-GRANT nao concedeu nada")
 
+        _confere_catalogo(placar, conn)
+        _confere_role_de_backup(placar, conn)
         tx.rollback()
 
-    print(f"\n{'TODOS OK' if not falhas else f'{falhas} FALHA(S)'}")
-    return 1 if falhas else 0
+    print(f"\n{'TODOS OK' if not placar.falhas else f'{placar.falhas} FALHA(S)'}")
+    return 1 if placar.falhas else 0
 
 
 if __name__ == "__main__":

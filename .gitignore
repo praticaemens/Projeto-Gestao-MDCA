@@ -26,6 +26,7 @@ build/
 # infra/postgres-init/01-schemas.sql (script de setup versionado, não dump)
 # silenciosamente desde que foi criado. Padrões de dump são específicos.
 *.dump
+*.age
 dump.sql
 backup*.sql
 pgdata/

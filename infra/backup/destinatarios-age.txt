@@ -1,0 +1,16 @@
+# Chaves PUBLICAS age que podem decifrar os backups do schema `pessoas`.
+# Uma por linha, uma por guardiao (ver pessoas/docs/BACKUP.md).
+#
+# Por que versionado: se a chave viesse de uma variavel do GitHub, qualquer
+# admin do repositorio poderia troca-la pela dele em silencio — os backups
+# seguintes deixariam de abrir para os guardioes e passariam a abrir so para
+# quem trocou, e nada falharia ate o teste de restauracao. Aqui a troca exige
+# PR revisado.
+#
+# Mais de um guardiao nao e burocracia: chave privada unica perdida = todos os
+# backups inuteis, num sistema que promete guarda de 20 anos.
+#
+# Gere a sua com:  age-keygen -o pessoas-backup-<nome>.key
+# e cole aqui SO a linha "# public key: age1..." (sem o "# public key: ").
+#
+# Enquanto nao houver nenhuma chave aqui, o backup recusa rodar — de proposito.

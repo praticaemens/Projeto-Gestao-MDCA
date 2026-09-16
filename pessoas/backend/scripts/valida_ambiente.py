@@ -178,6 +178,50 @@ def main() -> int:
                     is True,
                 )
                 check(
+                    "role pessoas_backup existe, com LOGIN (pre-requisito da migration 0005)",
+                    q(
+                        "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'pessoas_backup'"
+                    )
+                    is True,
+                )
+                check(
+                    "pessoas_backup sem superuser/createrole/createdb/bypassrls",
+                    q(
+                        "SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls) "
+                        "FROM pg_roles WHERE rolname = 'pessoas_backup'"
+                    )
+                    is True,
+                )
+                check(
+                    "pessoas_backup com CONNECTION LIMIT 1",
+                    q(
+                        "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'pessoas_backup'"
+                    )
+                    == 1,
+                )
+                for papel, ajuste in (
+                    ("pessoas_backup", "idle_in_transaction_session_timeout=60s"),
+                    ("pessoas_app", "idle_in_transaction_session_timeout=30s"),
+                ):
+                    check(
+                        f"{papel} com {ajuste}",
+                        q(
+                            "SELECT EXISTS (SELECT 1 FROM pg_db_role_setting s "
+                            "JOIN pg_roles r ON r.oid = s.setrole "
+                            f"WHERE r.rolname = '{papel}' AND '{ajuste}' = ANY (s.setconfig))"
+                        )
+                        is True,
+                    )
+                check(
+                    "pessoas_backup com default_transaction_read_only = on",
+                    q(
+                        "SELECT EXISTS (SELECT 1 FROM pg_db_role_setting s "
+                        "JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'pessoas_backup' "
+                        "AND 'default_transaction_read_only=on' = ANY (s.setconfig))"
+                    )
+                    is True,
+                )
+                check(
                     "nenhuma tabela no schema public",
                     q("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
                     == 0,

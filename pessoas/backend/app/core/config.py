@@ -1,8 +1,10 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
+from sqlalchemy.engine import make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Caminho absoluto: `env_file=".env"` seria resolvido contra o cwd do
@@ -12,12 +14,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # pydantic-settings cai nas variaveis de ambiente normalmente.
 ARQUIVO_ENV = Path(__file__).resolve().parents[2] / ".env"
 
+# A suite de testes liga isto (tests/conftest.py) para que nenhuma variavel
+# nao exportada caia no .env de desenvolvimento — que aponta para o Supabase
+# e um dia tera segredos de R2.
+IGNORAR_ARQUIVO_ENV = os.environ.get("MDCA_IGNORAR_ENV_FILE") == "1"
+
 
 class Settings(BaseSettings):
     """Config unica do backend — nunca ler variavel de ambiente direto em
     outro arquivo (padrao fixado em docs/PADROES_TECNICOS.md secao 1)."""
 
-    model_config = SettingsConfigDict(env_file=ARQUIVO_ENV, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=None if IGNORAR_ARQUIVO_ENV else ARQUIVO_ENV, extra="ignore"
+    )
 
     # Sem default de proposito. Um default "local" seria fail-open: esquecer
     # ENVIRONMENT no Cloud Run deixaria is_production falso e, com isso,
@@ -31,6 +40,13 @@ class Settings(BaseSettings):
     # (`pessoas_app`), que nunca tem CREATE no schema (plano.md 001 secao 5,
     # tarefas.md Fase -1).
     database_url_migrations: str | None = None
+
+    # Pool pequeno de proposito: o plano Free do Supabase tem 60 conexoes no
+    # total (~13 ja usadas pelo proprio Supabase), divididas com o modulo
+    # financeiro. O padrao do SQLAlchemy (5 + 10 de overflow) por instancia
+    # do Cloud Run esgota isso com 3 instancias. PADROES_TECNICOS.md secao 6.
+    db_pool_size: int = Field(default=2, ge=1, le=20)
+    db_max_overflow: int = Field(default=3, ge=0, le=20)
 
     jwt_secret: str
     jwt_expires_minutes: int = 600
@@ -59,9 +75,12 @@ class Settings(BaseSettings):
         # REVOKE de RN01/RN14 deixarem de valer, sem nenhum sinal. E uma
         # "correcao" plausivel sob pressao (ver plano.md 001 secao 5), entao
         # e barrada aqui em vez de so proibida em prosa.
-        if (
-            self.database_url_migrations is not None
-            and self.database_url_migrations == self.database_url
+        # Comparacao por componentes, nao por string: `.../mdca?user=dono` e
+        # texto diferente de `.../mdca`, mas conecta como a role DONA das
+        # tabelas — exatamente a "correcao plausivel sob pressao" que este
+        # validador existe para barrar (achado em revisao adversarial).
+        if self.database_url_migrations is not None and _mesma_conexao(
+            self.database_url, self.database_url_migrations
         ):
             raise ValueError(
                 "DATABASE_URL e DATABASE_URL_MIGRATIONS nao podem ser iguais: "
@@ -82,6 +101,20 @@ class Settings(BaseSettings):
                     "o Alembic cairia de volta na role de runtime."
                 )
         return self
+
+
+def _mesma_conexao(uma: str, outra: str) -> bool:
+    a, b = make_url(uma), make_url(outra)
+
+    def identidade(url):
+        return (
+            url.host,
+            url.port,
+            url.query.get("dbname", url.database),
+            url.query.get("user", url.username),
+        )
+
+    return identidade(a) == identidade(b)
 
 
 @lru_cache

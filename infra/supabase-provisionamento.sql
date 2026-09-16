@@ -50,7 +50,30 @@ $$;
 
 GRANT USAGE ON SCHEMA pessoas TO pessoas_app;
 
--- 3. Conferência da postura da Data API do Supabase (ver PADROES_TECNICOS.md,
+-- 3. Role de backup, somente leitura (pessoas/docs/BACKUP.md).
+--    Pré-requisito da migration 0005, que concede o SELECT. É a credencial
+--    que fica no GitHub, então nunca reaproveite a senha de outra role.
+--    Troque <SENHA_BACKUP> por outro `openssl rand -hex 32`.
+--    `default_transaction_read_only`: mesmo que alguém conceda escrita a
+--    esta role no futuro, as sessões dela começam somente leitura.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'pessoas_backup') THEN
+        CREATE ROLE pessoas_backup WITH LOGIN PASSWORD '<SENHA_BACKUP>';
+    END IF;
+END
+$$;
+ALTER ROLE pessoas_backup SET default_transaction_read_only = on;
+--    Uma sessão da role de backup segurando lock trava migration e aplicação
+--    (o `pg_dump` mantém ACCESS SHARE em tudo). Uma conexão basta para o dump.
+ALTER ROLE pessoas_backup CONNECTION LIMIT 1;
+ALTER ROLE pessoas_backup SET idle_in_transaction_session_timeout = '60s';
+--    A aplicação também não deve segurar transação aberta: enquanto segura,
+--    o `now()` dela congela (carimbo de auditoria "atrasado") e a conexão do
+--    pool pequeno fica presa.
+ALTER ROLE pessoas_app SET idle_in_transaction_session_timeout = '30s';
+
+-- 4. Conferência da postura da Data API do Supabase (ver PADROES_TECNICOS.md,
 --    "Data API do Supabase"). As três devem dar `false`/vazio — se alguma der
 --    diferente, o dado de criança está alcançável pela chave pública.
 --    SELECT has_schema_privilege('anon','pessoas','USAGE');

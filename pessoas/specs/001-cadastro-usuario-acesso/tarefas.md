@@ -31,10 +31,10 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 
 - [x] Ambiente local com **Python 3.12** em `backend/.venv`, criado com `uv venv --python 3.12` — a máquina só tinha 3.14, onde os pins não instalam (`docs/PADROES_TECNICOS.md` §1).
 - [x] `backend/requirements.txt` + `backend/requirements-dev.txt` (FastAPI, SQLAlchemy 2.x, Alembic, `pydantic-settings`, `passlib[bcrypt]`, `pyjwt`, `psycopg[binary]`, `pytest`, `pytest-asyncio`, `httpx`, `ruff`).
-- [x] `backend/app/core/config.py` — `Settings(BaseSettings)` lendo `DATABASE_URL`, `DATABASE_URL_MIGRATIONS`, `JWT_SECRET`, `JWT_EXPIRES_MINUTES`, `CORS_ALLOWED_ORIGINS`, `ENVIRONMENT`. Nenhum `os.environ` direto em outro arquivo.
+- [x] `backend/app/core/config.py` — `Settings(BaseSettings)` lendo `DATABASE_URL`, `DATABASE_URL_MIGRATIONS`, `JWT_SECRET`, `JWT_EXPIRES_MINUTES`, `CORS_ALLOWED_ORIGINS`, `ENVIRONMENT`, `DB_POOL_SIZE`/`DB_MAX_OVERFLOW` (pool pequeno, `docs/PADROES_TECNICOS.md` §6). Nenhum `os.environ` direto em outro arquivo, fora do interruptor que a suíte de testes usa para não herdar o `.env`.
 - [x] `backend/app/core/db.py`:
   - `MetaData` com o `naming_convention` fixado em `plano.md` §1 — **antes** da primeira migration.
-  - `engine = create_engine(settings.database_url, pool_pre_ping=True)`.
+  - `engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True, pool_size=..., max_overflow=...)` — `hide_parameters` porque a mensagem de erro do SQLAlchemy carrega os parâmetros do comando (inclusive `senha_hash`) para o log.
   - `get_db()` — dependency do FastAPI que abre uma `Session` por requisição e fecha ao fim. **Esta é a peça que faz a atomicidade de `plano.md` §5 funcionar de verdade** — toda rota de escrita usa esta mesma dependency, nunca abre `Session` própria.
 - [x] `backend/alembic.ini` + `backend/migrations/env.py`: `version_table_schema="pessoas"`, `target_metadata` apontando para os models (Fase 1), `include_schemas=True`. Usa `settings.migrations_database_url` (não `database_url`) — ver correção da Fase -1.
 - [x] `backend/.env.example` (sem valor real) espelhando as variáveis de `PADROES_TECNICOS.md` §6, incluindo `DATABASE_URL_MIGRATIONS`.
@@ -45,7 +45,7 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 
 - [x] `backend/app/models/eixo_atuacao.py`, `organizacao.py`, `papel.py`, `usuario.py`, `log_auditoria.py`, `limite_login.py` — um arquivo por tabela, `schema="pessoas"` herdado do `Base`/`metadata` central.
 - [x] Tabelas de junção (`organizacao_eixo`, `usuario_papel`) — `Table()` explícita; `usuario_papel` inclui `concedido_em`.
-- [x] Constraint `uq_organizacao_singleton`/`ck_organizacao_singleton` e `uq_usuario_email UNIQUE (lower(trim(email)))` como `CheckConstraint`/`Index` com `text()`.
+- [x] Constraint `uq_organizacao_singleton`/`ck_organizacao_singleton` como `CheckConstraint`/`UniqueConstraint`. ~~`uq_usuario_email UNIQUE (lower(trim(email)))` como `Index` com `text()`~~ — trocado na migration 0004 por `UNIQUE (email)` + `CHECK ck_usuario_email_normalizado` (`plano.md` §2.5); com isso sumiu também a exceção de índice de expressão do `migrations/env.py`.
 - [x] `usuario_id` de `LogAuditoria` **nullable** (§2.7).
 - [x] Revisado: nenhum model define `ON DELETE CASCADE` em FK para `usuario`/`organizacao`.
 
@@ -76,15 +76,16 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 - [x] **Teste decisivo do modelo de privilégio**: como `pessoas_app`, tentar `GRANT DELETE ON pessoas.usuario TO pessoas_app` (auto-concessão). O Postgres não levanta erro — emite *warning* e não concede nada, porque a role não é dona da tabela e não tem `GRANT OPTION`. Confirmado pelo catálogo: `has_table_privilege` continua `false`. É isto que torna verdadeira a afirmação do `plano.md` §5, e é o motivo de a separação em duas roles (Fase -1) ser load-bearing e não burocracia.
 - [x] Migrations `0002` e `0003`, geradas pela revisão adversarial: default de privilégio invertido (sem `DELETE`), `alembic_version` e `papel` fechados para a role de runtime, e renomeação das CHECK constraints com prefixo duplicado.
 - [x] `alembic check` e `alembic revision --autogenerate` retornam vazio — prova mecânica de que os models e o DDL escrito à mão descrevem o mesmo schema.
+- [x] Migration `0004` (2026-09-15, achados da validação contra o banco real e de duas rodadas adversariais — `plano.md` §2.5 e §2.9): e-mail **ASCII** normalizado garantido por `CHECK` + `UNIQUE (email)`; privilégio por coluna em `log_auditoria`, `usuario`, `usuario_papel`, `organizacao` e `eixo_atuacao` para o "quando" não ser forjável; `USAGE` das sequências revogado; `atualizado_em` por trigger. Testada num Postgres 17 local com dono **sem** superusuário (como no Supabase): `upgrade` → `downgrade 0003` → `upgrade`, `alembic check` vazio, 130 testes e `scripts/testa_privilegios.py` verdes.
+- [ ] Aplicar `0004` no Supabase.
+- [ ] Migration `0005` (role `pessoas_backup`, `docs/BACKUP.md`) no Supabase — só depois de criar a role no SQL Editor (`infra/supabase-provisionamento.sql`, seção 3). Sem a role, a migration falha de propósito.
 
 ## Fase 3 — Segurança fundacional (antes de qualquer rota existir)
 
 Esta fase é onde a maior parte da revisão adversarial do `plano.md` vira código de verdade — trate como a fase que mais precisa de revisão em PR, não a que passa mais rápido.
 
-- [ ] `backend/app/core/security.py`:
-  - `hash_senha()`/`verificar_senha()` via `passlib[bcrypt]`.
-  - `normalizar_email(email: str) -> str` — **função única**, chamada em cadastro **e** login: `unicodedata.normalize("NFC", email).strip().lower()` (`plano.md` §2.5). Nenhum outro lugar do código reimplementa essa normalização.
-  - `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack).
+- [x] `backend/app/core/security.py` (2026-09-15): `hash_senha()`/`verificar_senha()` via `passlib[bcrypt]`; `normalizar_email()` — **função única**, NFC → `strip()` → `lower()` → NFC (`plano.md` §2.5, revisão da 0004); `validar_email()`; `validar_senha_nova()` (12 caracteres a 72 bytes, `plano.md` §4). Testes em `tests/test_security.py`.
+- [ ] `security.py` — `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack).
 - [ ] `backend/app/core/jwt.py`: emitir token com só `sub` (usuario id) e `exp` (`JWT_EXPIRES_MINUTES`) — **não** incluir papéis no payload (`plano.md` §4). Validar assinatura/expiração.
 - [ ] `backend/app/auth/dependencies.py`:
   - `get_usuario_atual()`: decodifica token → `SELECT usuario.ativo, papel.codigo ... JOIN usuario_papel/papel WHERE usuario.id = sub` — busca papéis **do banco a cada request**, nunca do token. 401 se `ativo=false` ou usuário não existe.
@@ -96,15 +97,15 @@ Esta fase é onde a maior parte da revisão adversarial do `plano.md` vira códi
 
 Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano já é praticamente pseudo-código, o trabalho aqui é não desviar dela, não redesenhar.
 
-- [ ] `ENTIDADE_ATENDIMENTO_CONTEUDO = "atendimento_conteudo"` e `ENTIDADES_CONFIDENCIAIS = {ENTIDADE_ATENDIMENTO_CONTEUDO}` — a constante existe **já nesta spec**, mesmo a tabela só chegando na spec 007 (evita a spec 007 precisar "lembrar" de criar o mecanismo, só de usar o que já existe).
-- [ ] `CAMPOS_NUNCA_LOGADOS = {"senha_hash"}`.
-- [ ] `registrar(db: Session, usuario_id: int | None, acao: str, entidade: str, entidade_id: int, detalhes: dict | None = None) -> None`:
+- [x] `ENTIDADE_ATENDIMENTO_CONTEUDO = "atendimento_conteudo"` e `ENTIDADES_CONFIDENCIAIS = {ENTIDADE_ATENDIMENTO_CONTEUDO}` — a constante existe **já nesta spec**, mesmo a tabela só chegando na spec 007 (evita a spec 007 precisar "lembrar" de criar o mecanismo, só de usar o que já existe).
+- [x] `CAMPOS_NUNCA_LOGADOS` — filtro recursivo por **fragmento** de nome de campo (`senha`, `password`, `token`, `segredo`, `secret`), não só `senha_hash`: um diff `{"antes": {...}, "depois": {...}}` não esconde o campo um nível abaixo, e uma rota futura de troca de senha não grava a senha em claro.
+- [x] `registrar(db: Session, usuario_id: int | None, acao: str, entidade: str, entidade_id: int, detalhes: dict | None = None) -> None`:
   - normaliza `entidade` (`strip().lower()`) antes de qualquer checagem;
   - se `entidade` em `ENTIDADES_CONFIDENCIAIS` → `detalhes = None`, sem exceção;
   - senão, filtra `detalhes` removendo chaves em `CAMPOS_NUNCA_LOGADOS`;
   - `db.add(LogAuditoria(...))` — **usa a `db` recebida como parâmetro, nunca abre sessão própria, nunca chama `db.commit()`** (quem chama decide o commit único — é isso que garante a atomicidade de `plano.md` §5).
-- [ ] **Teste obrigatório** (`PADROES_TECNICOS.md` §7): chamar `registrar()` com `entidade="atendimento_conteudo"` e `detalhes={"conteudo": "x"}` → linha gravada tem `detalhes_json IS NULL`.
-- [ ] **Teste obrigatório**: chamar `registrar()` com `entidade="usuario"` e `detalhes={"senha_hash": "abc", "nome": "x"}` → linha gravada tem `senha_hash` ausente de `detalhes_json`, `nome` presente.
+- [x] **Teste obrigatório** (`PADROES_TECNICOS.md` §7): chamar `registrar()` com `entidade="atendimento_conteudo"` e `detalhes={"conteudo": "x"}` → linha gravada tem `detalhes_json IS NULL`.
+- [x] **Teste obrigatório**: chamar `registrar()` com `entidade="usuario"` e `detalhes={"senha_hash": "abc", "nome": "x"}` → linha gravada tem `senha_hash` ausente de `detalhes_json`, `nome` presente.
 - [ ] **Checagem de CI** (`plano.md` §5): passo de lint/grep que falha se existir `INSERT INTO.*log_auditoria` ou `insert(LogAuditoria` fora de `services/auditoria.py`. Adicionar ao workflow de CI (Fase 6).
 
 ## Fase 5 — Rate limit de login (`backend/app/services/rate_limit.py`)
@@ -122,24 +123,52 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 
 ## Fase 6 — Rotas
 
-- [ ] **Bootstrap do primeiro `admin` — bloqueio real, não previsto por nenhum documento até agora (achado em revisão adversarial).** Hoje o sistema é impossível de inicializar pela própria superfície: `POST /usuarios` exige papel `admin`; papel vem de `usuario_papel`; para ter papel é preciso logar; para logar é preciso existir em `usuario` — e a migration `0001` cria os 4 papéis e **zero usuários**. Sem resolver isso, ninguém entra no sistema depois do deploy.
+- [x] **Bootstrap do primeiro `admin` — bloqueio real, não previsto por nenhum documento até agora (achado em revisão adversarial).** Hoje o sistema é impossível de inicializar pela própria superfície: `POST /usuarios` exige papel `admin`; papel vem de `usuario_papel`; para ter papel é preciso logar; para logar é preciso existir em `usuario` — e a migration `0001` cria os 4 papéis e **zero usuários**. Sem resolver isso, ninguém entra no sistema depois do deploy.
 
-  Decidir e implementar **antes** das outras rotas desta fase. Caminho recomendado: um comando de CLI (`python -m app.cli criar_admin --email ...`) que roda com a credencial de migration, pede a senha interativamente (nunca por argumento, que fica no histórico do shell), cria o usuário com papel `admin` e registra em `log_auditoria` com `usuario_id = NULL` (é exatamente o caso de "ação de sistema, sem operador humano" que `plano.md` §2.7 deixou o campo nullable para acomodar). **Não** fazer isso como migration com senha embutida — o arquivo é versionado.
-- [ ] Definir onde `usuario.email` é gravado normalizado ou cru, e travar a decisão. Hoje `plano.md` §2.5 define `normalizar_email()` e o índice `UNIQUE (lower(trim(email)))`, mas nenhum dos dois diz o que a **coluna** guarda. Se guardar o valor cru e o login fizer `WHERE email = normalizar_email(entrada)`, quem se cadastrou como `Ana@mdca.org` nunca mais loga — e não há constraint que sinalize. Além disso, `trim()` do Postgres remove só espaço ASCII, enquanto o `.strip()` do Python remove tab, newline e NBSP: as duas normalizações não são equivalentes, então o índice **não** é a "garantia de última linha" que o plano afirma ser. Resolver com um `CHECK (email = lower(btrim(email)))` (barato agora, com a tabela vazia) ou alinhando explicitamente as duas definições.
+  Decidir e implementar **antes** das outras rotas desta fase. **Feito em 2026-09-15** (`plano.md` §4): `python -m scripts.criar_admin --nome ... --email ...`, que roda com a credencial da `pessoas_app` (a de migration não é necessária: a role de runtime já insere nas três tabelas), recusa se já houver admin ativo, pede a senha interativamente (nunca por argumento, que fica no histórico do shell), cria o usuário com papel `admin` e registra em `log_auditoria` com `usuario_id = NULL` (é exatamente o caso de "ação de sistema, sem operador humano" que `plano.md` §2.7 deixou o campo nullable para acomodar). **Não** fazer isso como migration com senha embutida — o arquivo é versionado.
+- [x] **Decidido em 2026-09-15:** a coluna guarda a forma normalizada; `CHECK` + `UNIQUE (email)` na migration 0004 (`plano.md` §2.5). Texto original do item, mantido como histórico: definir onde `usuario.email` é gravado normalizado ou cru, e travar a decisão. Hoje `plano.md` §2.5 define `normalizar_email()` e o índice `UNIQUE (lower(trim(email)))`, mas nenhum dos dois diz o que a **coluna** guarda. Se guardar o valor cru e o login fizer `WHERE email = normalizar_email(entrada)`, quem se cadastrou como `Ana@mdca.org` nunca mais loga — e não há constraint que sinalize. Além disso, `trim()` do Postgres remove só espaço ASCII, enquanto o `.strip()` do Python remove tab, newline e NBSP: as duas normalizações não são equivalentes, então o índice **não** é a "garantia de última linha" que o plano afirma ser. Resolver com um `CHECK (email = lower(btrim(email)))` (barato agora, com a tabela vazia) ou alinhando explicitamente as duas definições.
 - [ ] `POST /api/v1/auth/login` — rate limit (Fase 5) → busca usuário por `normalizar_email()` → se não existe, roda `verificar_senha(senha, HASH_DUMMY)` mesmo assim (timing attack) → mensagem genérica em qualquer falha → emite JWT.
 - [ ] `GET /api/v1/organizacao`, `PATCH /api/v1/organizacao` (US-01) — `PATCH` só `admin` (`requer_papel("admin")`), `GET` qualquer papel autenticado.
 - [ ] `POST /api/v1/usuarios`, `GET /api/v1/usuarios` (US-02) — só `admin` cria; `admin`+`coordenacao` listam.
-- [ ] `POST /api/v1/usuarios/{id}/papeis` e `DELETE /api/v1/usuarios/{id}/papeis/{codigo}` (contrato fixado em `plano.md` §2.6 — **não** um `PATCH` com array completo). Serviço `conceder_papel`/`revogar_papel` em `backend/app/services/usuarios.py`, com `ON CONFLICT DO NOTHING` na concessão, chamando `registrar(entidade="usuario_papel", entidade_id=usuario_id, detalhes={"papel_codigo": ..., "operacao": ...})` na mesma transação.
+- [ ] `POST /api/v1/usuarios/{id}/papeis` e `DELETE /api/v1/usuarios/{id}/papeis/{codigo}` (contrato fixado em `plano.md` §2.6 — **não** um `PATCH` com array completo). Serviço `conceder_papel`/`revogar_papel` em `backend/app/services/usuarios.py`, com `ON CONFLICT DO NOTHING` na concessão, chamando `registrar(entidade="usuario_papel", entidade_id=usuario_id, detalhes={"papel_codigo": ..., "operacao": ...})` na mesma transação. **Serviços prontos em 2026-09-15 (`app/services/usuarios.py`, com testes); faltam as rotas.**
+- [x] **Trava do último admin ativo** (2026-09-15, `plano.md` §4): `revogar_papel("admin")` e `definir_ativo(False)` recusam deixar o sistema sem admin ativo, serializados por `pg_advisory_xact_lock`. Teste de concorrência em `tests/test_usuarios.py`.
 - [ ] `PATCH /api/v1/usuarios/{id}` para `ativo=false` (revogação, US-04) — só `admin`.
 - [ ] `GET /api/v1/auditoria` (US-03) — só `admin`/`coordenacao`, paginado (`PADROES_TECNICOS.md` §2).
 - [ ] Toda rota de escrita acima chama `registrar()` **na mesma `Session`** injetada por `get_db` (Fase 0) — checklist de code review, não só teste automatizado.
+
+## Correções da revisão adversarial de 2026-09-15 (5 revisores)
+
+- [x] Guarda-corpo da suíte reescrito: `tests/conftest.py` decidia "banco local" por substring e aceitava, entre outras, `@db.<ref>.supabase.co` e `?hostaddr=<ip remoto>`. Agora é host exato, recusa `host=`/`hostaddr=`/`service=` e as variáveis `PGHOST*`, e o próprio servidor precisa responder que está em loopback antes do primeiro `TRUNCATE`. Teste novo: `tests/test_conftest_guarda.py`.
+- [x] Revogação de acesso que se perdia numa corrida com reativação (`definir_ativo` lia antes de escrever); trava do último admin com `lock_timeout`, recusa de `AUTOCOMMIT`, filtro de auditoria por fragmento (`senha`, `token`, …), nome longo barrado antes do banco, senha com byte nulo/surrogate recusada, `verificar_senha` que nunca levanta.
+- [x] E-mail passou a ser ASCII com domínio em punycode (`plano.md` §2.5): a revisão criou 84 contas visualmente idênticas com caracteres invisíveis, e domínio em largura cheia/IDN virava conta nova.
+- [x] Backup: chaves age versionadas (`infra/backup/destinatarios-age.txt`), senha fora da URL (inclusive o parâmetro `password=`), TLS imposto por `PGSSLMODE` (e `sslmode=` recusado na URL), destino conferido pelo servidor, `sha256` no log, cópia mensal, issue automática quando falha, `actions/checkout` pinado por SHA, e o procedimento de desastre corrigido (o anterior restaurava zero tabela).
+- [x] 2ª rodada adversarial (3 revisores) corrigida: SAVEPOINT de `criar_usuario` trocado por `INSERT ... ON CONFLICT` (o savepoint deixava a sessão inutilizável), ordem de aquisição de travas fixada (havia deadlock 40P01 real, e o bootstrap podia criar admin sem autor com o sistema já tendo admin), teto de espera também no `FOR UPDATE`, `hash_senha` respeitando o limite do bcrypt, CHECK de e-mail apertado, regra de catálogo invertida (pegava só `now()`/identity; agora qualquer default), checagem de views escrivíveis, guarda-corpo exigindo mesmo banco nas duas URLs e marca de descartável, e `pessoas_backup` com limite de conexão e de transação ociosa (o `BACKUP.md` afirmava isso sem existir).
+- [x] 3ª rodada adversarial (2 revisores) corrigida: o deadlock **não** estava eliminado (`conceder_papel` pegava lock de linha por chave estrangeira sem passar pela trava) e uma revogação de papel se perdia contra uma concessão simultânea; a marca de banco descartável era comparada por substring, então um comentário dizendo "NÃO é descartável" passava; `PGSSLMODE` podia ser rebaixado pelo ambiente e o dump sairia em claro; a regra de catálogo não via `DEFAULT` herdado de `DOMAIN`; a checagem de trigger aceitava trigger desabilitado ou de outra finalidade; views em outros schemas não eram vistas; `?dbname=`/`?user=` na URL burlavam o guarda-corpo e o validador do `Settings`.
+- [x] 160 testes, incluindo um para cada guarda que os revisores conseguiram neutralizar sem nenhum teste falhar — e cada um conferido por mutação (neutralizar a correção faz o teste falhar).
+- [ ] **Decisão de negócio:** numa concessão e numa revogação simultâneas do mesmo papel, quem vence? Hoje vence quem commita por último (`plano.md` §4).
+- [ ] **Decisão de negócio:** trigger de auditoria no banco para `usuario_papel`/`usuario`, de modo que escrita por SQL direto (ex.: injeção) também deixe rastro. Hoje a 0004 garante o *quando*, não a *existência* do registro.
+- [ ] Anotar no deploy o `--max-instances=3` do Cloud Run (`docs/PADROES_TECNICOS.md` §6) — ainda não existe deploy.
 
 ## Fase 7 — CI
 
 - [ ] Workflow: `ruff check`, `pytest`, `alembic upgrade head` contra banco limpo (efêmero, não o Supabase), `alembic check`, checagem de grep da Fase 4. Ver `PADROES_TECNICOS.md` §5 para a ordem por valor.
 - [ ] O banco efêmero do CI precisa ter os schemas **e a role `pessoas_app`** criados antes do `upgrade head` — a migration `0001` faz `GRANT ... TO pessoas_app` e falha com `role does not exist` num Postgres cru. Reaproveitar `infra/postgres-init/01-schemas.sql` (o `CLAUDE.md` da raiz proíbe criar um `docker-compose.yml` próprio no módulo).
-- [ ] Teste de regressão de permissão (`plano.md` §5): conectar como `pessoas_app` contra o banco de teste e verificar que falham por permissão: `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, `INSERT`/`UPDATE` em `papel`, e qualquer escrita em `alembic_version`. **Melhor que a lista fixa** (que só reprova pelas tabelas que alguém lembrou de escrever nela): enumerar `information_schema.role_table_grants` e falhar se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` para `pessoas_app`.
+- [x] Teste de regressão de permissão — `scripts/testa_privilegios.py`, também rodado pelo `pytest` (`tests/test_privilegios.py`). Inclui as regras guiadas por catálogo (coluna de id/carimbo não escrevível, trigger presente, CHECK presente, `pessoas_backup` sem escrita), que valem para as tabelas das próximas specs sem ninguém precisar lembrar.
+- [ ] O banco efêmero do CI precisa da role `pessoas_backup` também (migration 0005), e das duas URLs (`DATABASE_URL` e `DATABASE_URL_MIGRATIONS`) apontando para ele — o `conftest.py` recusa rodar sem as duas.
 - [ ] Todos os critérios de aceite de `spec.md` mapeados 1:1 para um teste — se um não tiver teste correspondente ao final desta fase, a spec não está `Done` (`PADROES_TECNICOS.md` §8).
+
+## Operação — backup (plano B, decidido em 2026-09-15)
+
+O plano Free do Supabase não faz backup nenhum. Desenho e passo a passo em `docs/BACKUP.md`.
+
+- [x] `infra/backup/backup_pessoas.sh` (dump cifrado com age antes de tocar o disco) e `infra/backup/testa_restauracao_pessoas.sh`, testados localmente de ponta a ponta.
+- [x] `.github/workflows/pessoas-backup.yml` — desligado até `PESSOAS_BACKUP_ATIVO=true`.
+- [ ] **Pergunta para a MDCA/time:** quem guarda a chave privada age? (Recomendação técnica: mais de uma pessoa, e uma cópia com a ONG antes da entrega — mas quem são essas pessoas não é decisão do time técnico.)
+- [ ] **Decisão:** por quantos dias os backups diários ficam no R2 (sugestão: 35 dias no diário, 12 meses no mensal), e se o bucket terá trava de retenção.
+- [ ] **Decisão:** quem tem permissão de escrita/administração no repositório — isso equivale a acesso de leitura ao banco (`docs/BACKUP.md`).
+- [ ] Criar a role `pessoas_backup` no Supabase e aplicar a `0005`.
+- [ ] Bucket privado no R2, token restrito ao bucket, regra de expiração; segredos e variáveis no GitHub; primeira execução manual.
+- [ ] Primeiro teste de restauração, registrado em `docs/BACKUP.md`.
 
 ## Fora de escopo desta decomposição
 

@@ -79,6 +79,17 @@ frontend/src/
 
 A região de um projeto Supabase **não muda depois de criado** — trocar é criar projeto novo e migrar (foi o que se fez com o projeto anterior, em `us-west-2`, enquanto ainda não tinha dado real). A decisão volta a ser São Paulo se o financeiro sair de Render/Railway para algo com região no Brasil, ou se a ONG/orientação exigir dado fisicamente no país — neste caso o R2 também precisa ser trocado.
 
+### Plano Free do Supabase — limites que mudam decisões (verificados em 2026-09-15)
+
+| Limite | Consequência para nós |
+|---|---|
+| **Não faz backup nenhum** (backup diário só a partir do Pro, guardado por 7 dias) | Backup próprio, plano B: `docs/BACKUP.md`. |
+| **Pausa o projeto depois de ~7 dias de pouca atividade**, com e-mail de aviso ao dono uma semana antes; os dados sobrevivem e a restauração é manual | Risco concreto em férias escolares. O dump diário provavelmente conta como atividade, sem garantia documentada. O e-mail de aviso precisa chegar a alguém que leia. |
+| **60 conexões no total** no banco (cerca de 13 já usadas pelo próprio Supabase), 200 clientes no pooler | Pool pequeno por instância e limite de instâncias no Cloud Run (§6). O financeiro divide as mesmas 60. |
+| **Sem papel Read-only e sem papéis por projeto**; o papel Developer roda qualquer SQL no SQL Editor | Quem é membro da organização no Supabase lê e altera todo dado de criança, com ou sem senha. Ver `../../CONTRATO-PROJETO-CICLO.md`. |
+
+O Pro (US$ 25/mês por organização) resolve backup e pausa, não o terceiro nem o quarto ponto. Decisão atual: seguir no Free enquanto a MDCA não assumir o custo.
+
 ### Segurança adicional em trânsito
 
 Conexão com o Postgres (Supabase) sempre com TLS obrigatório (`sslmode=require` na `DATABASE_URL`). Não adicionar criptografia de coluna adicional (ex.: para CPF, endereço) na v1 — decisão aceita dado o prazo do semestre; revisitar se a MDCA ou uma auditoria formal exigir mais.
@@ -107,7 +118,12 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
   REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;
   GRANT INSERT, SELECT ON pessoas.log_auditoria TO pessoas_app;
   ```
-  com o mesmo teste de regressão. Nenhuma spec futura recria isso — só a spec 001 tem essa migration.
+  com o mesmo teste de regressão. Nenhuma spec futura recria isso — só a spec 001 tem essa migration. **Desde a migration 0004**, esse `INSERT` é **por coluna** (`usuario_id, acao, entidade, entidade_id, detalhes_json`): `id` e `ocorrido_em` só vêm do banco. RN14 impede editar; isso impede forjar um registro com data antiga.
+- **Toda coluna que registra "quando" e que o banco preenche sozinho** (`criado_em`, `atualizado_em`, `concedido_em`, e as das próximas specs, como `registrado_em`) fica **fora** do que a `pessoas_app` escreve. O default de privilégio da 0002 concede a tabela inteira, então a migration que cria a tabela faz `REVOKE INSERT, UPDATE ON <tabela>` e depois `GRANT INSERT (...), UPDATE (...)` só nas colunas editáveis. A ordem importa: `REVOKE` de tabela também apaga o privilégio de coluna. Tabela sem `UPDATE` legítimo (ex.: vínculo que só se cria e apaga) não recebe `UPDATE` nenhum. Referência: `specs/001-cadastro-usuario-acesso/plano.md` §2.9, e os casos correspondentes em `backend/scripts/testa_privilegios.py`.
+- **Toda tabela com `atualizado_em`** ganha, na mesma migration, `CREATE TRIGGER tg_<tabela>_atualizado_em BEFORE UPDATE ON pessoas.<tabela> FOR EACH ROW EXECUTE FUNCTION pessoas.definir_atualizado_em()` (função criada na 0004). O model declara `server_onupdate=FetchedValue()`, nunca `onupdate=` — `onupdate` só vale para `UPDATE` feito pelo ORM.
+- **`pessoas_backup` lê toda tabela nova sozinha** (default de privilégio da 0005), e `scripts/testa_privilegios.py` falha se ela ganhar qualquer escrita — inclusive por coluna ou em sequência. Nenhuma migration precisa lembrar dela; nenhuma deve conceder nada a mais.
+- **View nova precisa de `REVOKE` explícito.** O default de privilégio alcança views, e numa view auto-atualizável o Postgres checa a permissão na tabela base **como dono da view** — ou seja, uma view de conveniência reabre tudo que o privilégio por coluna fechou. O teste de privilégio falha se qualquer view do schema for escrivível pela `pessoas_app`.
+- **A conferência é por catálogo, não por lista escrita à mão:** `scripts/testa_privilegios.py` falha se a `pessoas_app` puder escrever em qualquer coluna identity ou com `DEFAULT`, em qualquer tabela do schema. Precisar escrever numa coluna com default é exceção: entra na allowlist do script, com justificativa no PR.
 - **Toda tabela de conteúdo confidencial** (hoje, só `atendimento_conteudo`, spec 007) tem seu nome adicionado à constante `ENTIDADES_CONFIDENCIAIS` em `backend/app/services/auditoria.py` **na mesma PR** que cria a tabela — é isso que faz `registrar()` (o único ponto de escrita em `log_auditoria`, ver plano da spec 001 §5) descartar `detalhes_json` para essa entidade, independentemente do que o código do endpoint tentar passar. Use a constante compartilhada (`from app.services.auditoria import ENTIDADE_ATENDIMENTO_CONTEUDO`, não a string literal `"atendimento_conteudo"` reescrita à mão) para um erro de digitação virar erro de importação, não um vazamento silencioso. **Teste obrigatório dessa PR:** uma escrita em `atendimento_conteudo` gera entrada em `log_auditoria` com `detalhes_json IS NULL`, mesmo que o código do endpoint tente passar algo.
 - **Todo campo sensível-mas-não-confidencial** (hoje, só `usuario.senha_hash`) tem seu nome adicionado à constante `CAMPOS_NUNCA_LOGADOS` no mesmo arquivo — diferente do ponto acima (que descarta `detalhes_json` inteiro por causa da *tabela*), este filtra por *nome de campo*, então vale para qualquer tabela que um dia tiver uma coluna com esse nome. RN09 permite logar valor anterior/novo de campos alterados para entidades não confidenciais — isso não é um convite para acumular hash de senha, token de sessão, ou qualquer segredo técnico numa tabela retida por 20 anos só porque um diff genérico de campos os incluiria. Ver `specs/001-cadastro-usuario-acesso/plano.md` §5 para a implementação de referência.
 - **Nenhum endpoint expõe estatística de `pessoas.limite_login` por chave individual** (ver `specs/001-.../plano.md` §2.8) — essa tabela existe só para a decisão interna de rate limit; um endpoint que devolvesse "quantas tentativas falhas para este e-mail" viraria um oráculo de existência de conta por outra via que não o próprio login.
@@ -128,6 +144,7 @@ São três camadas independentes, e nenhuma delas é garantida por código: as d
 
 - Conferir que `pessoas` continua fora de *Exposed schemas*.
 - Conferir que `anon`/`authenticated` continuam sem privilégio no schema (`SELECT has_schema_privilege('anon','pessoas','USAGE')` deve dar `false`).
+- Dado fictício de seed, teste e demonstração usa domínio `@exemplo.org` (ou `@exemplo.example`). Domínios reservados para teste — `.test`, `.invalid`, `.local`, `.localhost` — **são recusados** no cadastro, porque o validador de e-mail exige domínio globalmente entregável.
 - Nunca criar tabela sem `schema="pessoas"` explícito — uma tabela que caia em `public` fica legível pela chave pública no mesmo instante. Os models estão protegidos (`MetaData(schema="pessoas")` em `core/db.py`), mas um `op.execute` com SQL cru não está.
 
 **Nota sobre as variáveis `NEXT_PUBLIC_*`:** o `.env` de desenvolvimento tem `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, coladas do snippet padrão do Supabase. Elas não são usadas por nada neste backend (nosso frontend é Vite, não Next.js, e o caminho de acesso a dados é o nosso próprio backend, não o SDK do Supabase). Não são segredo — a publishable key é pública por definição —, mas deveriam sair do `.env` do backend para não sugerir que existe um caminho de acesso alternativo suportado.
@@ -174,14 +191,14 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
 
 ## 5. CI (mínimo esperado desde a Fase 0)
 
-Nenhum destes existe ainda como workflow (não há `.github/` no repositório) — enquanto não existir, várias garantias dos documentos são só prosa. Ordem de implementação por valor:
+Ainda **não existe workflow de CI** — o único workflow do repositório é o de backup (`.github/workflows/pessoas-backup.yml`, que não roda teste nenhum). Enquanto não existir, as garantias abaixo dependem de alguém rodar os comandos à mão. Ordem de implementação por valor:
 
-- **`alembic check`** — falha se os models divergirem do banco. É o teste que pega drift automaticamente, e o único que garante que o DDL escrito à mão nas migrations continua descrevendo o mesmo schema que os models. Roda contra o banco efêmero do CI, depois do `upgrade head`.
+- **`alembic check`** — falha se os models divergirem do banco em tabela, coluna, tipo, índice ou constraint declarada no model. Roda contra o banco efêmero do CI, depois do `upgrade head`. **Limite verificado em 2026-09-15:** ele **não** enxerga o corpo de um `CHECK`, trigger apagado, `DEFAULT` removido nem `GRANT` alterado — foram feitas as quatro coisas num banco e o `alembic check` continuou dizendo "No new upgrade operations detected". Quem pega isso é `scripts/testa_privilegios.py` (que confere trigger, CHECK e privilégios pelo catálogo) junto com `tests/test_email_no_banco.py`; por isso os dois precisam rodar no CI, não só o `alembic check`.
 - Checagem de migration: `alembic upgrade head` contra um banco **limpo e efêmero** — nunca o Supabase. Esse banco precisa ter os schemas e a role `pessoas_app` criados antes (o `infra/postgres-init/01-schemas.sql` faz isso; um CI que suba um Postgres cru sem esse script falha nos `GRANT`, porque a role não existe).
 - Lint: `ruff check` (backend), `eslint` (frontend). Fixar a mesma versão de `ruff` do `requirements-dev.txt`, senão formatação vira assunto de review na primeira PR — o oposto do que a constituição §8 quer.
-- Testes: `pytest` (backend), `vitest` (frontend). O `tests/conftest.py` recusa rodar contra banco remoto — o CI precisa exportar `DATABASE_URL` apontando para o Postgres efêmero.
+- Testes: `pytest` (backend), `vitest` (frontend). O `tests/conftest.py` recusa rodar contra banco remoto — o CI precisa exportar `DATABASE_URL` **e** `DATABASE_URL_MIGRATIONS` apontando para o **mesmo** Postgres efêmero (a segunda limpa o que os testes gravam, o que só a role dona pode; se apontarem para bancos diferentes, a suíte fica verde apagando o banco errado — a checagem recusa). O banco precisa ainda carregar a marca `COMMENT ON DATABASE ... IS 'descartavel: ...'`: estar em localhost não prova que é banco de teste, e a suíte apaga usuários e auditoria. O init do banco efêmero (`infra/postgres-init/01-schemas.sql`) cria `pessoas_app`, `pessoas_backup` e a marca — senão as migrations 0001 e 0005 falham e a suíte recusa rodar.
 - **Ponto único de escrita em `log_auditoria`**: passo de grep que falha se aparecer `INSERT INTO ... log_auditoria` ou `insert(LogAuditoria` fora de `app/services/auditoria.py` (ver plano da spec 001 §5).
-- **Regressão de privilégio**: conectar como `pessoas_app` e verificar que `DELETE` em `usuario`, `UPDATE`/`DELETE` em `log_auditoria`, e escrita em `papel` e `alembic_version` falham por permissão. **Já existe como script** — `python -m scripts.testa_privilegios` (de `backend/`); falta só virar passo do workflow. Ele exige o SQLSTATE `42501` especificamente, não "qualquer erro": um erro de sintaxe também faria a tentativa falhar e esconderia um privilégio que existe.
+- **Regressão de privilégio**: `pessoas_app` não pode apagar usuário, alterar auditoria, escrever em `papel`/`alembic_version`, nem escrever em coluna de id ou de carimbo do banco (essa última é uma regra de catálogo, que vale também para as tabelas das próximas specs). **Já existe como script** — `python -m scripts.testa_privilegios` (de `backend/`); falta só virar passo do workflow. Ele exige o SQLSTATE `42501` especificamente, não "qualquer erro": um erro de sintaxe também faria a tentativa falhar e esconderia um privilégio que existe.
 - Falha em qualquer um bloqueia o merge.
 
 ## 6. Variáveis de ambiente (nomes padronizados)
@@ -195,17 +212,23 @@ DATABASE_URL_MIGRATIONS= # só o Alembic lê; role com privilégio de criar/alte
 JWT_SECRET=
 JWT_EXPIRES_MINUTES=
 CORS_ALLOWED_ORIGINS=
+DB_POOL_SIZE=           # padrão 2 — conexões fixas por instância
+DB_MAX_OVERFLOW=        # padrão 3 — conexões extras sob pico
 R2_BUCKET=
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
 R2_ENDPOINT_URL=
 ```
 
+**Pool e instâncias:** o banco do plano Free tem 60 conexões para os dois módulos. Cada instância do Cloud Run abre no máximo `DB_POOL_SIZE + DB_MAX_OVERFLOW` (5 por padrão); o deploy fixa `--max-instances=3` (15 conexões no pior caso). O padrão do SQLAlchemy (5 + 10) esgotaria o banco com 3 instâncias. Se um dia faltar conexão com uso real, o próximo passo é o *Transaction pooler* só em runtime (`prepare_threshold=None` no psycopg) — a trava de admins usa lock de transação e continua funcionando nesse modo.
+
 `JWT_SECRET` é rotacionado manualmente (documentar o procedimento no runbook de operação da Fase 5) — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe.
 
 **`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
 
 **Cada role tem a própria senha, e nenhum segredo é reaproveitado.** `DATABASE_URL` leva a senha da `pessoas_app` (criada em `infra/supabase-provisionamento.sql`); `DATABASE_URL_MIGRATIONS` leva a senha do banco do painel do Supabase; `JWT_SECRET` é um terceiro valor. Senha repetida entre as duas URLs anula a separação de privilégio; `JWT_SECRET` igual a uma senha de banco faz um vazamento abrir as duas portas. Gerar com `openssl rand -hex 32` — hex não tem caractere que precise de escape na URL.
+
+**Enquanto as migrations 0004/0005 não estiverem aplicadas no Supabase, `scripts/valida_ambiente.py` e `scripts/testa_privilegios.py` acusam FALHOU** nas checagens da role `pessoas_backup` e nos privilégios por coluna. É o resultado correto: eles descrevem o estado que o banco deve ter. Ver `specs/001-cadastro-usuario-acesso/tarefas.md`, Fase 2.
 
 **Validar o `.env` sem abrir o arquivo:** `python -m scripts.valida_ambiente` (de `backend/`). Carrega as variáveis pelo `app.core.config`, confere formato, região, senhas distintas, conexão das duas roles e postura da Data API, e imprime só OK/FALHOU — nenhum valor, e mensagens de erro redigidas.
 

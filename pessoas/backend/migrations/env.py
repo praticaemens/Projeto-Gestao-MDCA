@@ -28,15 +28,6 @@ config.set_main_option(
 
 SCHEMA_DESTE_MODULO = "pessoas"
 
-# Indices de expressao (ex.: uq_usuario_email = lower(trim(email))) nao sao
-# comparaveis de forma confiavel pelo autogenerate do Alembic: ele reflete
-# 'lower(TRIM(BOTH FROM email))' do banco e compara com 'lower(trim(email))'
-# do model, conclui que mudou, e gera um drop+create espurio a cada rodada.
-# Dropar/recriar um indice UNIQUE numa tabela viva derruba a garantia de
-# unicidade durante a janela — entao esses indices ficam de fora da
-# comparacao e sao mantidos a mao, pela migration que os criou.
-INDICES_DE_EXPRESSAO = {"uq_usuario_email"}
-
 
 def include_name(name, type_, parent_names):
     """Restringe o autogenerate ao schema deste modulo.
@@ -54,17 +45,12 @@ def include_name(name, type_, parent_names):
     return True
 
 
-def include_object(obj, name, type_, reflected, compare_to):
-    return not (type_ == "index" and name in INDICES_DE_EXPRESSAO)
-
-
 def _opcoes_comuns() -> dict:
     return {
         "target_metadata": target_metadata,
         "version_table_schema": SCHEMA_DESTE_MODULO,
         "include_schemas": True,
         "include_name": include_name,
-        "include_object": include_object,
     }
 
 
@@ -88,11 +74,27 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        # Se a conexao ja estiver em transacao AQUI, o Alembic marca
+        # `_in_external_transaction` no `configure()` abaixo e o
+        # `begin_transaction()` vira no-op: as migrations rodam, o log mostra
+        # "Running upgrade", ninguem commita e tudo e desfeito no fim — sem
+        # erro nenhum. Ja aconteceu. A fronteira e o `configure()`, nao o
+        # `begin_transaction()`.
+        assert not connection.in_transaction(), (
+            "conexao ja em transacao antes de context.configure(): as "
+            "migrations seriam desfeitas em silencio"
+        )
         # version_table_schema="pessoas": este modulo e dono unico do schema
         # pessoas (constituicao secao 3) — a tabela de controle do Alembic
         # tambem mora la, nunca em public/financeiro.
         context.configure(connection=connection, **_opcoes_comuns())
         with context.begin_transaction():
+            # SET LOCAL, e DENTRO da transacao do Alembic: uma migration
+            # espera no maximo isto por um lock (um `pg_dump` do backup
+            # segura ACCESS SHARE e penduraria o deploy, com a aplicacao na
+            # fila atras do ALTER).
+            # Ver o assert acima antes de mover isto de lugar.
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '10s'")
             context.run_migrations()
 
 

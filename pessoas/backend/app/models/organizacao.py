@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     Identity,
     Integer,
     String,
@@ -50,11 +51,11 @@ class Organizacao(Base):
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    # onupdate: sem isto o campo fica eternamente igual a `criado_em` e mente
-    # em tela — US-01 (PATCH /organizacao) e uma atualizacao de verdade.
+    # Mantido por trigger no banco (migration 0004) — ver comentario
+    # equivalente em usuario.py.
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
-        onupdate=func.now(),
+        server_onupdate=FetchedValue(),
         nullable=False,
     )
