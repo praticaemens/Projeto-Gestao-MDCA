@@ -25,6 +25,7 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 
 ## Onde estão as coisas
 
+- `docs/RETOMADA.md` — **comece por aqui se está voltando ao projeto ou trocando de máquina**: estado atual, o que falta, problemas conhecidos e como subir o ambiente.
 - `CONTEXTO_MDCA.md` — domínio, regras de negócio (RN01–RN14), modelo de dados proposto, permissões, riscos.
 - `MDCA_Pessoas_Requisitos (1).docx` + `MDCA_Pessoas_Requisitos_Correcoes.docx` — backlog completo (épicos, user stories, spikes, priorização). Fonte do "o quê" antes de virar spec.
 - `specs/` — specs por funcionalidade, numeradas por épico.
