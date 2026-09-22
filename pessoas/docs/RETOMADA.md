@@ -4,14 +4,14 @@
 
 ## Em uma frase
 
-A fundação do banco (organização, usuários, papéis, auditoria, rate limit) está criada, testada e aplicada no Supabase; a camada de serviços de usuário e o comando que cria o primeiro admin existem e têm teste; **não existe nenhuma rota HTTP ainda**, nem CI, nem frontend.
+A fundação do banco (organização, usuários, papéis, auditoria, rate limit) está criada e testada — e é recriada inteira por `alembic upgrade head`, que é o que recoloca o ambiente de pé depois de o projeto ter sido apagado; a camada de serviços de usuário e o comando que cria o primeiro admin existem e têm teste; **não existe nenhuma rota HTTP ainda**, nem CI, nem frontend.
 
 ## O que está pronto
 
 | Área | Situação |
 |---|---|
 | Migrations `0001`–`0005` | Escritas e testadas num Postgres 17 local, com ciclo completo `upgrade` → `downgrade base` → `upgrade`. `alembic check` limpo. |
-| Supabase (`us-east-1`) | Está em **`0004`**. A `0005` depende de uma role que ainda não existe lá (ver pendências). |
+| Supabase | **O projeto foi apagado por engano em 2026-09-22 e precisa ser recriado** — passo a passo testado em `RUNBOOK_PROJETO_NOVO.md`. Nenhum dado real se perdeu: as tabelas tinham só os seeds. |
 | `app/core/security.py` | Normalização de e-mail (ASCII + domínio em punycode), hash e verificação de senha. |
 | `app/services/auditoria.py` | `registrar()` — único ponto de escrita em `log_auditoria` (RN09/RN14). |
 | `app/services/usuarios.py` | Criar usuário, conceder/revogar papel, revogar acesso, bootstrap do primeiro admin, com a trava que impede o sistema ficar sem admin. |
@@ -24,7 +24,7 @@ A fundação do banco (organização, usuários, papéis, auditoria, rate limit)
 
 ## O que falta, em ordem
 
-1. **Configurar a role de backup no Supabase** (seção 3 de `../../infra/supabase-provisionamento.sql`), pôr a senha no `.env` e rodar `alembic upgrade head` para aplicar a `0005`. Enquanto isso não acontece, `valida_ambiente` e `testa_privilegios` acusam falha — é o resultado correto, não um bug.
+1. **Recriar o ambiente no Supabase**, seguindo `RUNBOOK_PROJETO_NOVO.md` do começo ao fim: projeto novo em `us-east-1`, provisionamento, `.env`, `alembic upgrade head`, as três conferências e o primeiro admin.
 2. **`HASH_DUMMY`** em `security.py` (mitigação de timing attack no login).
 3. **`backend/main.py`** e o middleware de proxy confiável (sem ele o rate limit por IP é decorativo).
 4. **JWT e dependências de autorização** (`app/core/jwt.py`, `app/auth/`) — Fase 3.
