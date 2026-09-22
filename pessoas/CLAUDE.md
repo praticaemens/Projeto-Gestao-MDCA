@@ -32,6 +32,7 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 - `docs/PADROES_TECNICOS.md` — stack detalhada, contrato de API, convenções de nomenclatura, git/PR, CI, variáveis de ambiente, Definition of Ready/Done.
 - `docs/PERSONAS.md` — lista fechada de atores/papéis; use-a na seção "Permissões" de toda spec nova.
 - `docs/BACKUP.md` — backup diário do schema `pessoas` (plano B), guardiões da chave e teste de restauração.
+- `docs/RUNBOOK_ROTACAO.md` — rotação de credencial (vazamento, saída de alguém do time).
 - `backend/app/` — `core` (config/segurança), `models`, `schemas` (Pydantic), `routers` (um por domínio), `services`, `auth`.
 - `backend/migrations/`, `backend/seeds/` (gerador de dados fictícios), `backend/tests/`.
 - `backend/scripts/` — validar o `.env` sem abri-lo, teste de regressão de privilégio, criação do primeiro admin.

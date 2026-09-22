@@ -17,6 +17,7 @@ A fundação do banco (organização, usuários, papéis, auditoria, rate limit)
 | `app/services/usuarios.py` | Criar usuário, conceder/revogar papel, revogar acesso, bootstrap do primeiro admin, com a trava que impede o sistema ficar sem admin. |
 | `scripts/criar_admin.py` | Cria o primeiro admin (o sistema não tinha como ser inicializado). |
 | `scripts/valida_ambiente.py` | Confere `.env` e banco **sem abrir o arquivo**. |
+| `scripts/inventario_seguranca.py` | Inventário de segurança do banco (quem loga, quem herda o quê, o que alcança o schema). Só leitura. |
 | `scripts/testa_privilegios.py` | Regressão do modelo de privilégio, com regras de catálogo que valem para tabelas futuras. |
 | Testes | **160**, incluindo concorrência real entre sessões. Cada guarda foi conferida por mutação. |
 | Backup | Script, workflow e runbook prontos (`BACKUP.md`) — **desligados** até a configuração manual. |
@@ -34,7 +35,7 @@ A fundação do banco (organização, usuários, papéis, auditoria, rate limit)
 
 ## Problemas conhecidos (que não são tarefa nossa sozinhos)
 
-- **O time do financeiro enxerga todo o dado de criança.** No plano Free do Supabase não existe papel somente-leitura nem papel por projeto, e quem é membro da organização roda qualquer SQL no SQL Editor. Recomendação registrada: uma organização Supabase por time. Enquanto não se decide, **não colocar dado real de criança no banco** (`../../CONTRATO-PROJETO-CICLO.md`).
+- **O time do financeiro enxerga todo o dado de criança, e isso foi decidido assim.** Em 2026-09-22 o time optou por uma organização e um projeto Supabase só, compartilhado, confiando no time de desenvolvimento (`../../CONTRATO-PROJETO-CICLO.md`). A separação entre os módulos passa a ser organizacional, não técnica. Duas coisas viram obrigação por causa disso: revisar quem entra e sai da organização no Supabase, e decidir sobre cifrar o conteúdo psicossocial **antes** da spec 007.
 - **A auditoria garante o "quando", não a existência.** Escrita por SQL direto com a credencial da aplicação (por exemplo, por injeção) muda estado sem deixar rastro. Fechar isso seria um trigger de auditoria no banco — decisão em aberto.
 - **Backup existe no papel e não está ligado:** falta chave, bucket, segredos e o primeiro teste de restauração.
 - **O projeto Supabase pausa** depois de ~7 dias de pouca atividade, e o aviso vai para o dono do projeto.
@@ -66,6 +67,13 @@ python3.12 -m venv .venv          # 3.12 mesmo: os pins não instalam no 3.14
 
 ```bash
 docker compose up -d              # na raiz do repositório
+```
+
+Sem Docker na máquina (comum no WSL), use a alternativa:
+
+```bash
+./infra/postgres-local-sem-docker.sh          # sobe um Postgres 17 descartável
+eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 ```
 
 O `infra/postgres-init/01-schemas.sql` cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte de testes se recusa a rodar (e a apagar dados) em banco sem essa marca.

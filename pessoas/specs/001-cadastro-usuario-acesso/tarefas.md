@@ -166,6 +166,8 @@ O plano Free do Supabase não faz backup nenhum. Desenho e passo a passo em `doc
 - [ ] **Pergunta para a MDCA/time:** quem guarda a chave privada age? (Recomendação técnica: mais de uma pessoa, e uma cópia com a ONG antes da entrega — mas quem são essas pessoas não é decisão do time técnico.)
 - [ ] **Decisão:** por quantos dias os backups diários ficam no R2 (sugestão: 35 dias no diário, 12 meses no mensal), e se o bucket terá trava de retenção.
 - [ ] **Decisão:** quem tem permissão de escrita/administração no repositório — isso equivale a acesso de leitura ao banco (`docs/BACKUP.md`).
+- [x] **Decidido em 2026-09-22:** um projeto Supabase só, compartilhado com o financeiro (aceite formal, saída (c) do `../../CONTRATO-PROJETO-CICLO.md`). Some o bloqueio "não colocar dado real até decidir"; entram duas obrigações novas: revisar periodicamente quem tem acesso à organização no Supabase, e decidir sobre cifrar o conteúdo psicossocial antes da spec 007.
+- [ ] **Rotação de credenciais de 2026-09-22** (vazamento): `postgres` pelo painel, `pessoas_app` e `JWT_SECRET` pelo runbook (`docs/RUNBOOK_ROTACAO.md`), avisando o financeiro antes. Criar a role `pessoas_backup` na mesma janela e aplicar a `0005`.
 - [ ] Criar a role `pessoas_backup` no Supabase e aplicar a `0005`.
 - [ ] Bucket privado no R2, token restrito ao bucket, regra de expiração; segredos e variáveis no GitHub; primeira execução manual.
 - [ ] Primeiro teste de restauração, registrado em `docs/BACKUP.md`.
