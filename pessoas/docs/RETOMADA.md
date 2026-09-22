@@ -11,7 +11,7 @@ A fundação do banco (organização, usuários, papéis, auditoria, rate limit)
 | Área | Situação |
 |---|---|
 | Migrations `0001`–`0005` | Escritas e testadas num Postgres 17 local, com ciclo completo `upgrade` → `downgrade base` → `upgrade`. `alembic check` limpo. |
-| Supabase | **O projeto foi apagado por engano em 2026-09-22 e precisa ser recriado** — passo a passo testado em `RUNBOOK_PROJETO_NOVO.md`. Nenhum dado real se perdeu: as tabelas tinham só os seeds. |
+| Supabase (`us-east-1`) | **Recriado em 2026-09-22** pelo `RUNBOOK_PROJETO_NOVO.md` (o projeto anterior foi apagado por engano; nenhum dado real se perdeu). Está em `0005`, com 43/43 checagens, privilégios OK, inventário limpo e o primeiro admin criado. |
 | `app/core/security.py` | Normalização de e-mail (ASCII + domínio em punycode), hash e verificação de senha. |
 | `app/services/auditoria.py` | `registrar()` — único ponto de escrita em `log_auditoria` (RN09/RN14). |
 | `app/services/usuarios.py` | Criar usuário, conceder/revogar papel, revogar acesso, bootstrap do primeiro admin, com a trava que impede o sistema ficar sem admin. |
@@ -24,7 +24,7 @@ A fundação do banco (organização, usuários, papéis, auditoria, rate limit)
 
 ## O que falta, em ordem
 
-1. **Recriar o ambiente no Supabase**, seguindo `RUNBOOK_PROJETO_NOVO.md` do começo ao fim: projeto novo em `us-east-1`, provisionamento, `.env`, `alembic upgrade head`, as três conferências e o primeiro admin.
+1. **Backup** (`BACKUP.md`): é a maior lacuna agora que o ambiente está de pé. O plano Free do Supabase não faz backup nenhum, e falta gerar a chave age, criar o bucket no R2 e pôr os segredos no GitHub.
 2. **`HASH_DUMMY`** em `security.py` (mitigação de timing attack no login).
 3. **`backend/main.py`** e o middleware de proxy confiável (sem ele o rate limit por IP é decorativo).
 4. **JWT e dependências de autorização** (`app/core/jwt.py`, `app/auth/`) — Fase 3.

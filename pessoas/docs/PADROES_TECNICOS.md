@@ -140,9 +140,9 @@ O Supabase expõe automaticamente uma API REST sobre o Postgres, alcançável pe
 
 **Reverificado em 2026-09-15 no projeto novo (`us-east-1`)** com `scripts/valida_ambiente.py`: `anon`, `authenticated` e `service_role` sem `USAGE` em `pessoas`, nenhum grant de tabela para eles, `public` sem tabelas. A resposta HTTP do PostgREST (lista de *Exposed schemas*) **não** foi refeita no projeto novo — conferir no dashboard (Settings → API).
 
-São três camadas independentes, e nenhuma delas é garantida por código: as duas primeiras se desfazem com um clique no dashboard (Settings → API → Exposed schemas) ou um `GRANT USAGE ON SCHEMA pessoas TO anon;` no SQL Editor. Por isso, **item de Definition of Done de qualquer spec que crie tabela com dado pessoal**:
+São três camadas independentes, e nenhuma delas é garantida por código: as duas primeiras se desfazem com um clique no dashboard (Settings → Data API → Exposed schemas) ou um `GRANT USAGE ON SCHEMA pessoas TO anon;` no SQL Editor. Por isso, **item de Definition of Done de qualquer spec que crie tabela com dado pessoal**:
 
-- Conferir que `pessoas` continua fora de *Exposed schemas*.
+- Conferir que `pessoas` continua fora de *Exposed schemas* — no painel de 2026 isso fica em **Settings → Data API** (a antiga aba "Settings → API" virou só *API Keys*).
 - Conferir que `anon`/`authenticated` continuam sem privilégio no schema (`SELECT has_schema_privilege('anon','pessoas','USAGE')` deve dar `false`).
 - Dado fictício de seed, teste e demonstração usa domínio `@exemplo.org` (ou `@exemplo.example`). Domínios reservados para teste — `.test`, `.invalid`, `.local`, `.localhost` — **são recusados** no cadastro, porque o validador de e-mail exige domínio globalmente entregável.
 - Nunca criar tabela sem `schema="pessoas"` explícito — uma tabela que caia em `public` fica legível pela chave pública no mesmo instante. Os models estão protegidos (`MetaData(schema="pessoas")` em `core/db.py`), mas um `op.execute` com SQL cru não está.

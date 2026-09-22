@@ -84,7 +84,7 @@ Pede a senha duas vezes, no terminal. Sem isso ninguém entra no sistema depois:
 
 ## 8. Feche o ambiente
 
-- **Settings → API:** confirme que `pessoas` **não** aparece em *Exposed schemas*. Se aparecer, o cadastro de crianças fica legível pela chave pública, sem passar pelo nosso backend.
+- **Settings → Data API:** confirme que `pessoas` **não** aparece em *Exposed schemas* (só `public` e `graphql_public`). No painel de 2026 essa opção não fica mais em "Settings → API", que hoje só tem *API Keys*. Se aparecer, o cadastro de crianças fica legível pela chave pública, sem passar pelo nosso backend.
 - Mande para o time do financeiro o novo `<ref>` e a senha do banco, pelo canal combinado (não por mensagem de grupo).
 - Guarde os quatro segredos no gerenciador de senhas.
 - Anote a data no histórico de `RUNBOOK_ROTACAO.md` — a partir daqui, troca de senha segue aquele runbook.

@@ -77,7 +77,7 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 - [x] Migrations `0002` e `0003`, geradas pela revisão adversarial: default de privilégio invertido (sem `DELETE`), `alembic_version` e `papel` fechados para a role de runtime, e renomeação das CHECK constraints com prefixo duplicado.
 - [x] `alembic check` e `alembic revision --autogenerate` retornam vazio — prova mecânica de que os models e o DDL escrito à mão descrevem o mesmo schema.
 - [x] Migration `0004` (2026-09-15, achados da validação contra o banco real e de duas rodadas adversariais — `plano.md` §2.5 e §2.9): e-mail **ASCII** normalizado garantido por `CHECK` + `UNIQUE (email)`; privilégio por coluna em `log_auditoria`, `usuario`, `usuario_papel`, `organizacao` e `eixo_atuacao` para o "quando" não ser forjável; `USAGE` das sequências revogado; `atualizado_em` por trigger. Testada num Postgres 17 local com dono **sem** superusuário (como no Supabase): `upgrade` → `downgrade 0003` → `upgrade`, `alembic check` vazio, 130 testes e `scripts/testa_privilegios.py` verdes.
-- [ ] **Recriar o ambiente no Supabase** (o projeto foi apagado por engano em 2026-09-22) e aplicar as 5 migrations: `docs/RUNBOOK_PROJETO_NOVO.md`, testado ponta a ponta contra um cluster limpo. Isso substitui os dois itens anteriores (aplicar `0004` e depois a `0005`): num projeto novo o `upgrade head` faz as duas de uma vez, porque a role `pessoas_backup` já nasce no provisionamento.
+- [x] **Ambiente do Supabase recriado em 2026-09-22** (`docs/RUNBOOK_PROJETO_NOVO.md`): projeto novo em `us-east-1`, provisionamento, 5 migrations, 43/43 em `valida_ambiente`, `testa_privilegios` verde, inventário limpo e o primeiro admin criado pelo CLI. Substitui os itens antigos de aplicar `0004` e depois `0005`.
 
 ## Fase 3 — Segurança fundacional (antes de qualquer rota existir)
 
@@ -167,7 +167,8 @@ O plano Free do Supabase não faz backup nenhum. Desenho e passo a passo em `doc
 - [ ] **Decisão:** quem tem permissão de escrita/administração no repositório — isso equivale a acesso de leitura ao banco (`docs/BACKUP.md`).
 - [x] **Decidido em 2026-09-22:** um projeto Supabase só, compartilhado com o financeiro (aceite formal, saída (c) do `../../CONTRATO-PROJETO-CICLO.md`). Some o bloqueio "não colocar dado real até decidir"; entram duas obrigações novas: revisar periodicamente quem tem acesso à organização no Supabase, e decidir sobre cifrar o conteúdo psicossocial antes da spec 007.
 - [x] **Rotação de credenciais de 2026-09-22** (vazamento) — resolvida por tabela rasa: o projeto foi recriado do zero com segredos novos (`docs/RUNBOOK_PROJETO_NOVO.md`). O runbook de rotação (`docs/RUNBOOK_ROTACAO.md`) continua valendo para a próxima vez, quando não houver projeto novo no meio.
-- [ ] Conferir, depois de recriar o ambiente, que `pessoas` não aparece em *Exposed schemas* (Settings → API) e que o time do financeiro recebeu o novo endereço e a nova senha do banco.
+- [x] Conferido em 2026-09-22 que só os schemas necessários estão expostos (**Settings → Data API**).
+- [ ] Passar ao time do financeiro o novo endereço do projeto e a senha do banco — o projeto anterior foi apagado, então o schema `financeiro` deles também precisa ser recriado.
 - [ ] Bucket privado no R2, token restrito ao bucket, regra de expiração; segredos e variáveis no GitHub; primeira execução manual.
 - [ ] Primeiro teste de restauração, registrado em `docs/BACKUP.md`.
 
