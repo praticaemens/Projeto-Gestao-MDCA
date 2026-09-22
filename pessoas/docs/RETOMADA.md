@@ -1,61 +1,60 @@
 # Onde o módulo `pessoas` está — e como retomar
 
-> Escrito em 2026-09-17, para quem senta noutra máquina (ou para nós mesmos daqui a duas semanas). Estado do código: commit `f4d9c3c`. O "o quê" continua em `../specs/001-cadastro-usuario-acesso/tarefas.md`; aqui é o resumo de situação e o passo a passo de ambiente.
+> Revisado em 2026-09-22, no commit `cc06955`. Serve para quem senta noutra máquina, para quem entra agora no time, e para nós mesmos daqui a duas semanas. O "o quê" de cada spec continua em `../specs/`; aqui é o estado, a divisão de trabalho e o passo a passo de ambiente.
 
-## Em uma frase
+## Em duas frases
 
-A fundação do banco (organização, usuários, papéis, auditoria, rate limit) está criada e testada — e é recriada inteira por `alembic upgrade head`, que é o que recoloca o ambiente de pé depois de o projeto ter sido apagado; a camada de serviços de usuário e o comando que cria o primeiro admin existem e têm teste; **não existe nenhuma rota HTTP ainda**, nem CI, nem frontend.
+O **backend** tem banco, segurança e serviços de usuário funcionando e testados, mas **nenhuma rota HTTP** — nada é alcançável por HTTP ainda. O **frontend** não começou: existe a pasta e a stack decidida, mais nada.
+
+## Quem está em quê
+
+Preencham a coluna da direita — o resto deste documento é lido por trilha.
+
+| Pessoa | Trilha |
+|---|---|
+| Carlos Eduardo Alves Pereira Cunha | (a preencher) |
+| Eduardo Carlesso Silveira | (a preencher) |
+| Elisa Ely de Oliveira Rigott | (a preencher) |
+| Henrique Silva Garlet Denardin | (a preencher) |
+| Paulo Eduardo Carvalho Mansano | (a preencher) |
+| Pedro Augusto Wagner | (a preencher) |
+
+Duas coisas que valem independentemente da divisão:
+
+- **A fronteira entre as trilhas é o contrato de API** (`PADROES_TECNICOS.md` §2): prefixo `/api/v1`, recursos em português no plural, envelope de erro e de paginação, datas em UTC. Mudança nele é PR naquele arquivo, não combinação no grupo — senão as duas pontas divergem em silêncio.
+- **Autorização é sempre do backend.** Esconder botão no frontend não é controle de acesso; é conveniência de interface.
+
+---
+
+# Trilha backend
 
 ## O que está pronto
 
 | Área | Situação |
 |---|---|
-| Migrations `0001`–`0005` | Escritas e testadas num Postgres 17 local, com ciclo completo `upgrade` → `downgrade base` → `upgrade`. `alembic check` limpo. |
-| Supabase (`us-east-1`) | **Recriado em 2026-09-22** pelo `RUNBOOK_PROJETO_NOVO.md` (o projeto anterior foi apagado por engano; nenhum dado real se perdeu). Está em `0005`, com 43/43 checagens, privilégios OK, inventário limpo e o primeiro admin criado. |
-| `app/core/security.py` | Normalização de e-mail (ASCII + domínio em punycode), hash e verificação de senha. |
+| Migrations `0001`–`0006` | Testadas num Postgres 17 local, com ciclo completo `upgrade` → `downgrade base` → `upgrade`, e `alembic check` limpo. |
+| Supabase (`us-east-1`) | Em `0006`. Recriado em 2026-09-22 (o projeto anterior foi apagado por engano; nada de real se perdeu). 43/43 no `valida_ambiente`, privilégios OK, inventário limpo, primeiro admin criado. |
+| Spec 001 — fundação | `organizacao`, `usuario`, `papel`, `usuario_papel`, `log_auditoria`, `limite_login`, `eixo_atuacao`. |
+| Spec 002 — projetos | `projeto`, `ciclo`, `dia_atividade`. Superfície enviada ao time do financeiro em 2026-09-22, aguardando validação. |
+| `app/core/security.py` | Normalização de e-mail (ASCII, domínio em punycode), hash e verificação de senha. |
 | `app/services/auditoria.py` | `registrar()` — único ponto de escrita em `log_auditoria` (RN09/RN14). |
-| `app/services/usuarios.py` | Criar usuário, conceder/revogar papel, revogar acesso, bootstrap do primeiro admin, com a trava que impede o sistema ficar sem admin. |
-| `scripts/criar_admin.py` | Cria o primeiro admin (o sistema não tinha como ser inicializado). |
-| `scripts/valida_ambiente.py` | Confere `.env` e banco **sem abrir o arquivo**. |
-| `scripts/inventario_seguranca.py` | Inventário de segurança do banco (quem loga, quem herda o quê, o que alcança o schema). Só leitura. |
-| `scripts/testa_privilegios.py` | Regressão do modelo de privilégio, com regras de catálogo que valem para tabelas futuras. |
-| Testes | **160**, incluindo concorrência real entre sessões. Cada guarda foi conferida por mutação. |
+| `app/services/usuarios.py` | Criar usuário, conceder e revogar papel, revogar acesso, bootstrap do primeiro admin, com a trava que impede o sistema ficar sem admin. |
+| `scripts/` | `criar_admin`, `valida_ambiente` (confere o `.env` sem abri-lo), `testa_privilegios`, `inventario_seguranca`. |
+| Testes | **174**, incluindo concorrência real entre sessões. Cada proteção foi conferida por mutação: neutralizar a correção faz um teste falhar. |
 | Backup | Script, workflow e runbook prontos (`BACKUP.md`) — **desligados** até a configuração manual. |
 
-## O que falta, em ordem
+## O que fazer, em ordem
 
-1. **Backup** (`BACKUP.md`): é a maior lacuna agora que o ambiente está de pé. O plano Free do Supabase não faz backup nenhum, e falta gerar a chave age, criar o bucket no R2 e pôr os segredos no GitHub.
-2. **`HASH_DUMMY`** em `security.py` (mitigação de timing attack no login).
-3. **`backend/main.py`** e o middleware de proxy confiável (sem ele o rate limit por IP é decorativo).
-4. **JWT e dependências de autorização** (`app/core/jwt.py`, `app/auth/`) — Fase 3.
+1. **Ligar o backup** (`BACKUP.md`). É a maior lacuna: o plano Free do Supabase não faz backup nenhum. Falta gerar a chave age, criar o bucket no R2 e pôr os segredos no GitHub.
+2. **`HASH_DUMMY`** em `security.py` — mitigação de timing attack no login.
+3. **`backend/main.py`** e o middleware de proxy confiável. Sem ele o rate limit por IP é decorativo, porque o IP vem de um header que o cliente forja.
+4. **JWT e dependências de autorização** (`app/core/jwt.py`, `app/auth/`) — Fase 3 da spec 001.
 5. **Rate limit de login** — Fase 5.
-6. **Rotas** — Fase 6. Os serviços já existem; falta expor.
-7. **CI** — Fase 7. Hoje nada roda sozinho: `pytest`, `alembic check`, `ruff`, `testa_privilegios` e o grep de escrita em `log_auditoria` dependem de alguém lembrar.
-8. **Frontend** — não começou.
+6. **Rotas** — Fase 6. Os serviços já existem; falta expor. **É o item que destrava a trilha frontend.**
+7. **Serviços da spec 002** (`app/services/projetos.py`) e suas rotas.
+8. **CI** — Fase 7. Hoje nada roda sozinho: `pytest`, `alembic check`, `ruff`, `testa_privilegios` e o grep que impede escrita direta em `log_auditoria` dependem de alguém lembrar.
 
-## Problemas conhecidos (que não são tarefa nossa sozinhos)
-
-- **O time do financeiro enxerga todo o dado de criança, e isso foi decidido assim.** Em 2026-09-22 o time optou por uma organização e um projeto Supabase só, compartilhado, confiando no time de desenvolvimento (`../../CONTRATO-PROJETO-CICLO.md`). A separação entre os módulos passa a ser organizacional, não técnica. Duas coisas viram obrigação por causa disso: revisar quem entra e sai da organização no Supabase, e decidir sobre cifrar o conteúdo psicossocial **antes** da spec 007.
-- **A auditoria garante o "quando", não a existência.** Escrita por SQL direto com a credencial da aplicação (por exemplo, por injeção) muda estado sem deixar rastro. Fechar isso seria um trigger de auditoria no banco — decisão em aberto.
-- **Backup existe no papel e não está ligado:** falta chave, bucket, segredos e o primeiro teste de restauração.
-- **O projeto Supabase pausa** depois de ~7 dias de pouca atividade, e o aviso vai para o dono do projeto.
-- **Transferência internacional de dados (LGPD art. 33):** banco e arquivos ficam nos EUA. Precisa de justificativa registrada antes de entrar dado real.
-- **Sem política de retenção definida** para os backups, contra a promessa de guarda de 20 anos.
-
-## Decisões que dependem do time ou da MDCA
-
-Todas estão listadas em `../specs/001-cadastro-usuario-acesso/tarefas.md`:
-
-- isolamento do financeiro (uma organização por time?);
-- trigger de auditoria no banco;
-- guardiões da chave privada de backup e retenção no R2;
-- quem tem escrita e administração no repositório (equivale a acesso de leitura ao banco);
-- empate entre conceder e revogar papel (hoje vence quem commita por último);
-- e-mail: parte local ficou restrita a ASCII, e `maria.silva@` e `maria+tag@` são contas distintas da mesma caixa postal.
-
-## Retomando noutra máquina
-
-### 1. Dependências
+## Montando o ambiente
 
 ```bash
 cd pessoas/backend
@@ -63,50 +62,132 @@ python3.12 -m venv .venv          # 3.12 mesmo: os pins não instalam no 3.14
 .venv/bin/pip install -r requirements-dev.txt
 ```
 
-### 2. Banco local
+Banco local:
 
 ```bash
 docker compose up -d              # na raiz do repositório
 ```
 
-Sem Docker na máquina (comum no WSL), use a alternativa:
+Sem Docker na máquina (comum no WSL):
 
 ```bash
-./infra/postgres-local-sem-docker.sh          # sobe um Postgres 17 descartável
+./infra/postgres-local-sem-docker.sh
 eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 ```
 
-O `infra/postgres-init/01-schemas.sql` cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte de testes se recusa a rodar (e a apagar dados) em banco sem essa marca.
+Os dois caminhos rodam o `infra/postgres-init/01-schemas.sql`, que cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte se recusa a rodar (e a apagar dados) em banco sem essa marca.
 
-### 3. `.env`
+Depois, `.env`: copie `backend/.env.example` para `backend/.env` e preencha. Ele **não** está no git e nunca deve estar. Para desenvolvimento local os valores do exemplo já servem; para apontar no Supabase, `PADROES_TECNICOS.md` §6 e `RUNBOOK_PROJETO_NOVO.md`.
 
-Copie `backend/.env.example` para `backend/.env` e preencha. Ele **não** está no git, e nunca deve estar. Para desenvolvimento local, os valores do exemplo já servem. Para apontar no Supabase, ver `PADROES_TECNICOS.md` §6 (Session pooler, `sslmode=require`, uma senha por role).
-
-### 4. Conferir que está tudo de pé
+Conferindo que está tudo de pé:
 
 ```bash
 cd pessoas/backend
 .venv/bin/alembic upgrade head
-.venv/bin/pytest -q tests                 # 160 testes
+.venv/bin/pytest -q                       # 174 testes
 .venv/bin/python -m scripts.testa_privilegios
 .venv/bin/python -m scripts.valida_ambiente
 ```
 
-A suíte exige `DATABASE_URL` **e** `DATABASE_URL_MIGRATIONS` apontando para o **mesmo** banco local e descartável — ela apaga usuários e auditoria entre os testes.
+A suíte exige `DATABASE_URL` **e** `DATABASE_URL_MIGRATIONS` apontando para o **mesmo** banco local e descartável: ela apaga usuários e auditoria entre os testes.
 
-### 5. Criar o primeiro admin (quando for usar de verdade)
+Primeiro admin, quando for usar de verdade:
 
 ```bash
-cd pessoas/backend
 .venv/bin/python -m scripts.criar_admin --nome "Nome Completo" --email pessoa@exemplo.org
 ```
 
-Pede a senha no terminal, recusa se já houver admin ativo, e registra na auditoria como ação de sistema.
+## Regras que não se negociam aqui
 
-## Leituras, em ordem, para quem pegar isto do zero
+- **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
+- **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
+- **Nada de dado real de criança em dev ou teste.** Só dados fictícios.
+- Em `app/services/usuarios.py`, a trava de admins vem **antes de qualquer lock de linha**. Quebrar essa ordem traz de volta um deadlock que já aconteceu.
+
+---
+
+# Trilha frontend
+
+## O que está pronto
+
+Nada de código: só `frontend/src/.gitkeep`. O que já está **decidido** (e não é para rediscutir sem PR em `PADROES_TECNICOS.md` §1):
+
+| Camada | Escolha |
+|---|---|
+| Framework | React 18 + TypeScript |
+| Build | Vite (saída `dist/`, que é o que o Cloudflare Pages publica) |
+| Roteamento | React Router |
+| Dados do servidor | TanStack Query |
+| Formulários | React Hook Form + Zod |
+| Estilo | Tailwind CSS |
+| Testes | Vitest + Testing Library |
+| Lint e formatação | ESLint + Prettier |
+| Estado global | Sem biblioteca dedicada: React Query cobre estado de servidor, `Context` só para sessão |
+
+Estrutura de pastas combinada, para seis pessoas não inventarem seis convenções:
+
+```
+frontend/src/
+  api/          # cliente HTTP + hooks do TanStack Query, um arquivo por recurso
+  components/   # reutilizáveis, sem lógica de negócio
+  pages/        # uma pasta por tela
+  hooks/        # compartilhados, que não são de API
+  types/        # tipos espelhando os schemas do backend
+```
+
+## O que dá para fazer já, sem esperar o backend
+
+As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §2) e as telas estão descritas nas specs. Dá para começar por:
+
+1. **Subir o projeto**: Vite + TypeScript + Tailwind + ESLint/Prettier, com a estrutura de pastas acima e o build passando.
+2. **Casca da aplicação**: layout, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`).
+3. **Cliente HTTP** em `api/`: header `Authorization: Bearer <token>`, tratamento do envelope de erro e da paginação (`?pagina=&tamanho=` e `{ itens, total, pagina, tamanho }`), datas em UTC convertidas só na exibição.
+4. **Tela de login e o `Context` de sessão**, contra um mock — o desenho do backend é token só com `sub` e `exp`, validade de 8 a 12 horas, sem refresh: expirou, login de novo.
+5. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
+6. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
+
+## O que não fazer
+
+- **Não invente endpoint.** Se a tela precisa de algo que a spec não descreve, isso é pergunta em aberto na spec, não uma rota combinada por fora.
+- **Não trate esconder botão como permissão.** A checagem vale no backend; o frontend esconde por conveniência, e a tela precisa lidar com `403` mesmo assim.
+- **Não use `DELETE`**: criança, família e pessoal nunca são excluídos (RN01/RN13), projeto também não. Desativar é `PATCH` de status.
+- **Não logue dado pessoal** no console nem em serviço de erro — vale a mesma regra do backend (constituição §1).
+- **Não guarde o token onde qualquer script leia.** A decisão de onde guardar (memória, cookie) ainda não foi tomada: é conversa com a trilha backend quando a rota de login existir, e vira registro em `PADROES_TECNICOS.md`.
+
+## Telas que as specs já descrevem
+
+- **Spec 001** — parâmetros da organização (US-01); usuários e papéis, com `admin` criando e `coordenacao` só lendo (US-02); consulta da trilha de auditoria (US-03); revogar acesso, que vale imediatamente (US-04).
+- **Spec 002** — projetos e ciclos, com renovação criando ciclo novo no mesmo projeto, e a grade semanal do ciclo. Sem exclusão em nenhuma das duas.
+
+---
+
+# Para as duas trilhas
+
+## Problemas conhecidos
+
+- **O time do financeiro enxerga todo o dado de criança, e isso foi decidido assim.** Em 2026-09-22 optou-se por uma organização e um projeto Supabase só, compartilhado, confiando no time de desenvolvimento (`../../CONTRATO-PROJETO-CICLO.md`). A separação entre os módulos é organizacional, não técnica. Por causa disso, duas coisas viram obrigação: revisar quem entra e sai da organização no Supabase, e decidir sobre cifrar o conteúdo psicossocial **antes** da spec 007.
+- **A auditoria garante o "quando", não a existência.** Escrita por SQL direto com a credencial da aplicação (por injeção, por exemplo) muda estado sem deixar rastro.
+- **Backup existe no papel e não está ligado.**
+- **O projeto Supabase pausa** depois de ~7 dias de pouca atividade, e o aviso vai para o dono do projeto.
+- **Transferência internacional de dados (LGPD art. 33):** banco e arquivos ficam nos EUA; precisa de justificativa registrada antes de entrar dado real.
+- **Sem política de retenção** definida para backups, contra a promessa de guarda de 20 anos.
+
+## Decisões pendentes do time ou da MDCA
+
+Listadas em `../specs/001-cadastro-usuario-acesso/tarefas.md` e `../specs/002-projetos-e-ciclos/tarefas.md`:
+
+- guardiões da chave privada de backup e retenção no R2;
+- quem tem escrita e administração no repositório (equivale a acesso de leitura ao banco);
+- trigger de auditoria no banco;
+- empate entre conceder e revogar papel (hoje vence quem commita por último);
+- da spec 002: dois ciclos no mesmo ano? nome de projeto único? desativação exige data e motivo? qual é o terceiro tipo de projeto?
+- do financeiro: aceite do `eixo_atuacao_id` e o nome da role de leitura deles.
+
+## Leituras, em ordem, para quem entra agora
 
 1. `../CONTEXTO_MDCA.md` — domínio e regras de negócio (RN01–RN14).
 2. `../specs/000-constituicao.md` — o que não muda.
-3. `../specs/001-cadastro-usuario-acesso/` — `spec.md`, depois `plano.md`, depois `tarefas.md`.
-4. `PADROES_TECNICOS.md` — stack, convenções, variáveis de ambiente, Definition of Done.
-5. `BACKUP.md` — só quando for ligar o backup.
+3. A spec da sua trilha: `../specs/001-cadastro-usuario-acesso/` e `../specs/002-projetos-e-ciclos/` (`spec.md`, depois `plano.md`, depois `tarefas.md`).
+4. `PADROES_TECNICOS.md` — stack, contrato de API, convenções, variáveis de ambiente, Definition of Done.
+5. Só quando for mexer em infraestrutura: `RUNBOOK_PROJETO_NOVO.md`, `RUNBOOK_ROTACAO.md`, `BACKUP.md`.
