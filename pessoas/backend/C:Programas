@@ -1,0 +1,12 @@
+DATABASE_URL=postgresql+psycopg://pessoas_app.ouptndhuqldandcysbcs:ff07af560c1c29cada479bc06dea1b432db53201748db7fb34b5411821eb8cb4@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require
+DATABASE_URL_MIGRATIONS=postgresql+psycopg://postgres.ouptndhuqldandcysbcs:a5ec7bfc37f120b3889e6b0ff4bb37da117e0fd67268a132caaac86bea2ceba3@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require
+JWT_SECRET=4f365569631959610530c96f00b17e47d8aa41cad5473b2312c46a55fc2cd9d8
+ENVIRONMENT=local
+
+
+
+
+# senha do banco (postgres): a5ec7bfc37f120b3889e6b0ff4bb37da117e0fd67268a132caaac86bea2ceba3
+# senha pessoas_app:         ff07af560c1c29cada479bc06dea1b432db53201748db7fb34b5411821eb8cb4
+# senha pessoas_backup:      29261365a910383038efd5adbf9ec7fce1af749a8f960faf5b94f21c2d550f8e
+# JWT_SECRET:                4f365569631959610530c96f00b17e47d8aa41cad5473b2312c46a55fc2cd9d8

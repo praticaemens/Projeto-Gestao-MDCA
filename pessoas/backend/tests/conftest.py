@@ -46,6 +46,9 @@ TABELAS_ESCRITAS_PELOS_TESTES = (
     "usuario_papel",
     "limite_login",
     "usuario",
+    "dia_atividade",
+    "ciclo",
+    "projeto",
 )
 
 

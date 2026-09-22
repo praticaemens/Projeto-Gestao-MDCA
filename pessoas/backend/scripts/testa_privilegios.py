@@ -31,7 +31,9 @@ INSUFFICIENT_PRIVILEGE = "42501"
 # e decisao consciente, com justificativa no PR.
 COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
     "usuario.ativo",  # US-04: revogar acesso e um UPDATE de ativo
-    "limite_login.contador",  # UPSERT do rate limit (plano.md 2.8)
+    "limite_login.contador",  # UPSERT do rate limit (plano.md 001, 2.8)
+    "projeto.ativo",  # desativar projeto e um UPDATE (spec 002; projeto nunca e excluido)
+    "ciclo.status",  # planejado -> em_execucao -> encerrado (spec 002)
 )
 
 
