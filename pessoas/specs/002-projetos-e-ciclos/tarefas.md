@@ -13,6 +13,7 @@
 
 ## Fase 2 — Validação com o time do financeiro
 
+- [x] **Enviado em 2026-09-22** para o time do financeiro: página com a superfície (`projeto`, `ciclo`, `eixo_atuacao`), o que mudou e as perguntas — <https://claude.ai/artifact/SnzAkwoTaAXgptYAGj8QFk>. Aguardando resposta.
 - [ ] Enviar a superfície (`projeto`, `ciclo`) para validação. **Ponto que precisa de resposta deles:** o contrato descreve `projeto.eixo` como texto; a spec propõe `eixo_atuacao_id` (FK escalar), o que exige `SELECT` também em `pessoas.eixo_atuacao` para a role de leitura deles.
 - [ ] Registrar o aceite em `../../../CONTRATO-PROJETO-CICLO.md`, seção "Histórico de mudanças", com data e quem validou de cada lado.
 - [ ] Só então: migration com `GRANT SELECT` para a role do financeiro (por tabela, nunca `ON ALL TABLES`), depois que a role existir.
