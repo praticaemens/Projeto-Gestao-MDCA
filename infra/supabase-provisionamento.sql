@@ -2,6 +2,14 @@
 -- `pessoas`. Rodar UMA VEZ, no SQL Editor do projeto, com a role admin,
 -- ANTES do primeiro `alembic upgrade head`.
 --
+-- Passo a passo completo, do zero: pessoas/docs/RUNBOOK_PROJETO_NOVO.md.
+--
+-- ATENÇÃO: este script NÃO troca a senha de uma role que já existe. Roles do
+-- Postgres são do cluster inteiro, e o `CREATE ROLE` abaixo é condicional —
+-- num ambiente onde a role já existe, ele pula em silêncio e a senha nova não
+-- é aplicada. Para trocar senha, use infra/supabase-rotacao-de-credenciais.sql
+-- (runbook em pessoas/docs/RUNBOOK_ROTACAO.md).
+--
 -- Equivalente ao que infra/postgres-init/01-schemas.sql faz automaticamente
 -- no Postgres local do docker-compose. Aqui é manual porque a senha da role
 -- é um segredo real e nunca pode entrar em arquivo versionado.
