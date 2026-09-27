@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   Tokens do documento "Identidade visual e sistema de design MDCA 1.0",
+   transcritos do protótipo de telas do time do financeiro
+   (github.com/GabrielVieira005/MDCA, src/App.jsx, bloco TOKENS).
+
+   Esta é a ÚNICA fonte de cor, fonte, espaçamento e raio do projeto.
+   Não escreva `#2E7D32` nem `style={{ padding: 16 }}` em componente:
+   use `bg-verde-500` e `p-4`. Token novo entra aqui, em PR próprio,
+   e só depois é usado nas telas.
+   ===================================================================== */
+@theme {
+  /* Verde institucional */
+  --color-verde-50: #eaf5ec;
+  --color-verde-100: #cde8d3;
+  --color-verde-200: #a3d5ae;
+  --color-verde-300: #6fbc81;
+  --color-verde-400: #45a65d;
+  --color-verde-500: #2e7d32;
+  --color-verde-600: #256b2a;
+  --color-verde-700: #1c5220;
+  --color-verde-800: #123816;
+  --color-verde-900: #0a2210;
+
+  /* Neutros */
+  --color-neutro-0: #ffffff;
+  --color-neutro-25: #fafaf9;
+  --color-neutro-50: #f4f5f4;
+  --color-neutro-100: #e8eae9;
+  --color-neutro-200: #d5d8d6;
+  --color-neutro-300: #b4b9b6;
+  --color-neutro-400: #8a918d;
+  --color-neutro-500: #6a716d;
+  --color-neutro-600: #4f5551;
+  --color-neutro-700: #3a3f3c;
+  --color-neutro-800: #232725;
+  --color-neutro-900: #141715;
+
+  /* Semânticos */
+  --color-perigo: #c0271b;
+  --color-perigo-fundo: #fdf0ef;
+  --color-perigo-borda: #f7dbd8;
+  --color-alerta: #b25e00;
+  --color-alerta-fundo: #fdf3d0;
+  --color-alerta-borda: #f0e0a8;
+  --color-info: #1257a5;
+  --color-info-fundo: #e8f1fc;
+  --color-info-borda: #cfe1f5;
+  --color-sucesso: #256b2a;
+  --color-sucesso-fundo: #eaf5ec;
+  --color-sucesso-borda: #cde8d3;
+
+  /* Tipografia */
+  --font-titulo: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.5rem;
+  --text-t1: 1.75rem;
+  --text-t1--line-height: 2.125rem;
+  --text-t2: 1.375rem;
+  --text-t2--line-height: 1.75rem;
+  --text-t3: 1.125rem;
+  --text-t3--line-height: 1.5rem;
+  --text-destaque: 1rem;
+  --text-destaque--line-height: 1.375rem;
+  --text-corpo: 0.9375rem;
+  --text-corpo--line-height: 1.375rem;
+  --text-legenda: 0.8125rem;
+  --text-legenda--line-height: 1.125rem;
+  --text-rotulo: 0.6875rem;
+  --text-rotulo--line-height: 0.875rem;
+
+  /* Raio e sombra */
+  --radius-r1: 4px;
+  --radius-r2: 8px;
+  --radius-r3: 12px;
+  --shadow-s1: 0 1px 2px rgb(20 23 21 / 0.06);
+  --shadow-s2: 0 4px 12px rgb(20 23 21 / 0.1);
+  --shadow-s3: 0 16px 40px rgb(20 23 21 / 0.16);
+}
+
+@layer base {
+  body {
+    @apply bg-neutro-25 font-sans text-corpo text-neutro-900 antialiased;
+  }
+  /* Foco sempre visível: a ONG opera em teclado e leitor de tela. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-verde-400;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

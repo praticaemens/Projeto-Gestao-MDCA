@@ -31,13 +31,14 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 - `specs/` — specs por funcionalidade, numeradas por épico.
 - `docs/PADROES_TECNICOS.md` — stack detalhada, contrato de API, convenções de nomenclatura, git/PR, CI, variáveis de ambiente, Definition of Ready/Done.
 - `docs/PERSONAS.md` — lista fechada de atores/papéis; use-a na seção "Permissões" de toda spec nova.
+- `docs/GUIA_FRONTEND.md` — onde cada arquivo do frontend mora, como adicionar uma tela nova (exemplo completo) e as regras de segurança do cliente.
 - `docs/BACKUP.md` — backup diário do schema `pessoas` (plano B), guardiões da chave e teste de restauração.
 - `docs/RUNBOOK_PROJETO_NOVO.md` — criar o ambiente no Supabase do zero.
 - `docs/RUNBOOK_ROTACAO.md` — rotação de credencial (vazamento, saída de alguém do time).
 - `backend/app/` — `core` (config/segurança), `models`, `schemas` (Pydantic), `routers` (um por domínio), `services`, `auth`.
 - `backend/migrations/`, `backend/seeds/` (gerador de dados fictícios), `backend/tests/`.
 - `backend/scripts/` — validar o `.env` sem abri-lo, teste de regressão de privilégio, criação do primeiro admin.
-- `frontend/src/`.
+- `frontend/` — esqueleto React/TS pronto (rotas, sessão, cliente de API, tokens, tela de login). Leia `frontend/CLAUDE.md` antes de mexer, e `docs/GUIA_FRONTEND.md` para adicionar tela.
 
 ## Convenções rápidas
 

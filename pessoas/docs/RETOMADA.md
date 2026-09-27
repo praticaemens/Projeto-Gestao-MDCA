@@ -111,11 +111,15 @@ Primeiro admin, quando for usar de verdade:
 
 ## O que está pronto
 
-Nada de código: só `frontend/src/.gitkeep`. O que já está **decidido** (e não é para rediscutir sem PR em `PADROES_TECNICOS.md` §1):
+**O esqueleto está no ar** (2026-09-27), com `npm run lint`, `npm test` e `npm run build` os três limpos. Em `frontend/` já existe: Vite + TS + Tailwind configurados, os **tokens da identidade visual MDCA 1.0** transcritos do protótipo do financeiro, roteamento com rota protegida, `Context` de sessão, cliente HTTP com Bearer/envelope de erro/401, a **tela de login** e três testes de exemplo.
+
+Não existe nenhuma tela de domínio, nenhum componente reutilizável e nenhum layout — é o que a trilha vai construir. **Comece por [`GUIA_FRONTEND.md`](./GUIA_FRONTEND.md)**: estrutura de pastas, passo a passo de tela nova com exemplo completo e as regras de segurança do cliente.
+
+Stack decidida (não é para rediscutir sem PR em `PADROES_TECNICOS.md` §1):
 
 | Camada | Escolha |
 |---|---|
-| Framework | React 18 + TypeScript |
+| Framework | React 19 + TypeScript |
 | Build | Vite (saída `dist/`, que é o que o Cloudflare Pages publica) |
 | Roteamento | React Router |
 | Dados do servidor | TanStack Query |
@@ -129,23 +133,24 @@ Estrutura de pastas combinada, para seis pessoas não inventarem seis convençõ
 
 ```
 frontend/src/
-  api/          # cliente HTTP + hooks do TanStack Query, um arquivo por recurso
+  api/          # cliente HTTP (cliente.ts) + hooks do TanStack Query, um por recurso
+  auth/         # sessão, papéis, rota protegida — único estado global
   components/   # reutilizáveis, sem lógica de negócio
   pages/        # uma pasta por tela
   hooks/        # compartilhados, que não são de API
   types/        # tipos espelhando os schemas do backend
+  testes/       # setup e helper renderizar()
 ```
 
 ## O que dá para fazer já, sem esperar o backend
 
 As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §2) e as telas estão descritas nas specs. Dá para começar por:
 
-1. **Subir o projeto**: Vite + TypeScript + Tailwind + ESLint/Prettier, com a estrutura de pastas acima e o build passando.
-2. **Casca da aplicação**: layout, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`).
-3. **Cliente HTTP** em `api/`: header `Authorization: Bearer <token>`, tratamento do envelope de erro e da paginação (`?pagina=&tamanho=` e `{ itens, total, pagina, tamanho }`), datas em UTC convertidas só na exibição.
-4. **Tela de login e o `Context` de sessão**, contra um mock — o desenho do backend é token só com `sub` e `exp`, validade de 8 a 12 horas, sem refresh: expirou, login de novo.
-5. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
-6. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
+1. ~~Subir o projeto~~, ~~cliente HTTP~~, ~~tela de login e `Context` de sessão~~ — **feitos**, estão em `frontend/`.
+2. **Casca da aplicação**: layout, sidebar/topbar, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`). Referência visual no protótipo do financeiro; ver `GUIA_FRONTEND.md` §5 para o que pode e o que não pode ser portado dele.
+3. **Portar os primitivos** do protótipo (`Button`, `Field`, `Card`, `Tag`, depois `Modal`, `Toast`, e por último o `DataTable`), um por PR, convertidos para TS e sem dado nem regra embutidos.
+4. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
+5. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
 
 ## O que não fazer
 
@@ -153,7 +158,7 @@ As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §
 - **Não trate esconder botão como permissão.** A checagem vale no backend; o frontend esconde por conveniência, e a tela precisa lidar com `403` mesmo assim.
 - **Não use `DELETE`**: criança, família e pessoal nunca são excluídos (RN01/RN13), projeto também não. Desativar é `PATCH` de status.
 - **Não logue dado pessoal** no console nem em serviço de erro — vale a mesma regra do backend (constituição §1).
-- **Não guarde o token onde qualquer script leia.** A decisão de onde guardar (memória, cookie) ainda não foi tomada: é conversa com a trilha backend quando a rota de login existir, e vira registro em `PADROES_TECNICOS.md`.
+- **Não guarde o token onde qualquer script leia.** Decidido em 2026-09-27: o token fica **só em memória**, e o ESLint barra `localStorage`/`sessionStorage`. Recarregar a página exige login de novo — é intencional, e muda quando o backend oferecer cookie `httpOnly` de refresh. Ver `frontend/CLAUDE.md`, "Sessão e token".
 
 ## Telas que as specs já descrevem
 

@@ -35,7 +35,7 @@
 
 | Camada | Escolha | Por quê |
 |---|---|---|
-| Framework | React 18 + TypeScript | Maior familiaridade entre estudantes de Engenharia de Software hoje; muita documentação para onboarding rápido de voluntário/aluno novo. |
+| Framework | React 19 + TypeScript | Maior familiaridade entre estudantes de Engenharia de Software hoje; muita documentação para onboarding rápido de voluntário/aluno novo. **Era React 18 aqui até 2026-09-27**; passou para 19 porque o protótipo de telas do time do financeiro já é React 19 e não havia motivo para rebaixá-lo. |
 | Build | Vite | Build command simples para o Cloudflare Pages (`npm run build`, saída `dist/`). |
 | Roteamento | React Router | Padrão de fato em SPA React. |
 | Dados do servidor | TanStack Query (React Query) | Cache e revalidação de chamadas à API sem estado global manual. |
@@ -53,12 +53,20 @@ Com 6 pessoas mexendo em telas diferentes ao mesmo tempo, definir isso agora evi
 
 ```
 frontend/src/
-  api/          # cliente HTTP (fetch/axios) + hooks do TanStack Query, um arquivo por recurso (criancas.ts, matriculas.ts...)
+  api/          # cliente HTTP (cliente.ts) + hooks do TanStack Query, um arquivo por recurso (criancas.ts, matriculas.ts...)
+  auth/         # sessão, papéis e proteção de rota — o único estado global do app
   components/   # componentes reutilizáveis, sem lógica de negócio
   pages/        # uma pasta por tela/rota
   hooks/        # hooks compartilhados que não são de API
   types/        # tipos TypeScript compartilhados, espelhando os schemas Pydantic do backend
+  testes/       # setup do Vitest e o helper renderizar() (teste de tela fica junto da tela)
 ```
+
+**O esqueleto existe e está no ar desde 2026-09-27** — `frontend/` tem Vite, Tailwind com os tokens da identidade MDCA 1.0, roteamento, sessão, cliente de API e a tela de login, com `lint`, `test` e `build` limpos. Como adicionar tela, onde cada arquivo mora e o que nunca pode entrar: **[`GUIA_FRONTEND.md`](./GUIA_FRONTEND.md)**. Regras em formato curto para agentes de codificação: `frontend/CLAUDE.md` e a skill `.claude/skills/tela-nova/`.
+
+Versões fixadas no `package.json` (verificadas em 2026-09-27): React 19.3, Vite 8.3, TypeScript 5.9, Tailwind 4.3, React Router 7.18, TanStack Query 5.104, Vitest 5.0. **TypeScript ficou no 5.9, não no 7.0**, porque o `typescript-eslint` 8.70 ainda não o suporta — subir os dois é um PR só, quando der.
+
+O ESLint carrega três regras que não são de estilo e sim do projeto: proíbe `localStorage`/`sessionStorage` (token e dado pessoal só em memória), proíbe `console.log` (vaza dado pessoal no DevTools — constituição §1) e mantém as regras de hooks. Foram verificadas por mutação: quebrar cada uma faz o `npm run lint` falhar.
 
 ### Região de hospedagem — tudo em North Virginia (decidido em 2026-09-15)
 
