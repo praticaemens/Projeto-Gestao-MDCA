@@ -101,6 +101,7 @@ Primeiro admin, quando for usar de verdade:
 
 - **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
 - **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **Dados fictícios no banco** (2026-09-29): `python -m seeds.dados_ficticios`, de `backend/`. 8 usuários (os quatro papéis, um desativado), 24 projetos, 19 ciclos com renovação encadeada, 25 dias de atividade, tudo auditado. Catálogo em `seeds/dados.py`; é idempotente e *declarativo* — rodar de novo devolve o ambiente ao estado do catálogo, inclusive depois de um `--desativar`. Recusa banco remoto sem `--confirmar-remoto`, recusa `production` sempre, e a senha das contas é sorteada por execução.
 - **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
 - **Nada de dado real de criança em dev ou teste.** Só dados fictícios.
 - Em `app/services/usuarios.py`, a trava de admins vem **antes de qualquer lock de linha**. Quebrar essa ordem traz de volta um deadlock que já aconteceu.
@@ -154,6 +155,7 @@ As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §
 
 ## O que não fazer
 
+- **Não crie lista de dados dentro da tela.** O banco de desenvolvimento já tem dados fictícios (ver a trilha backend). Falta um caso para testar? Acrescente em `backend/seeds/dados.py` e rode o seed — não num `const` do componente.
 - **Não invente endpoint.** Se a tela precisa de algo que a spec não descreve, isso é pergunta em aberto na spec, não uma rota combinada por fora.
 - **Não trate esconder botão como permissão.** A checagem vale no backend; o frontend esconde por conveniência, e a tela precisa lidar com `403` mesmo assim.
 - **Não use `DELETE`**: criança, família e pessoal nunca são excluídos (RN01/RN13), projeto também não. Desativar é `PATCH` de status.

@@ -26,6 +26,22 @@ Para rodar: [`../frontend/README.md`](../frontend/README.md).
 
 > **O backend ainda não tem as rotas de autenticação** (Fase 3 da spec 001). O login exibe erro de rede até `POST /api/v1/auth/login` existir. Isso não impede começar: as telas se constroem contra o contrato de API, que já está definido.
 
+### De onde vêm os dados
+
+**Do banco, nunca de uma lista no frontend.** O banco de desenvolvimento já tem dados fictícios: 8 usuários cobrindo os quatro papéis (um deles desativado), 24 projetos, 19 ciclos em três anos com renovação encadeada, 25 dias de atividade e a trilha de auditoria correspondente. São 24 projetos de propósito: passa dos 20 da página padrão, então a paginação aparece na tela em vez de só existir no contrato.
+
+Para popular um banco local:
+
+```bash
+cd pessoas/backend
+python -m seeds.dados_ficticios --senha "uma-senha-local-qualquer"
+python -m seeds.dados_ficticios --conferir     # só conta o que já existe
+```
+
+O catálogo está em `backend/seeds/dados.py` — precisa de mais um projeto ou mais um usuário para testar um caso de tela? **Acrescente lá**, num PR, e rode o seed de novo (ele é idempotente). Não crie array de dados dentro de um componente: é exatamente o que estamos evitando ao não importar o protótipo em bloco.
+
+As contas de teste são `<conta>@seed.mdca.example` (`.example` é um TLD reservado, não existe e não recebe e-mail). A senha é sorteada a cada execução e impressa uma vez — não fica gravada em lugar nenhum.
+
 ---
 
 ## 2. Onde cada tipo de arquivo mora

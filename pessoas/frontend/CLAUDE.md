@@ -9,6 +9,7 @@ Este arquivo é a versão curta e obrigatória. O guia é a versão com exemplo.
 
 1. **Existe spec aprovada em `../specs/` para esta tela?** Se não existe, não implemente: ofereça escrever a spec primeiro. Isso vale aqui igual ao backend (constituição §1).
 2. **O endpoint que a tela consome já existe no backend?** Confira em `../backend/app/routers/`. Se não existe, diga isso antes de codificar — não invente rota, não crie mock que finge ser API.
+   Os **dados** já existem: o banco de desenvolvimento é populado por `backend/seeds/dados_ficticios.py`. Precisa de mais um caso para exercitar a tela? Acrescente no catálogo (`backend/seeds/dados.py`) e rode o seed — **nunca** num `const` dentro do componente.
 3. **Não invente regra de negócio.** Caso não coberto pela spec vira "Pergunta em aberto" no PR, não vira `if` no componente.
 
 ## Onde cada coisa mora

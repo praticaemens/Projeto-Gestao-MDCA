@@ -36,7 +36,8 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 - `docs/RUNBOOK_PROJETO_NOVO.md` — criar o ambiente no Supabase do zero.
 - `docs/RUNBOOK_ROTACAO.md` — rotação de credencial (vazamento, saída de alguém do time).
 - `backend/app/` — `core` (config/segurança), `models`, `schemas` (Pydantic), `routers` (um por domínio), `services`, `auth`.
-- `backend/migrations/`, `backend/seeds/` (gerador de dados fictícios), `backend/tests/`.
+- `backend/migrations/`, `backend/tests/`.
+- `backend/seeds/` — dados fictícios para as telas lerem do banco: `python -m seeds.dados_ficticios` (catálogo em `seeds/dados.py`, idempotente, recusa banco remoto sem `--confirmar-remoto` e `production` sempre).
 - `backend/scripts/` — validar o `.env` sem abri-lo, teste de regressão de privilégio, criação do primeiro admin.
 - `frontend/` — esqueleto React/TS pronto (rotas, sessão, cliente de API, tokens, tela de login). Leia `frontend/CLAUDE.md` antes de mexer, e `docs/GUIA_FRONTEND.md` para adicionar tela.
 
