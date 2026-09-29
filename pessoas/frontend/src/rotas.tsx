@@ -1,36 +1,47 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { RotaProtegida } from "@/auth/RotaProtegida";
+import { Layout } from "@/components/layout/Layout";
 
 /**
- * Mapa de rotas — ponto único. Tela nova = uma entrada aqui + uma pasta
- * em src/pages/. Ver docs/GUIA_FRONTEND.md, "Adicionando uma tela nova".
+ * Mapa de rotas — ponto único. Tela nova = uma entrada aqui + uma pasta em
+ * src/pages/ + o item em src/navegacao.ts. Ver docs/GUIA_FRONTEND.md.
  *
- * `lazy` mantém o bundle inicial pequeno: quem só usa presença não baixa
- * o código do psicossocial.
+ * `lazy` mantém o bundle inicial pequeno.
  */
 const LoginPage = lazy(() => import("@/pages/login/LoginPage"));
 const PainelPage = lazy(() => import("@/pages/painel/PainelPage"));
+const ProjetosPage = lazy(() => import("@/pages/projetos/ProjetosPage"));
+const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
+const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
 
 const rotas = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   {
     element: <RotaProtegida />,
     children: [
-      { path: "/", element: <PainelPage /> },
-      // Exemplo de rota restrita por papel (a autorização real é do backend):
-      // {
-      //   element: <RotaProtegida papeis={["psicologo"]} />,
-      //   children: [{ path: "/atendimentos", element: <AtendimentosPage /> }],
-      // },
+      {
+        element: <Layout />,
+        children: [
+          { path: "/", element: <PainelPage /> },
+          { path: "/projetos", element: <ProjetosPage /> },
+          { path: "/configuracoes", element: <ConfiguracoesPage /> },
+          {
+            // Esconde a navegação de quem não usaria. A autorização de
+            // verdade é do backend, a cada requisição.
+            element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
+            children: [{ path: "/pessoas", element: <PessoasPage /> }],
+          },
+        ],
+      },
     ],
   },
-  { path: "*", element: <p className="p-6">Página não encontrada.</p> },
+  { path: "*", element: <p className="ds-page">Página não encontrada.</p> },
 ]);
 
 export function Rotas() {
   return (
-    <Suspense fallback={<p className="p-6 text-neutro-500">Carregando…</p>}>
+    <Suspense fallback={<p className="ds-page ds-text-secondary">Carregando…</p>}>
       <RouterProvider router={rotas} />
     </Suspense>
   );

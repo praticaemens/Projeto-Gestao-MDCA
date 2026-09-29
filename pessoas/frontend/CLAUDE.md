@@ -18,6 +18,9 @@ Este arquivo é a versão curta e obrigatória. O guia é a versão com exemplo.
 |---|---|---|
 | `src/api/` | Um arquivo por recurso (`projetos.ts`, `criancas.ts`), exportando **hooks** do TanStack Query | Componente, JSX, regra de tela |
 | `src/auth/` | Sessão, token, rota protegida. Único estado global do app | Qualquer outro estado global |
+| `src/estilos/` | **Nada.** Três dos quatro arquivos são cópia do design system do time do financeiro | Qualquer edição nos três copiados; o que é nosso vai em `nosso.css` |
+| `src/components/ui/` | Design system em TSX. Importe sempre de `@/components/ui` | `fetch`, dado, regra de domínio |
+| `src/components/layout/` | Casca: Sidebar, Topbar, Layout, avisos | Tela de domínio |
 | `src/components/` | Componente reutilizável por **duas ou mais** telas, sem lógica de negócio | `fetch`, chamada de API, regra de domínio |
 | `src/hooks/` | Hook compartilhado que **não** fala com a API (`useDebounce`…) | Hook de API (vai em `api/`) |
 | `src/pages/<tela>/` | Uma pasta por rota: a página, seus componentes locais e seus testes | Componente usado por outra tela (promova para `components/`) |
@@ -33,7 +36,9 @@ Rota nova se registra em **`src/rotas.tsx`**, e em nenhum outro lugar.
 - **`console.log`.** O ESLint barra (`warn`/`error` são permitidos). Um `console.log(resposta)` numa tela de psicossocial despeja dado de criança no DevTools e em qualquer coletor de log do navegador — constituição §1, "nunca logar dado pessoal".
 - **Conferir senha, permissão ou regra de negócio no navegador.** Esconder um botão não é autorização: quem decide é o backend, a cada requisição. `temPapel()` serve só para não mostrar uma tela que vai dar 403 de qualquer jeito.
 - **`DELETE` para desativar pessoa.** RN01/RN13: criança/família/usuário nunca é excluído. É `PATCH` de status. Se você está escrevendo um botão "Excluir" sobre uma pessoa, pare e releia a spec.
-- **Cor, fonte, espaçamento ou raio escritos na mão** (`#2E7D32`, `style={{ padding: 16 }}`). Use os tokens do `src/index.css`. Token novo entra lá, em PR próprio.
+- **Cor, fonte, espaçamento ou raio escritos na mão** (`#2E7D32`, `style={{ padding: 16 }}`). Use as classes e os tokens de `src/estilos/`. Classe nova vai em `nosso.css`, usando os tokens — nunca literal.
+- **Editar `tokens.css`, `componentes.css` ou `shell.css`.** São cópia do design system mantido pelo time do financeiro. Mudança de identidade visual é PR lá, e depois `cp` para cá.
+- **Recriar dado de exemplo no frontend.** Os dados fictícios vivem no banco (`backend/seeds/`). O teste `src/testes/semDadoMockado.test.ts` falha se aparecer arquivo de mock, senha em código ou `fetch` fora do cliente.
 - **Dado real de criança em teste, seed, fixture ou screenshot.** Só dado fictício, sempre.
 
 ## Sessão e token

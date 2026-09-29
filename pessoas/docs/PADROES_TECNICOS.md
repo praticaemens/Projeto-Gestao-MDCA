@@ -40,7 +40,7 @@
 | Roteamento | React Router | Padrão de fato em SPA React. |
 | Dados do servidor | TanStack Query (React Query) | Cache e revalidação de chamadas à API sem estado global manual. |
 | Formulários | React Hook Form + Zod | Validação no frontend espelhando os schemas Pydantic do backend. |
-| Estilo | Tailwind CSS | Utilitário, rápido para interface responsiva (NFR: uso provável em celular durante chamada). |
+| Estilo | **CSS do design system da MDCA** (`src/estilos/`, copiado do repositório do protótipo) | **Era Tailwind até 2026-09-29.** O time do financeiro refatorou o protótipo e hoje mantém um design system de verdade: `tokens.css` + `componentes.css`, 1200 linhas, com tema claro/escuro e densidade. Reescrever aquilo em utilitários Tailwind criaria um fork que passaria a divergir a cada mudança de identidade visual. Consumimos o arquivo deles; o que é só nosso vai em `src/estilos/nosso.css`. |
 | Testes | Vitest + Testing Library | Integra nativamente com Vite. |
 | Lint + format | ESLint + Prettier | Padrão do ecossistema; formatação também não é assunto de review aqui. |
 | Estado global | Evitar biblioteca dedicada (Redux etc.) | React Query cobre estado de servidor; `Context` só para sessão/auth. Não introduzir gerenciador de estado global sem uma necessidade concreta que apareça no código. |
@@ -64,7 +64,7 @@ frontend/src/
 
 **O esqueleto existe e está no ar desde 2026-09-27** — `frontend/` tem Vite, Tailwind com os tokens da identidade MDCA 1.0, roteamento, sessão, cliente de API e a tela de login, com `lint`, `test` e `build` limpos. Como adicionar tela, onde cada arquivo mora e o que nunca pode entrar: **[`GUIA_FRONTEND.md`](./GUIA_FRONTEND.md)**. Regras em formato curto para agentes de codificação: `frontend/CLAUDE.md` e a skill `.claude/skills/tela-nova/`.
 
-Versões fixadas no `package.json` (verificadas em 2026-09-27): React 19.3, Vite 8.3, TypeScript 5.9, Tailwind 4.3, React Router 7.18, TanStack Query 5.104, Vitest 5.0. **TypeScript ficou no 5.9, não no 7.0**, porque o `typescript-eslint` 8.70 ainda não o suporta — subir os dois é um PR só, quando der.
+Versões fixadas no `package.json`: React 19.3, Vite 8.3, TypeScript 5.9, React Router 7.18, TanStack Query 5.104, Vitest 5.0, Phosphor Icons 2.1 (a biblioteca de ícones do design system). **TypeScript ficou no 5.9, não no 7.0**, porque o `typescript-eslint` 8.70 ainda não o suporta — subir os dois é um PR só, quando der.
 
 O ESLint carrega três regras que não são de estilo e sim do projeto: proíbe `localStorage`/`sessionStorage` (token e dado pessoal só em memória), proíbe `console.log` (vaza dado pessoal no DevTools — constituição §1) e mantém as regras de hooks. Foram verificadas por mutação: quebrar cada uma faz o `npm run lint` falhar.
 

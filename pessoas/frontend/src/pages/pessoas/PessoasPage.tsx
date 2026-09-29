@@ -1,0 +1,160 @@
+import { useState } from "react";
+import {
+  ATIVO_NA_TELA,
+  Button,
+  DataTable,
+  ErrorBanner,
+  Modal,
+  PAPEL_NA_TELA,
+  PageHeader,
+  Tag,
+  type Coluna,
+} from "@/components/ui";
+import { useAviso } from "@/components/layout/avisoContext";
+import { useDefinirUsuarioAtivo, useUsuarios } from "@/api/usuarios";
+import { useSessao } from "@/auth/useSessao";
+import { ErroDaApi } from "@/types/api";
+import type { Usuario } from "@/types/usuario";
+
+/**
+ * Pessoas e acessos. Equivale ao `PessoasScreen` do protótipo, com uma
+ * diferença que não é estética: lá o botão era "Excluir", com modal
+ * "Remover Fulano?". Aqui é **desativar** — RN01 e RN13: ninguém é
+ * excluído deste sistema.
+ */
+export default function PessoasPage() {
+  const { data, isPending, error, refetch } = useUsuarios({ pagina: 1, tamanho: 100 });
+  const definirAtivo = useDefinirUsuarioAtivo();
+  const { usuario: eu } = useSessao();
+  const avisar = useAviso();
+  const [confirmando, setConfirmando] = useState<Usuario | null>(null);
+
+  const colunas: Coluna<Usuario>[] = [
+    { key: "nome", label: "Nome" },
+    { key: "email", label: "E-mail", mono: true },
+    {
+      key: "papeis",
+      label: "Papéis",
+      sortable: false,
+      searchValue: (u) => u.papeis.map((p) => PAPEL_NA_TELA[p].label).join(" "),
+      render: (u) => (
+        <span className="ds-tag-lista">
+          {u.papeis.map((papel) => (
+            <Tag key={papel} {...PAPEL_NA_TELA[papel]} />
+          ))}
+        </span>
+      ),
+    },
+    {
+      key: "ativo",
+      label: "Acesso",
+      render: (u) => <Tag {...ATIVO_NA_TELA[u.ativo ? "true" : "false"]} />,
+      searchValue: (u) => ATIVO_NA_TELA[u.ativo ? "true" : "false"].label,
+      sortValue: (u) => (u.ativo ? 0 : 1),
+    },
+    {
+      key: "acoes",
+      label: "",
+      acao: true,
+      sortable: false,
+      align: "right",
+      render: (u) => (
+        <Button
+          small
+          variant={u.ativo ? "secundario" : "terciario"}
+          // Tirar o próprio acesso é um jeito garantido de se trancar
+          // do lado de fora. O backend também recusa, mas avisar antes
+          // é melhor do que deixar tentar.
+          disabled={u.id === eu?.id}
+          title={u.id === eu?.id ? "Você não pode revogar o próprio acesso." : undefined}
+          onClick={() => setConfirmando(u)}
+        >
+          {u.ativo ? "Revogar acesso" : "Reativar"}
+        </Button>
+      ),
+    },
+  ];
+
+  if (error) {
+    const semPermissao = error instanceof ErroDaApi && error.semPermissao;
+    return (
+      <div className="ds-page">
+        <PageHeader title="Pessoas e acessos" />
+        <ErrorBanner
+          message={
+            semPermissao
+              ? "Só a administração e a coordenação veem a lista de pessoas."
+              : "Não foi possível carregar as pessoas."
+          }
+          onRetry={semPermissao ? undefined : () => void refetch()}
+        />
+      </div>
+    );
+  }
+
+  const usuarios = data?.itens ?? [];
+
+  return (
+    <div className="ds-page">
+      <PageHeader
+        title="Pessoas e acessos"
+        subtitle={
+          data
+            ? `${data.total} cadastradas · ${usuarios.filter((u) => u.ativo).length} com acesso ativo`
+            : "Carregando…"
+        }
+      />
+
+      <DataTable
+        urlNs="pes"
+        rows={usuarios}
+        getId={(u) => u.id}
+        loading={isPending}
+        columns={colunas}
+        searchPlaceholder="Buscar por nome, e-mail ou papel"
+        filtro={{
+          label: "Papel",
+          opcoes: Object.values(PAPEL_NA_TELA).map((p) => p.label),
+          valor: (u) => (u.papeis[0] ? PAPEL_NA_TELA[u.papeis[0]].label : "—"),
+        }}
+        emptyPrimeiro="Nenhuma pessoa cadastrada ainda."
+        footerLabel="pessoas"
+      />
+
+      {confirmando && (
+        <Modal
+          title={
+            confirmando.ativo
+              ? `Revogar o acesso de ${confirmando.nome}?`
+              : `Reativar o acesso de ${confirmando.nome}?`
+          }
+          message={
+            confirmando.ativo
+              ? "A pessoa perde o acesso no próximo clique, mesmo já estando logada. O cadastro e o histórico dela continuam — ninguém é excluído deste sistema."
+              : "A pessoa volta a conseguir entrar, com os mesmos papéis de antes."
+          }
+          variant={confirmando.ativo ? "destrutivo" : "primario"}
+          confirmLabel={confirmando.ativo ? "Revogar acesso" : "Reativar"}
+          confirmDisabled={definirAtivo.isPending}
+          onCancel={() => setConfirmando(null)}
+          onConfirm={() =>
+            definirAtivo.mutate(
+              { id: confirmando.id, ativo: !confirmando.ativo },
+              {
+                onSuccess: () => {
+                  avisar(
+                    confirmando.ativo
+                      ? `Acesso de ${confirmando.nome} revogado.`
+                      : `Acesso de ${confirmando.nome} reativado.`,
+                  );
+                  setConfirmando(null);
+                },
+                onError: () => avisar("Não foi possível salvar. Tente de novo.", "erro"),
+              },
+            )
+          }
+        />
+      )}
+    </div>
+  );
+}

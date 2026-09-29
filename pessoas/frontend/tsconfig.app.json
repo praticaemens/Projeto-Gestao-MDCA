@@ -5,7 +5,9 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "types": ["vite/client", "@testing-library/jest-dom"],
+    // "node" e "vitest/globals" entram por causa de src/testes/: o teste
+    // semDadoMockado.test.ts le os arquivos do proprio projeto com node:fs.
+    "types": ["vite/client", "@testing-library/jest-dom", "vitest/globals", "node"],
 
     "strict": true,
     "noUncheckedIndexedAccess": true,

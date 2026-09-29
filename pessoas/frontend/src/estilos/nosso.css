@@ -1,0 +1,162 @@
+/* =====================================================================
+   Complementos do módulo pessoas.
+
+   Só entra aqui o que NÃO existe no design system copiado — tudo usando
+   os tokens dele, nunca literal de cor ou de espaçamento. Se algo daqui
+   virar padrão para os dois portais, o lugar certo é o repositório do
+   design system, e depois volta pelo `cp`.
+   ===================================================================== */
+
+/* Cabeçalho de página: faixa de ações à direita do título. */
+.ds-page__actions {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Tabela de dados: empilha barra de ferramentas, tabela e rodapé. */
+.ds-datatable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ds-toolbar__filtro {
+  position: relative;
+}
+
+/* Popover de filtro de coluna. */
+.ds-popover--filtro {
+  padding: var(--space-3);
+}
+.ds-popover__titulo {
+  padding: 4px 8px;
+}
+.ds-popover__lista {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.ds-popover__opcao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: var(--font-size-compact);
+  color: var(--text-secondary);
+}
+
+/* Várias etiquetas na mesma célula (papéis de uma pessoa). */
+.ds-tag-lista {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Linha de indicadores do painel. */
+.ds-indicator-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+
+/* Lista de definição (perfil). */
+.ds-dl {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+.ds-dl dt {
+  font-size: var(--font-size-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.ds-dl dd {
+  margin: 0;
+}
+
+.ds-link-btn--danger {
+  color: var(--danger);
+}
+
+/* Barra lateral: itens e marca (o protótipo usa um SVG próprio; aqui é
+   texto até o logo oficial entrar como asset). */
+.sb__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb__letreiro {
+  font-family: var(--font-display, inherit);
+  font-weight: 600;
+  color: var(--accent-primary);
+  white-space: nowrap;
+}
+.sb__letreiro-modulo {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.sb__monograma {
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+
+/* Barra de topo: âncora dos popovers. */
+.tb__popover-host {
+  position: relative;
+}
+.tb__popover {
+  min-width: 280px;
+}
+.tb__popover--conta {
+  width: 240px;
+  padding: var(--space-2);
+}
+.tb__conta {
+  padding: 8px 12px;
+}
+
+/* Login — tela fora da casca, então o layout é dela. */
+.login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--bg-canvas, var(--neutral-50));
+}
+.login__card {
+  width: 100%;
+  max-width: 380px;
+  padding: var(--space-6);
+}
+.login__marca {
+  margin-bottom: var(--space-5);
+}
+.login__logo {
+  font-size: var(--font-size-t2);
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+.login__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.login__erro {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-2, 8px);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: var(--font-size-caption);
+}
+
+/* Celular: a barra lateral vira faixa de ícones (NFR: uso em campo). */
+@media (max-width: 720px) {
+  .ds-dl {
+    grid-template-columns: 1fr;
+    gap: var(--space-1) 0;
+  }
+}

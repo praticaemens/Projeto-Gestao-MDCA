@@ -18,9 +18,12 @@ O esqueleto **já está no ar e verificado** (`npm run lint && npm test && npm r
 | Sessão, papéis e rota protegida | `src/auth/` |
 | Roteamento com carregamento sob demanda | `src/rotas.tsx` |
 | **Tela de login** | `src/pages/login/` |
-| Helper de teste e 3 testes de exemplo | `src/testes/`, `src/pages/login/LoginPage.test.tsx` |
+| **Design system portado** (13 componentes + CSS) | `src/components/ui/`, `src/estilos/` |
+| **Casca**: barra lateral, topo, tema, densidade | `src/components/layout/` |
+| **Telas de Projetos, Pessoas e acessos, Painel e Perfil** | `src/pages/` |
+| 16 testes, incluindo a trava contra dado mockado | `src/testes/`, `*.test.tsx` |
 
-O que **não** existe: nenhuma tela de domínio, nenhum componente reutilizável, nenhum layout (sidebar/topbar). É exatamente isso que o time de frontend vai construir.
+O que **não** existe: as telas cujas tabelas ainda não foram criadas no banco (atendimentos, solicitações de acesso) — ver a seção 5.
 
 Para rodar: [`../frontend/README.md`](../frontend/README.md).
 
@@ -66,11 +69,14 @@ pessoas/frontend/
     │   ├── useSessao.ts
     │   └── RotaProtegida.tsx
     │
-    ├── components/             # componentes usados por 2+ telas
+    ├── estilos/                # ★ CSS do design system (copiado — não editar)
+    ├── components/
+    │   ├── ui/                 # ★ design system em TSX; importe de @/components/ui
+    │   └── layout/             # casca: Sidebar, Topbar, Layout, avisos
     ├── hooks/                  # hooks compartilhados que NÃO chamam API
+    ├── navegacao.ts            # ★ itens da barra lateral e títulos de rota
     ├── pages/                  # ★ uma pasta por rota
-    │   ├── login/
-    │   └── painel/
+    │   ├── login/  painel/  projetos/  pessoas/  configuracoes/
     ├── types/                  # tipos espelhando os schemas do backend
     └── testes/                 # setup.ts e o helper renderizar()
 ```
@@ -289,7 +295,47 @@ PR: branch `feat/pessoas/002-tela-projetos`, título `[002] Tela de projetos`, d
 
 ---
 
-## 5. Trazendo componente do protótipo de telas
+## 5. O design system vem do repositório do financeiro
+
+Em 2026-09-29 o time do financeiro refatorou o protótipo: o arquivo único de 1788 linhas virou `design-system/`, `portals/`, `shell/` e `lib/`, com tokens semânticos e tema claro/escuro. A partir daí, **não reescrevemos mais o visual deles** — consumimos.
+
+| Arquivo nosso | Vem de | Pode editar? |
+|---|---|---|
+| `src/estilos/tokens.css` | `design-system/tokens.css` | **Não** |
+| `src/estilos/componentes.css` | `design-system/components.css` | **Não** |
+| `src/estilos/shell.css` | `shell/shell.css` | **Não** |
+| `src/estilos/nosso.css` | nosso | Sim |
+
+Mudança de identidade visual é PR no repositório deles, e depois um `cp` para cá. Se você precisa de uma classe que não existe, ela vai em `nosso.css` usando os tokens deles — nunca com cor ou espaçamento literal. Se virar padrão para os dois portais, proponha lá.
+
+Os componentes React foram portados para TypeScript em `src/components/ui/`, com o mesmo barril de importação do original: importe de `@/components/ui`, nunca do arquivo individual.
+
+### O que foi mudado de propósito ao portar
+
+| Componente | Mudança | Por quê |
+|---|---|---|
+| `DataTable` | **Sem botão de exportar CSV** | O original montava o arquivo no navegador. Exportar dado pessoal precisa passar pelo backend para ser auditado (RN09); na tela de atendimentos seria conteúdo psicossocial saindo sem rastro (RN08) |
+| `DataTable` | Estado de busca/ordenação/filtro em `useSearchParams` | Mesma ideia do original (link compartilhável), mas integrado ao React Router em vez do hash |
+| `Topbar` | **Sem busca global** | Buscar exige um endpoint de busca que não existe. Caixa de busca que não busca é pior que nenhuma |
+| `PessoasScreen` | "Excluir" virou **"Revogar acesso"** | RN01/RN13: ninguém é excluído deste sistema |
+| `Tag` | `STATUS_META` do financeiro virou `status.ts` do nosso domínio | Os status de lá eram Pago, Aguardando NF, Vencido |
+| tema/densidade | Continuam em `localStorage`, via `usePreferencia` | Única exceção autorizada: não é dado pessoal nem token. Qualquer outro uso segue barrado pelo ESLint |
+
+### O que ainda NÃO foi portado, e o que falta para cada um
+
+Não é esquecimento: **tela sem tabela no banco não tem o que ler**, e este projeto não coloca dado de exemplo no frontend para disfarçar.
+
+| Tela do protótipo | Falta |
+|---|---|
+| Atendimentos (psicologia) | Spec + tabela `atendimento` + rotas. É conteúdo RN08: a spec precisa definir quem vê o quê antes de existir tela |
+| Solicitações de acesso | Spec + tabela. O fluxo de pedir acesso não está descrito em nenhuma spec aprovada |
+| Painel administrativo completo | Depende das duas acima |
+| Lançamentos, prestação de contas, painel financeiro | **São do outro módulo.** Não vêm para cá — ver `CONTRATO-PROJETO-CICLO.md` |
+| Troca de senha em Configurações | Endpoint da spec 001 (Fase 3) |
+
+---
+
+## 6. Trazendo componente novo do protótipo
 
 O protótipo do time do financeiro (`github.com/GabrielVieira005/MDCA`, pasta `mdca-telas`) é **referência visual**, não código para copiar em bloco. São 1788 linhas num arquivo, em JavaScript, sem backend, com lista de usuários e senha em texto puro.
 
@@ -308,7 +354,7 @@ Ordem sugerida, do mais barato ao mais caro: tokens (feito) → `Button`, `Field
 
 ---
 
-## 6. As regras de segurança, e o porquê de cada uma
+## 7. As regras de segurança, e o porquê de cada uma
 
 Não são preferência de estilo. Algumas o ESLint cobra sozinho; todas valem em review.
 
@@ -325,7 +371,7 @@ Não são preferência de estilo. Algumas o ESLint cobra sozinho; todas valem em
 
 ---
 
-## 7. Perguntas em aberto
+## 8. Perguntas em aberto
 
 Anotadas aqui para não virarem suposição no código:
 
