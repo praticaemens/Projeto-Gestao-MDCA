@@ -41,7 +41,9 @@ export function LoginScreen({ contas, onLogin }) {
         <div className="ds-login__badge">
           <LogoMonograma size={56} />
           <div style={{ textAlign: "center" }}>
-            <LogoLetreiro height={22} />
+            <div style={{ fontFamily: "var(--font-heading)", fontWeight: 700, fontSize: 20, color: "var(--text-primary)" }}>
+              MDCA
+            </div>
             <div className="ds-compact ds-text-secondary" style={{ marginTop: 4 }}>
               Cada portal exige a conta correspondente
             </div>

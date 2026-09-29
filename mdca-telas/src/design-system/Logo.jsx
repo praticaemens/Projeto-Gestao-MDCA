@@ -50,26 +50,17 @@ export function LogoLetreiro({ height = 24, title = "MDCA" }) {
  */
 export function LogoMonograma({ size = 32 }) {
   return (
-    <div
-      aria-hidden="true"
+    <img
+      src="/favicon.svg"
+      alt="MDCA Logo"
       style={{
         width: size,
         height: size,
         borderRadius: "var(--radius-2)",
-        background: "var(--accent-primary)",
-        color: "var(--text-on-accent)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontFamily: "var(--font-heading)",
-        fontWeight: 600,
-        fontSize: size * 0.5,
-        lineHeight: 1,
+        objectFit: "contain",
         flexShrink: 0,
       }}
-    >
-      M
-    </div>
+    />
   );
 }
 
@@ -82,18 +73,16 @@ export function Logo({ collapsed = false }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
       <LogoMonograma size={32} />
-      <div style={{ lineHeight: 1.15, minWidth: 0 }}>
-        <LogoLetreiro height={16} />
-        <div
-          style={{
-            fontFamily: "var(--font-body)",
-            fontSize: "var(--font-size-caption)",
-            color: "var(--text-secondary)",
-            marginTop: 2,
-          }}
-        >
-          Plataforma de gestão
-        </div>
+      <div
+        style={{
+          fontFamily: "var(--font-heading)",
+          fontSize: "14px",
+          fontWeight: 600,
+          color: "var(--text-primary)",
+          lineHeight: 1.2,
+        }}
+      >
+        Plataforma de gestão
       </div>
     </div>
   );
