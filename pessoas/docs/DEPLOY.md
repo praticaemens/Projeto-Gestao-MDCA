@@ -1,0 +1,138 @@
+# Deploy do backend (Render)
+
+Runbook do ambiente de execução do módulo `pessoas`. Mesmo formato dos outros runbooks: quem repetir isto em dois meses não deve precisar adivinhar nada.
+
+> **Estado em 2026-09-29:** nada publicado ainda. Falta `app/main.py` (Fase 3 da spec 001) e falta criar o serviço no Render. Os passos marcados com ⬜ não foram executados.
+
+## Por que Render, e não Google Cloud Run
+
+Decidido em **2026-09-29**, substituindo a escolha anterior. O motivo é um fato novo e concreto, não preferência técnica:
+
+**A conta de faturamento do Google Cloud exigiu um depósito de R$ 150 (cartão) ou R$ 200 (Pix) para ser ativada.** É um pré-pagamento único, documentado, reembolsável — mas só no encerramento da conta, que é exatamente o que não queremos fazer, já que o projeto será entregue à MDCA. Na prática seriam R$ 150 imobilizados por tempo indeterminado, saindo do bolso de um aluno, numa ONG que não tem garantia de conseguir pagar nada.
+
+Isso derruba a premissa que sustentava a escolha do Cloud Run no guia do Prof. Filipo Novo Mór e no `CONTEXTO_MDCA.md` §8: *"todos os serviços têm camada gratuita permanente"*.
+
+Comparativo verificado em 2026-09-29:
+
+| Opção | Cartão | Dorme | Limite | Veredito |
+|---|---|---|---|---|
+| **Render** | **não exige** — suspende em vez de cobrar | sim, 15 min | 512 MB, 0,1 CPU, 750 h/mês por workspace | **escolhida** |
+| Koyeb | exige, com pré-autorização de US$ 29 | — | 1 serviço, Frankfurt ou Washington DC | descartada |
+| Railway | exige | — | US$ 5 uma vez, depois US$ 5/mês | descartada |
+| Fly.io | exige | trial de 2 h | sem camada gratuita para contas novas | descartada |
+| Google Cloud Run | depósito de R$ 150 | não | — | descartada |
+| Azure for Students | não exige | — | US$ 100, e-mail acadêmico, expira | plano B |
+
+O frontend **não muda**: Cloudflare Pages, que é gratuito de verdade e sem cartão.
+
+## O que fica onde
+
+| Coisa | Onde | Região |
+|---|---|---|
+| Backend `pessoas` | Render, Web Service **`mdca-pessoas`** | **`virginia`** (US East) |
+| Backend `financeiro` | Render, workspace **próprio** do outro time | a combinar |
+| Frontend | Cloudflare Pages | borda global |
+| Banco | Supabase, projeto único, dois schemas | `us-east-1` (N. Virginia) |
+| Segredos | Variáveis de ambiente do serviço no Render | — |
+
+**A região `virginia` não é detalhe.** Todo o raciocínio do `PADROES_TECNICOS.md` §1 é que a latência que pesa é backend↔banco, não usuário↔backend. O Supabase está em `us-east-1`, que é N. Virginia — a região `virginia` do Render é o mesmo metrô, poucos milissegundos. Escolher `oregon` (o padrão do Render) somaria ~70 ms **por consulta**, e cada requisição faz várias.
+
+### Cada time no seu workspace — ao contrário do que faríamos no Google
+
+No Render, **as 750 horas de instância grátis por mês são por workspace, e não por serviço**. O mês tem 744 horas: um único serviço acordado o tempo todo consome a cota inteira. Dois serviços no mesmo workspace competem pela mesma cota e se derrubam.
+
+Então, aqui, **cada time cria o seu próprio workspace**. Isso é o inverso da decisão que tínhamos tomado para o Google Cloud (projeto compartilhado, serviços separados), e o motivo é este limite. O que continua compartilhado é só o banco.
+
+## 1. ⬜ Criar a conta e o workspace
+
+- Conta no Render vinculada ao GitHub da organização, para o deploy automático funcionar.
+- **Não** vincular cartão. Sem cartão, o pior caso é o serviço suspender — nunca gerar fatura.
+- Workspace deste módulo: `<PREENCHER>`
+
+## 2. ⬜ Criar o Web Service
+
+New → Web Service → conectar o repositório `praticaemens/Projeto-Gestao-MDCA`.
+
+| Campo | Valor |
+|---|---|
+| Name | `mdca-pessoas` |
+| Language | `Python 3` |
+| Branch | `main` |
+| **Root Directory** | `pessoas/backend` |
+| **Region** | **`Virginia (US East)`** |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/saude` |
+| Instance Type | `Free` |
+
+Três coisas que dão erro se passarem batido:
+
+- **`app.main:app`, não `main:app`.** O código vive no pacote `app/`. O exemplo genérico da documentação do Render usa `main:app` e dá `ModuleNotFoundError` só no deploy, nunca na máquina de quem escreveu.
+- **`$PORT` é obrigatório.** O Render atribui a porta; porta fixa faz o serviço nunca responder e o deploy expirar no health check.
+- **O Render não lê `Procfile`** (isso é Heroku). O comando de início é o do painel, ou o `render.yaml`. Havia um `Procfile` neste repositório enquanto a escolha era Cloud Run; foi removido.
+
+## 3. ⬜ Fixar a versão do Python
+
+O padrão do Render para serviços novos é **3.14.3**, e nossas dependências estão pinadas para rodar em 3.12 (`bcrypt==4.0.1`, `psycopg==3.2.3`). Deixar no padrão é pedir erro de compilação no build.
+
+Defina a variável de ambiente `PYTHON_VERSION` = **`3.12.14`** (mesma versão do venv local). Precisa ser a versão completa, com o patch.
+
+> A alternativa é um arquivo `.python-version`, mas ele vai na raiz do repositório — que aqui é o monorepo compartilhado com o financeiro, e serviria para os dois. Enquanto os dois times não combinarem isso, a variável de ambiente é a opção sem efeito colateral.
+
+## 4. ⬜ Variáveis de ambiente
+
+No serviço → Environment. **Nada disso vai para o repositório.**
+
+| Chave | Valor | Segredo? |
+|---|---|---|
+| `ENVIRONMENT` | `production` | não |
+| `CORS_ALLOWED_ORIGINS` | a URL do Cloudflare Pages | não |
+| `PYTHON_VERSION` | `3.12.14` | não |
+| `DATABASE_URL` | a do `.env`, role `pessoas_app` | **sim** |
+| `JWT_SECRET` | o do `.env` | **sim** |
+
+**`DATABASE_URL_MIGRATIONS` não entra aqui, em hipótese alguma.** Migration não roda no servidor de aplicação, e aquela credencial é dona das tabelas. Alguém que descubra uma injeção na aplicação com a credencial errada não lê dados: apaga tabela.
+
+Quem tem acesso ao workspace lê as variáveis pelo painel — inclusive `DATABASE_URL` e `JWT_SECRET`. Convide só quem precisa fazer deploy, e trate o convite com o mesmo cuidado do acesso ao Supabase.
+
+**Rotação:** trocar o valor no painel dispara um deploy novo. O procedimento completo está em `RUNBOOK_ROTACAO.md`.
+
+## 5. ⬜ Conferir depois do deploy
+
+```bash
+URL=https://mdca-pessoas.onrender.com     # confirmar no painel
+curl -s "$URL/saude"
+curl -s -o /dev/null -w '%{http_code}\n' "$URL/docs"   # tem que ser 404, não 200
+```
+
+`/docs` aberto em produção expõe o formato dos dados de criança — `PADROES_TECNICOS.md` §2 exige que esteja fora do ar ali. Como `ENVIRONMENT=production`, o próprio `main.py` deve desabilitá-lo.
+
+Primeira requisição depois de um tempo parado leva **30 a 60 segundos** — ver abaixo.
+
+## O serviço dorme. Isso é parte do combinado.
+
+O plano gratuito do Render suspende o serviço após **15 minutos** sem requisição, e ele leva de 30 a 60 segundos para voltar. Na prática: a primeira pessoa a abrir o sistema de manhã espera um minuto; o resto do dia é normal.
+
+**Não resolva isso com um robô de ping.** Manter o serviço acordado 24 h consome as 750 horas do mês inteiro, e aí ele não suspende por inatividade: suspende por cota, até virar o mês. O jeito certo é a tela avisar que está acordando (o frontend já tem estado de carregamento) e a MDCA saber que é assim.
+
+## Pontos que não mudaram com a troca de provedor
+
+- **Session pooler, não Direct connection.** A Direct connection do Supabase resolve só em IPv6 — `RUNBOOK_PROJETO_NOVO.md` e `PADROES_TECNICOS.md` §6.
+- **`ProxyHeadersMiddleware` confiando em exatamente um salto.** O Render também põe um proxy na frente. Sem isso, o IP do cliente vem de um cabeçalho forjável e o rate limit por IP não vale nada.
+- **Pool pequeno.** O banco Free tem 60 conexões para os dois módulos; `DB_POOL_SIZE=2` e `DB_MAX_OVERFLOW=3`. No plano gratuito do Render há uma instância só, então o teto é 5 conexões — mais folgado que no Cloud Run, onde havia até 3 instâncias.
+
+## Registro do que foi feito
+
+| Data | O quê | Por quem |
+|---|---|---|
+| 2026-09-29 | Tentativa de Google Cloud: gcloud instalado, login, projeto `projetomdca` definido | Paulo |
+| 2026-09-29 | **Abandonado o Google Cloud** — depósito de R$ 150 para ativar faturamento | Paulo |
+| 2026-09-29 | Decidido Render, região `virginia`; este runbook reescrito | Paulo |
+| ⬜ | Conta e workspace no Render | |
+| ⬜ | Web Service criado e configurado | |
+| ⬜ | Variáveis de ambiente | |
+| ⬜ | Primeiro deploy e `/saude` respondendo | |
+
+### Sobras do Google Cloud, para limpar
+
+O projeto `projetomdca` e o `mdca-pessoas-backend` ficaram criados e vazios, sem faturamento ativo, na conta `prati.ens@gmail.com`. Não custam nada parados. Apagar quando alguém confirmar que não há nada dentro. O `gcloud` instalado em `~/google-cloud-sdk` também pode sair.

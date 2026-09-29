@@ -146,7 +146,7 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 - [x] 160 testes, incluindo um para cada guarda que os revisores conseguiram neutralizar sem nenhum teste falhar — e cada um conferido por mutação (neutralizar a correção faz o teste falhar).
 - [ ] **Decisão de negócio:** numa concessão e numa revogação simultâneas do mesmo papel, quem vence? Hoje vence quem commita por último (`plano.md` §4).
 - [ ] **Decisão de negócio:** trigger de auditoria no banco para `usuario_papel`/`usuario`, de modo que escrita por SQL direto (ex.: injeção) também deixe rastro. Hoje a 0004 garante o *quando*, não a *existência* do registro.
-- [ ] Anotar no deploy o `--max-instances=3` do Cloud Run (`docs/PADROES_TECNICOS.md` §6) — ainda não existe deploy.
+- [ ] Conferir o teto de conexões no deploy (`docs/PADROES_TECNICOS.md` §6). No Render gratuito é uma instância por serviço, logo 5 conexões — o `--max-instances=3` do Cloud Run deixou de existir com a troca de provedor em 2026-09-29. Ainda não existe deploy.
 
 ## Fase 7 — CI
 

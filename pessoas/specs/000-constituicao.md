@@ -52,7 +52,7 @@ Se um endpoint não funciona por causa de autenticação/autorização, corrige-
 
 ## 7. O que herdar do guia de referência vs. o que não herdar
 
-A topologia (Cloudflare Pages + Cloud Run + Supabase + R2), deploy via `gcloud run deploy --source .`, configuração por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór.
+A topologia (Cloudflare Pages + **Render** + Supabase + R2), deploy sem Dockerfile, configuração exclusivamente por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór. O guia usava Google Cloud Run; o backend passou para o Render em 2026-09-29, porque ativar o faturamento do Google exigiu um depósito de R$ 150 e isso derrubou a premissa de camada gratuita permanente. O princípio herdado é a topologia e a disciplina de configuração, não o provedor — ver `docs/DEPLOY.md`.
 
 Isso vale para **este módulo**. O módulo `financeiro` documentou hospedagem própria (Render ou Railway) e ainda não fechou entre Django e FastAPI — e não precisa fechar igual à nossa: o único recurso compartilhado entre os dois é a instância do Postgres. Ver `CONTEXTO_MDCA.md` §8.
 

@@ -40,7 +40,7 @@ Abra `infra/supabase-provisionamento.sql`, troque `<SENHA>` pela senha da `pesso
 
 ## 4. Monte o `.env`
 
-No painel: **Connect** → aba **Session pooler** (não "Direct connection": ela só resolve em IPv6 e o Cloud Run é IPv4). Copie a URI e ajuste três coisas:
+No painel: **Connect** → aba **Session pooler** (não "Direct connection": ela só resolve em IPv6, e o Render, como a maioria dos ambientes, é IPv4). Copie a URI e ajuste três coisas:
 
 - troque `postgresql://` por `postgresql+psycopg://`;
 - acrescente `?sslmode=require` no fim;
@@ -92,10 +92,10 @@ Pede a senha duas vezes, no terminal. Sem isso ninguém entra no sistema depois:
 ## Depois disso, o que falta para o ambiente estar completo
 
 - **Backup** (`BACKUP.md`): chave age, bucket no R2, segredos no GitHub. Enquanto não existir, **não há backup nenhum** — o plano Free do Supabase não faz.
-- **Deploy** do backend no Cloud Run (`us-east4`) e do frontend no Pages — nada disso existe ainda.
+- **Deploy** do backend no Render (região `virginia`) e do frontend no Pages — nada disso existe ainda. Ver `DEPLOY.md`.
 
 ## Armadilhas já pagas (não repita)
 
 - **Roles do Postgres são do cluster inteiro, não do banco.** Num cluster onde a role já existe, o `CREATE ROLE ... IF NOT EXISTS` do provisionamento pula em silêncio e a senha nova **não** é aplicada. Em projeto novo isso não acontece; em ambiente que já existe, use o runbook de rotação.
 - **Não acrescente `ALTER ROLE ... NOSUPERUSER NOBYPASSRLS`** a nenhum destes scripts: o `postgres` do Supabase não é superusuário e o comando aborta o script no meio.
-- **Direct connection não funciona** no Cloud Run nem na maioria dos CIs: é IPv6. Sempre Session pooler.
+- **Direct connection não funciona** no Render nem na maioria dos CIs: é IPv6. Sempre Session pooler.

@@ -24,12 +24,12 @@
 | Config | `pydantic-settings`, lida de variável de ambiente | Nunca `os.environ` espalhado pelo código — um único `Settings` em `backend/app/core/config.py`. |
 | Autenticação | OAuth2 password flow + **um único JWT de acesso**, sem refresh token, expiração generosa (8-12h, cobre um turno) | Simples, documentado, suficiente para "só equipe interna". Fluxo de refresh token bem feito (armazenamento, invalidação em logout, rotação) é fonte clássica de retrabalho num time de 6 sem necessidade real na elicitação — reavaliar só se aparecer uso contínuo por múltiplos dias sem novo login. |
 | Hash de senha | `passlib[bcrypt]` | Caminho mais documentado com FastAPI; evita reinventar. |
-| Proteção de login | Rate limit por contador atômico no Postgres (`pessoas.limite_login`, ver `specs/001-cadastro-usuario-acesso/plano.md` §2.8/§4) — **não** `slowapi`/memória de processo | Um contador em memória (por instância) não sobrevive a múltiplas instâncias/autoscale do Cloud Run e foi descartado em revisão adversarial da spec 001. Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
+| Proteção de login | Rate limit por contador atômico no Postgres (`pessoas.limite_login`, ver `specs/001-cadastro-usuario-acesso/plano.md` §2.8/§4) — **não** `slowapi`/memória de processo | Um contador em memória (por instância) não sobrevive a múltiplas instâncias nem ao reinício do processo — no plano gratuito do Render o serviço dorme e sobe de novo o tempo todo — e foi descartado em revisão adversarial da spec 001. Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
 | Cliente de storage (R2) | `boto3` (R2 é compatível com S3) | Mesma API do guia de referência. |
 | Testes | `pytest` + `pytest-asyncio` + `httpx` (`TestClient`) | Padrão do ecossistema FastAPI. |
 | Lint + format | `ruff` (lint) + `ruff format` (formatação) | Uma ferramenta só, reduz configuração e discussão de estilo em code review (constituição §8: formatação nunca é assunto de review). |
 | Type checking | `mypy`, recomendado mas não bloqueante no CI inicialmente | Ganha valor conforme o código cresce; não travar o MVP nisso. |
-| Dependências | `requirements.txt` (prod) + `requirements-dev.txt` (dev/test) | Compatível com deploy via buildpacks (`gcloud run deploy --source .`, sem Dockerfile) — Poetry exigiria passo extra de export. |
+| Dependências | `requirements.txt` (prod) + `requirements-dev.txt` (dev/test) | Compatível com o build automático do Render (`pip install -r requirements.txt`, sem Dockerfile) — Poetry exigiria passo extra de export. |
 
 ### Frontend
 
@@ -73,15 +73,17 @@ O ESLint carrega três regras que não são de estilo e sim do projeto: proíbe 
 | Serviço | Região |
 |---|---|
 | Supabase (Postgres compartilhado) | **`us-east-1`** (N. Virginia). Escolher a região *específica*, não a opção geral "East US", que não garante o local exato. |
-| Cloud Run (backend deste módulo) | **`us-east4`** (N. Virginia) |
+| Render (backend deste módulo) | **`virginia`** (US East / N. Virginia) |
 | Cloudflare R2 | location hint **`enam`** (leste da América do Norte) |
 | Cloudflare Pages | Rede de borda global, sem região a escolher |
-| Módulo financeiro (Render/Railway) | Virginia — o time do financeiro acompanha esta decisão |
+| Módulo financeiro (Render, workspace próprio) | `virginia` — o time do financeiro acompanha esta decisão |
 
-**Por que não São Paulo**, mesmo com Supabase (`sa-east-1`) e Cloud Run (`southamerica-east1`) tendo região lá:
+> **Provedor do backend trocado em 2026-09-29: Cloud Run → Render.** O Google Cloud passou a exigir depósito de R$ 150 para ativar o faturamento. A região continua N. Virginia, agora como `virginia` do Render — o raciocínio abaixo não muda, só o nome do provedor. Detalhes e comparativo: `DEPLOY.md`.
+
+**Por que não São Paulo**, mesmo com Supabase (`sa-east-1`) e provedores tendo região lá:
 
 - **A latência que pesa é backend↔banco, não usuário↔backend.** Cada requisição faz várias consultas (usuário e papéis a cada request por causa da revogação imediata, a operação, o INSERT de auditoria), e cada uma paga a ida e volta. O banco é um só para dois backends, e **Render e Railway não têm região na América do Sul** — com o banco em São Paulo, o financeiro pagaria ~120 ms *por consulta*. Em Virginia os dois backends ficam ao lado do banco e o custo vira uma ida e volta por requisição do usuário.
-- `us-east4` é **Tier 1** de preço no Cloud Run e aceita **domain mapping nativo**. `southamerica-east1` é Tier 2 e não aceita — domínio próprio exigiria Load Balancer (pago) ou Firebase Hosting.
+- O Render **não tem região na América do Sul**: as opções são Oregon, Ohio, Virginia, Frankfurt e Singapura (verificado em 2026-09-29). `virginia` é a única que fica ao lado do banco; `oregon`, que é o padrão do painel, somaria ~70 ms **por consulta**.
 - **Medido em 2026-09-15:** `SELECT 1` do Brasil até o pooler em `us-east-1` levou ~150–210 ms de ida e volta (mediana de 7, variando entre rodadas). É a ordem de grandeza que o usuário em Porto Alegre sente por requisição.
 - **LGPD:** dado de criança armazenado fora do Brasil é transferência internacional (art. 33). O R2 não tem região na América do Sul, então essa condição existiria mesmo com o banco em São Paulo — precisa ser registrada e justificada de qualquer forma (`CONTEXTO_MDCA.md` §15).
 
@@ -93,7 +95,7 @@ A região de um projeto Supabase **não muda depois de criado** — trocar é cr
 |---|---|
 | **Não faz backup nenhum** (backup diário só a partir do Pro, guardado por 7 dias) | Backup próprio, plano B: `docs/BACKUP.md`. |
 | **Pausa o projeto depois de ~7 dias de pouca atividade**, com e-mail de aviso ao dono uma semana antes; os dados sobrevivem e a restauração é manual | Risco concreto em férias escolares. O dump diário provavelmente conta como atividade, sem garantia documentada. O e-mail de aviso precisa chegar a alguém que leia. |
-| **60 conexões no total** no banco (cerca de 13 já usadas pelo próprio Supabase), 200 clientes no pooler | Pool pequeno por instância e limite de instâncias no Cloud Run (§6). O financeiro divide as mesmas 60. |
+| **60 conexões no total** no banco (cerca de 13 já usadas pelo próprio Supabase), 200 clientes no pooler | Pool pequeno por instância (§6). No plano gratuito do Render é uma instância por serviço, logo 5 conexões por módulo. O financeiro divide as mesmas 60. |
 | **Sem papel Read-only e sem papéis por projeto**; o papel Developer roda qualquer SQL no SQL Editor | Quem é membro da organização no Supabase lê e altera todo dado de criança, com ou sem senha. Ver `../../CONTRATO-PROJETO-CICLO.md`. |
 
 O Pro (US$ 25/mês por organização) resolve backup e pausa, não o terceiro nem o quarto ponto. Decisão atual: seguir no Free enquanto a MDCA não assumir o custo.
@@ -228,11 +230,11 @@ R2_SECRET_ACCESS_KEY=
 R2_ENDPOINT_URL=
 ```
 
-**Pool e instâncias:** o banco do plano Free tem 60 conexões para os dois módulos. Cada instância do Cloud Run abre no máximo `DB_POOL_SIZE + DB_MAX_OVERFLOW` (5 por padrão); o deploy fixa `--max-instances=3` (15 conexões no pior caso). O padrão do SQLAlchemy (5 + 10) esgotaria o banco com 3 instâncias. Se um dia faltar conexão com uso real, o próximo passo é o *Transaction pooler* só em runtime (`prepare_threshold=None` no psycopg) — a trava de admins usa lock de transação e continua funcionando nesse modo.
+**Pool e instâncias:** o banco do plano Free tem 60 conexões para os dois módulos. Cada instância abre no máximo `DB_POOL_SIZE + DB_MAX_OVERFLOW` (5 por padrão). No plano gratuito do Render há **uma instância por serviço**, então o teto é 5 conexões — mais folgado que o arranjo anterior no Cloud Run, que permitia até 3 instâncias (15 conexões). O padrão do SQLAlchemy (5 + 10) esgotaria o banco com 3 instâncias. Se um dia faltar conexão com uso real, o próximo passo é o *Transaction pooler* só em runtime (`prepare_threshold=None` no psycopg) — a trava de admins usa lock de transação e continua funcionando nesse modo.
 
 `JWT_SECRET` é rotacionado manualmente — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe. O procedimento completo (o que se troca onde, em que ordem, e como conferir depois) está em `RUNBOOK_ROTACAO.md`, junto com o SQL de `infra/supabase-rotacao-de-credenciais.sql`.
 
-**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
+**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). O Render e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
 
 **Cada role tem a própria senha, e nenhum segredo é reaproveitado.** `DATABASE_URL` leva a senha da `pessoas_app` (criada em `infra/supabase-provisionamento.sql`); `DATABASE_URL_MIGRATIONS` leva a senha do banco do painel do Supabase; `JWT_SECRET` é um terceiro valor. Senha repetida entre as duas URLs anula a separação de privilégio; `JWT_SECRET` igual a uma senha de banco faz um vazamento abrir as duas portas. Gerar com `openssl rand -hex 32` — hex não tem caractere que precise de escape na URL.
 

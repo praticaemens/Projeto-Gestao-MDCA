@@ -12,7 +12,7 @@ Também é aqui que entram os parâmetros institucionais da MDCA (eixos de atua�
 
 - Cadastro de crianças, famílias, fila de espera, projetos/ciclos, matrículas, presenças, psicossocial e benefícios — specs futuras (002 em diante).
 - Cadastro de **funcionários e voluntários como registro de RH** (dados admissionais, documentos, CTPS, termo de adesão — épico EP-13 da correção ao backlog). Esta spec cobre apenas o **usuário do sistema** e seu **papel de acesso**; o prontuário funcional/de voluntariado é uma spec separada.
-- Provisionamento de infraestrutura real (projeto no Supabase, serviço no Cloud Run, bucket no R2, domínio no Pages) — fica em documentação de operação, não em spec de domínio.
+- Provisionamento de infraestrutura real (projeto no Supabase, serviço no Render, bucket no R2, domínio no Pages) — fica em documentação de operação, não em spec de domínio.
 - Autenticação via provedor externo (Google, etc.) — não mencionado pela elicitação; usar o mecanismo mais simples que atenda "só equipe interna" até haver necessidade declarada de outro.
 
 ## Regras de negócio

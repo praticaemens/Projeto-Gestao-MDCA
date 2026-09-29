@@ -101,6 +101,7 @@ Primeiro admin, quando for usar de verdade:
 
 - **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
 - **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **Hospedagem do backend trocada para o Render** (2026-09-29). O Google Cloud exigiu depósito de R$ 150 para ativar o faturamento, o que derrubou a premissa de camada gratuita. Região `virginia`, do lado do banco. Runbook completo, comparativo das seis opções e o que se perde (o serviço dorme após 15 min ocioso): `DEPLOY.md`. **Nada publicado ainda** — falta `app/main.py` e falta criar o serviço.
 - **Dados fictícios no banco** (2026-09-29): `python -m seeds.dados_ficticios`, de `backend/`. 8 usuários (os quatro papéis, um desativado), 24 projetos, 19 ciclos com renovação encadeada, 25 dias de atividade, tudo auditado. Catálogo em `seeds/dados.py`; é idempotente e *declarativo* — rodar de novo devolve o ambiente ao estado do catálogo, inclusive depois de um `--desativar`. Recusa banco remoto sem `--confirmar-remoto`, recusa `production` sempre, e a senha das contas é sorteada por execução.
 - **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
 - **Nada de dado real de criança em dev ou teste.** Só dados fictícios.
