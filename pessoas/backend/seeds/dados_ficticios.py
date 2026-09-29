@@ -28,9 +28,10 @@ Decisoes que valem a leitura:
 - **Conta de seed e reconhecivel:** todo e-mail termina em `@seed.mdca.test`
   (`.example` e reservado pela RFC 2606: nao pode ser registrado, nao resolve
   e nao recebe e-mail). Achar e desligar as contas de seed e um `LIKE`.
-- **Banco remoto exige `--confirmar-remoto`.** Rodar sem querer contra o
-  Supabase compartilhado com o financeiro seria barulho no ambiente dos dois
-  times; `production` e recusado sempre.
+- **Banco remoto exige `--confirmar-remoto`, e `production` e recusado
+  sempre.** Rodar sem querer contra o Supabase compartilhado com o financeiro
+  seria barulho no ambiente dos dois times. As duas travas valem para quem
+  escreve: `--conferir` so faz `SELECT count(*)` e roda em qualquer banco.
 
 Quando as tabelas de crianca, familia, matricula e presenca existirem, os
 dados delas entram aqui tambem — mesmo arquivo, mesmas regras.
@@ -336,15 +337,21 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
 
-    if settings.environment == "production":
-        print(
-            "Recusado: ENVIRONMENT=production. Dado ficticio nao entra em producao.",
-            file=sys.stderr,
-        )
-        return 2
-
+    # As travas abaixo valem para quem ESCREVE. `--conferir` so faz SELECT
+    # count(*) e nao precisa passar por elas: exigir --confirmar-remoto para
+    # contar linhas empurra a pessoa a digitar o flag de escrita por habito,
+    # que e o oposto do que ele existe para fazer.
     local = _e_local(settings.database_url)
-    if not local and not args.confirmar_remoto:
+
+    if not args.conferir:
+        if settings.environment == "production":
+            print(
+                "Recusado: ENVIRONMENT=production. Dado ficticio nao entra em producao.",
+                file=sys.stderr,
+            )
+            return 2
+
+    if not args.conferir and not local and not args.confirmar_remoto:
         print(
             f"Recusado: o banco de destino nao e local ({_hosp(settings.database_url)}).\n"
             "Se e mesmo para semear esse banco, rode de novo com --confirmar-remoto.\n"
@@ -353,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    if args.senha and not local:
+    if args.senha and not local and not args.conferir:
         print(
             "Recusado: --senha so em banco local. Fora dele, a senha e sorteada.",
             file=sys.stderr,

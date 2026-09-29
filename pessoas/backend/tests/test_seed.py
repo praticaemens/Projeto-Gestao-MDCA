@@ -222,3 +222,32 @@ def test_desativar_projeto_tambem_gera_auditoria(db, semeado):
         .where(LogAuditoria.entidade == "projeto", LogAuditoria.acao == "desativar")
     )
     assert desativacoes == relato["projetos_desativados"] > 0
+
+
+def test_conferir_nao_exige_confirmacao_de_banco_remoto(monkeypatch, capsys):
+    """`--conferir` so conta linhas. Se ele exigir o mesmo flag da escrita, a
+    pessoa aprende a digitar `--confirmar-remoto` por habito — justamente o
+    contrario do que a trava existe para fazer."""
+    import types
+
+    falso = types.SimpleNamespace(
+        environment="production",
+        database_url="postgresql+psycopg://u:s@aws-1-us-east-1.pooler.supabase.com:5432/postgres",
+    )
+    monkeypatch.setattr(
+        "app.core.config.get_settings", lambda: falso, raising=True
+    )
+    chamou = {}
+
+    def _conferir_falso(db):
+        chamou["sim"] = True
+
+    monkeypatch.setattr(dados_ficticios, "_conferir", _conferir_falso)
+    monkeypatch.setattr(dados_ficticios, "_carregar_modelos", lambda: None)
+
+    assert dados_ficticios.main(["--conferir"]) == 0
+    assert chamou.get("sim"), "--conferir nem chegou a contar"
+
+    # E a escrita continua barrada no mesmo cenario.
+    assert dados_ficticios.main([]) == 2
+    assert "production" in capsys.readouterr().err
