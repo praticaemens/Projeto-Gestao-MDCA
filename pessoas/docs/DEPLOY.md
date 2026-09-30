@@ -39,9 +39,19 @@ O frontend **não muda**: Cloudflare Pages, que é gratuito de verdade e sem car
 
 ### Cada time no seu workspace — ao contrário do que faríamos no Google
 
-No Render, **as 750 horas de instância grátis por mês são por workspace, e não por serviço**. O mês tem 744 horas: um único serviço acordado o tempo todo consome a cota inteira. Dois serviços no mesmo workspace competem pela mesma cota e se derrubam.
+**Cada time cria o seu próprio workspace no Render.** Isso é o inverso da decisão que tínhamos tomado para o Google Cloud (projeto compartilhado, serviços separados). Três motivos, do mais forte para o mais fraco:
 
-Então, aqui, **cada time cria o seu próprio workspace**. Isso é o inverso da decisão que tínhamos tomado para o Google Cloud (projeto compartilhado, serviços separados), e o motivo é este limite. O que continua compartilhado é só o banco.
+**1. Segredo.** Quem tem acesso ao workspace lê as variáveis de ambiente de todos os serviços dele pelo painel — inclusive o nosso `DATABASE_URL` e o `JWT_SECRET`. Workspaces separados é a única forma de os dois times fazerem deploy sem um ver a credencial do outro. No Google Cloud dava para resolver com IAM por segredo; aqui, não.
+
+**2. Minutos de build e banda.** São **500 minutos de pipeline e 5 GB de saída por workspace, por mês** — e, diferente das horas de instância, esses dois são consumidos mesmo com o serviço dormindo. Dois times empurrando para a `main` dividem os mesmos 500 minutos; quem estourar derruba o build do outro.
+
+**3. Horas de instância.** São **750 por workspace** (o mês tem 744), e **serviço dormindo não consome nada** — verificado na documentação do Render em 2026-09-30. Então dois serviços que dormem cabem tranquilamente. O risco real aqui é estreito: se um time puser um robô de *keep-alive*, ele sozinho consome a cota inteira e suspende os serviços **dos dois**.
+
+> Registro de correção: a primeira versão deste runbook dizia que dois serviços no mesmo workspace "competem pela mesma cota e se derrubam", sem a ressalva de que serviço dormindo não conta hora. A conclusão não muda, mas o motivo principal é o segredo, não a cota.
+
+**Workspaces separados não são um truque para multiplicar cota gratuita** — são dois times diferentes, cada um dono do seu deploy. O mais limpo é o time do financeiro criar a própria conta; segunda opção é um workspace separado na mesma conta, que a documentação do Render confirma ter alocação própria.
+
+O que continua compartilhado é só o banco.
 
 ## 1. ⬜ Criar a conta e o workspace
 
@@ -102,6 +112,18 @@ Pelo `CONTEXTO_MDCA.md` §8.4, produção é o ambiente com **dados reais, só a
 Quem tem acesso ao workspace lê as variáveis pelo painel — inclusive `DATABASE_URL` e `JWT_SECRET`. Convide só quem precisa fazer deploy, e trate o convite com o mesmo cuidado do acesso ao Supabase.
 
 **Rotação:** trocar o valor no painel dispara um deploy novo. O procedimento completo está em `RUNBOOK_ROTACAO.md`.
+
+### Migration não roda no deploy — alguém roda
+
+O Render não executa `alembic upgrade head`, e isso é de propósito: a `DATABASE_URL_MIGRATIONS` não vai para o servidor de aplicação. Consequência operacional que precisa de dono: **toda migration nova é aplicada à mão**, de uma máquina de desenvolvimento, antes do deploy que depende dela.
+
+```bash
+cd pessoas/backend
+python -m alembic upgrade head      # usa DATABASE_URL_MIGRATIONS do .env
+python -m scripts.valida_ambiente   # confere sem imprimir valor nenhum
+```
+
+Ordem importa: migration primeiro, deploy depois. O contrário derruba a aplicação até a migration rodar.
 
 ## 5. ⬜ Conferir depois do deploy
 
