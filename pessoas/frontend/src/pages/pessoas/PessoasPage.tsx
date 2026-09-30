@@ -25,7 +25,7 @@ import type { Usuario } from "@/types/usuario";
 export default function PessoasPage() {
   const { data, isPending, error, refetch } = useUsuarios({ pagina: 1, tamanho: 100 });
   const definirAtivo = useDefinirUsuarioAtivo();
-  const { usuario: eu } = useSessao();
+  const { usuario: eu, temPapel } = useSessao();
   const avisar = useAviso();
   const [confirmando, setConfirmando] = useState<Usuario | null>(null);
 
@@ -52,19 +52,24 @@ export default function PessoasPage() {
       searchValue: (u) => ATIVO_NA_TELA[u.ativo ? "true" : "false"].label,
       sortValue: (u) => (u.ativo ? 0 : 1),
     },
-    {
+    // A tabela da spec 001 diz `admin: CRUD, coordenacao: leitura`. A
+    // coordenação enxerga a lista mas não muda acesso — o backend devolve
+    // 403, e mostrar um botão que sempre falha é pior que não mostrar.
+    ...(temPapel("admin")
+      ? [{
       key: "acoes",
       label: "",
       acao: true,
       sortable: false,
-      align: "right",
-      render: (u) => (
+      align: "right" as const,
+      render: (u: Usuario) => (
         <Button
           small
           variant={u.ativo ? "secundario" : "terciario"}
-          // Tirar o próprio acesso é um jeito garantido de se trancar
-          // do lado de fora. O backend também recusa, mas avisar antes
-          // é melhor do que deixar tentar.
+          // Tirar o próprio acesso é um jeito garantido de se trancar do
+          // lado de fora. Isto é só conveniência de tela: o backend não tem
+          // essa regra (só a trava de último admin ativo, que é a que
+          // importa). Se virar regra de negócio, entra na spec primeiro.
           disabled={u.id === eu?.id}
           title={u.id === eu?.id ? "Você não pode revogar o próprio acesso." : undefined}
           onClick={() => setConfirmando(u)}
@@ -72,7 +77,8 @@ export default function PessoasPage() {
           {u.ativo ? "Revogar acesso" : "Reativar"}
         </Button>
       ),
-    },
+        }]
+      : []),
   ];
 
   if (error) {

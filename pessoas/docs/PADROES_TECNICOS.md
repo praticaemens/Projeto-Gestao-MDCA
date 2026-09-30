@@ -177,6 +177,7 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
   GET /api/v1/criancas?pagina=1&tamanho=20
   { "itens": [...], "total": 137, "pagina": 1, "tamanho": 20 }
   ```
+- **Nomes de campo na resposta saem em `camelCase`** (`eixoAtuacaoId`, `criadoEm`), embora sejam `snake_case` no Python e no banco. A conversão é automática, na borda (`app/schemas/comum.py::ModeloDaApi`), e não campo a campo — assim ninguém esquece. O vocabulário continua em português (PADROES §3); muda só a capitalização, para o frontend TypeScript não conviver com dois estilos. **Parâmetros de query seguem em `snake_case`/português** (`?pagina=`, `?projeto_id=`), como já estava.
 - Datas: sempre UTC, formato ISO 8601 (`2026-09-01T00:00:00Z`) no armazenamento e na API. Conversão de fuso é responsabilidade do frontend. Lembrete de RN07: **data da atividade** (`data`) e **data do registro** (`criado_em`/`registrado_em`) são sempre campos distintos quando a entidade permitir lançamento retroativo.
 - Autenticação via header `Authorization: Bearer <token>`. Toda dependência de autorização confere `usuario.ativo` a cada requisição — revogar acesso (US-04) precisa ser imediato, não esperar o token expirar.
 - Documentação automática do FastAPI (`/docs`, `/redoc`) disponível em dev/staging; em produção, atrás de autenticação ou desabilitada — nunca pública, mesmo sendo "só documentação", porque expõe o formato de dados de criança.

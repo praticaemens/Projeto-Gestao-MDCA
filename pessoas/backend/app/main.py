@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import get_settings
-from app.routers import auth
+from app.routers import auth, projetos, usuarios
 
 settings = get_settings()
 logger = logging.getLogger("mdca.pessoas")
@@ -84,7 +84,8 @@ def criar_app() -> FastAPI:
 
     registrar_tratadores_de_erro(app)
 
-    app.include_router(auth.router, prefix="/api/v1")
+    for router in (auth.router, usuarios.router, projetos.router):
+        app.include_router(router, prefix="/api/v1")
 
     @app.get("/saude", tags=["infra"])
     def saude() -> dict[str, str]:

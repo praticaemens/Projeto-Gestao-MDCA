@@ -128,7 +128,10 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 - [x] `GET /api/v1/auth/eu` — quem está logado; 401 tanto para token expirado quanto para acesso revogado.
 - [x] Envelope único de erro (`PADROES_TECNICOS.md` §2) em `app/main.py::registrar_tratadores_de_erro`, inclusive para 404/405 e erro inesperado. O handler de validação **não** devolve o campo `input` do Pydantic — no login isso seria a senha em texto puro (`tests/test_auth.py::test_erro_de_validacao_nunca_devolve_a_senha`).
 - [x] `GET /saude` para o health check do Render. Não toca no banco de propósito.
-- [ ] Rotas de usuários/papéis (US-02, US-03, US-04) e parâmetros da organização (US-01) — **ainda não existem**. O frontend já tem as telas escritas contra `GET /api/v1/usuarios` e `PATCH /api/v1/usuarios/{id}`.
+- [x] `GET /api/v1/usuarios` (US-02, leitura) e `PATCH /api/v1/usuarios/{id}` (US-04, revogar/devolver acesso) — **feitos em 2026-09-30**. Leitura é `admin` + `coordenacao`; escrita é só `admin`, exatamente como a tabela de permissões desta spec. `UltimoAdminAtivo` vira **409** com código `ultimo_admin_ativo` (não 403: não é falta de permissão, é estado que não pode existir), e `OperacaoConcorrente` faz `rollback()` antes de responder, porque nessa altura a transação já está abortada.
+- [ ] `GET /api/v1/auditoria` (US-03) — ainda não existe.
+- [ ] Parâmetros da organização (US-01) — ainda não existem.
+- [ ] Criação de usuário e concessão/revogação de papel por rota (US-02, parte de escrita) — hoje só pelo `scripts/criar_admin.py` e pelo seed. O serviço já existe (`app/services/usuarios.py`), falta a rota.
 
 ### O restante da Fase 6
 

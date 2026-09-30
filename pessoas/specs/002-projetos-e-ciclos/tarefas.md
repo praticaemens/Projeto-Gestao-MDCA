@@ -36,3 +36,11 @@ Ver `spec.md`. As três primeiras são do cliente e mudam o schema:
 - [ ] Desativar projeto exige data e motivo, como criança e pessoal?
 - [ ] Dois projetos podem ter o mesmo nome?
 - [ ] Qual é o terceiro tipo de projeto?
+
+## Rotas (2026-09-30)
+
+- [x] `GET /api/v1/projetos` (filtro `ativo`, paginado) e `PATCH /api/v1/projetos/{id}` — leitura para os quatro papéis, escrita para `admin` e `coordenacao`, como a tabela de permissões desta spec.
+- [x] `GET /api/v1/ciclos?projeto_id=` e `GET /api/v1/eixos-de-atuacao`.
+- [x] `app/services/projetos.py::definir_ativo` — trava a linha (`FOR UPDATE`) antes de decidir, pelo mesmo motivo de `usuarios.definir_ativo`: ler-e-comparar perde a corrida e a mudança some sem auditoria. Não precisa do advisory lock de admins (não há contagem mínima a preservar aqui).
+- [x] **Não existe rota de exclusão**, e há teste garantindo que `DELETE` responde 405 em projetos e usuários.
+- [ ] Criar e editar projeto, ciclo e grade de dias por rota — o frontend ainda não tem essas telas.
