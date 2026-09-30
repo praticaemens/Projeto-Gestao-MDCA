@@ -81,6 +81,21 @@ Três coisas que dão erro se passarem batido:
 - **`$PORT` é obrigatório.** O Render atribui a porta; porta fixa faz o serviço nunca responder e o deploy expirar no health check.
 - **O Render não lê `Procfile`** (isso é Heroku). O comando de início é o do painel, ou o `render.yaml`. Havia um `Procfile` neste repositório enquanto a escolha era Cloud Run; foi removido.
 
+### Filtro de build — obrigatório num monorepo
+
+Por padrão o Render **reconstrói o serviço a cada push na branch**, não importa o que mudou. Neste repositório isso significa que um commit só de documentação, ou uma mudança no frontend, dispara um build inteiro do backend e queima minutos dos 500 do mês.
+
+No serviço → Settings → Build & Deploy → **Build Filters**:
+
+| Campo | Valor |
+|---|---|
+| Included Paths | `pessoas/backend/**` |
+| Ignored Paths | `pessoas/backend/tests/**`, `**/*.md` |
+
+Com pelo menos um *included path*, tudo que não casa é ignorado automaticamente. Os testes ficam de fora porque não vão para o servidor; os `.md` porque documentação não muda o que roda.
+
+Quando o serviço do financeiro existir, ele usa `financeiro/backend/**` — e aí os dois param de se reconstruir à toa.
+
 ## 3. ⬜ Fixar a versão do Python
 
 O padrão do Render para serviços novos é **3.14.3**, e nossas dependências estão pinadas para rodar em 3.12 (`bcrypt==4.0.1`, `psycopg==3.2.3`). Deixar no padrão é pedir erro de compilação no build.
