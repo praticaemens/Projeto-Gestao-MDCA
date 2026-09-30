@@ -101,6 +101,8 @@ Primeiro admin, quando for usar de verdade:
 
 - **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
 - **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **A API existe** (2026-09-30). `app/main.py` no ar com `GET /saude`, `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, mais o envelope de erro do `PADROES` §2, CORS restrito, `/docs` desligado em produção e o middleware `UmSaltoDeProxy`. Autorização por papel pronta para as próximas rotas: `Depends(exige_papeis("admin", "coordenacao"))`. **218 testes**, lint limpo, `alembic check` vazio.
+  - O que ainda **não** existe: rotas de usuários, papéis e projetos. As telas do frontend já estão escritas contra `GET /api/v1/usuarios` e `GET /api/v1/projetos` — é o próximo passo natural, e o RBAC já está pronto para elas.
 - **Hospedagem do backend trocada para o Render** (2026-09-29). O Google Cloud exigiu depósito de R$ 150 para ativar o faturamento, o que derrubou a premissa de camada gratuita. Região `virginia`, do lado do banco. Runbook completo, comparativo das seis opções e o que se perde (o serviço dorme após 15 min ocioso): `DEPLOY.md`. **Nada publicado ainda** — falta `app/main.py` e falta criar o serviço.
 - **Dados fictícios no banco** (2026-09-29): `python -m seeds.dados_ficticios`, de `backend/`. 8 usuários (os quatro papéis, um desativado), 24 projetos, 19 ciclos com renovação encadeada, 25 dias de atividade, tudo auditado. Catálogo em `seeds/dados.py`; é idempotente e *declarativo* — rodar de novo devolve o ambiente ao estado do catálogo, inclusive depois de um `--desativar`. Recusa banco remoto sem `--confirmar-remoto`, recusa `production` sempre, e a senha das contas é sorteada por execução.
 - **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
@@ -150,7 +152,8 @@ As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §
 
 1. ~~Subir o projeto~~, ~~cliente HTTP~~, ~~tela de login e `Context` de sessão~~ — **feitos**, estão em `frontend/`.
 2. **Casca da aplicação**: layout, sidebar/topbar, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`). Referência visual no protótipo do financeiro; ver `GUIA_FRONTEND.md` §5 para o que pode e o que não pode ser portado dele.
-3. **Portar os primitivos** do protótipo (`Button`, `Field`, `Card`, `Tag`, depois `Modal`, `Toast`, e por último o `DataTable`), um por PR, convertidos para TS e sem dado nem regra embutidos.
+3. **Ligar a tela de login na API de verdade** — ela já chama `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, que agora existem. Basta apontar `VITE_API_URL` para o backend local (`http://localhost:8000/api/v1`) e entrar com uma conta do seed.
+4. **Portar os primitivos** do protótipo (`Button`, `Field`, `Card`, `Tag`, depois `Modal`, `Toast`, e por último o `DataTable`), um por PR, convertidos para TS e sem dado nem regra embutidos.
 4. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
 5. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
 

@@ -38,8 +38,8 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
   - `get_db()` — dependency do FastAPI que abre uma `Session` por requisição e fecha ao fim. **Esta é a peça que faz a atomicidade de `plano.md` §5 funcionar de verdade** — toda rota de escrita usa esta mesma dependency, nunca abre `Session` própria.
 - [x] `backend/alembic.ini` + `backend/migrations/env.py`: `version_table_schema="pessoas"`, `target_metadata` apontando para os models (Fase 1), `include_schemas=True`. Usa `settings.migrations_database_url` (não `database_url`) — ver correção da Fase -1.
 - [x] `backend/.env.example` (sem valor real) espelhando as variáveis de `PADROES_TECNICOS.md` §6, incluindo `DATABASE_URL_MIGRATIONS`.
-- [ ] `backend/main.py` mínimo: instancia FastAPI, CORS restrito a `CORS_ALLOWED_ORIGINS`, inclui os routers da Fase 6. `/docs`/`/redoc` condicionados a `ENVIRONMENT != "production"` (constituição §7, `PADROES_TECNICOS.md` §2). **Ainda não feito** — não bloqueava iniciar o banco, fica para quando a Fase 3+ começar.
-- [ ] Configurar `ProxyHeadersMiddleware` (ou equivalente do Uvicorn/Starlette) confiando em **exatamente um salto** — pré-requisito para o rate limit por IP da Fase 5 não ser decorativo (`plano.md` §4). **Ainda não feito**, mesmo motivo acima.
+- [x] `backend/main.py` mínimo: instancia FastAPI, CORS restrito a `CORS_ALLOWED_ORIGINS`, inclui os routers da Fase 6. `/docs`/`/redoc` condicionados a `ENVIRONMENT != "production"` (constituição §7, `PADROES_TECNICOS.md` §2). **Ainda não feito** — não bloqueava iniciar o banco, fica para quando a Fase 3+ começar. **Feito em 2026-09-30**, como `backend/app/main.py` (o pacote é `app/`, e o `Procfile`/start command aponta para `app.main:app`).
+- [x] Configurar `ProxyHeadersMiddleware` (ou equivalente do Uvicorn/Starlette) confiando em **exatamente um salto** — pré-requisito para o rate limit por IP da Fase 5 não ser decorativo (`plano.md` §4). **Ainda não feito**, mesmo motivo acima. **Feito em 2026-09-30** como `app/main.py::UmSaltoDeProxy`, escrito à mão em vez de usar o do Uvicorn: a implementação padrão lê o **primeiro** elemento de `X-Forwarded-For`, que é exatamente o que o cliente forja. O nosso lê o **último**, que é o único que o proxy escreveu. Coberto por `tests/test_main.py`, inclusive o teste que prova que forjar o cabeçalho não dá balde novo de rate limit.
 
 ## Fase 1 — Models SQLAlchemy (espelham `plano.md` §2, sem desviar um campo)
 
@@ -84,13 +84,13 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 Esta fase é onde a maior parte da revisão adversarial do `plano.md` vira código de verdade — trate como a fase que mais precisa de revisão em PR, não a que passa mais rápido.
 
 - [x] `backend/app/core/security.py` (2026-09-15): `hash_senha()`/`verificar_senha()` via `passlib[bcrypt]`; `normalizar_email()` — **função única**, NFC → `strip()` → `lower()` → NFC (`plano.md` §2.5, revisão da 0004); `validar_email()`; `validar_senha_nova()` (12 caracteres a 72 bytes, `plano.md` §4). Testes em `tests/test_security.py`.
-- [ ] `security.py` — `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack).
-- [ ] `backend/app/core/jwt.py`: emitir token com só `sub` (usuario id) e `exp` (`JWT_EXPIRES_MINUTES`) — **não** incluir papéis no payload (`plano.md` §4). Validar assinatura/expiração.
-- [ ] `backend/app/auth/dependencies.py`:
+- [x] `security.py` — `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack). **Feito em 2026-09-30.**
+- [x] `backend/app/core/jwt.py`: emitir token com só `sub` (usuario id) e `exp` (`JWT_EXPIRES_MINUTES`) — **não** incluir papéis no payload (`plano.md` §4). Validar assinatura/expiração. **Feito em 2026-09-30**, em `app/auth/jwt.py` e não em `core/`: `core/` guarda o transversal (config, primitivas de senha) e o token só faz sentido ao lado das dependências que o consomem. `ler_token()` nunca levanta — token velho é fluxo normal, não excepcional — e fixa `algorithms=[HS256]`, senão a biblioteca aceitaria o algoritmo declarado dentro do próprio token.
+- [x] `backend/app/auth/dependencies.py`: **Feito em 2026-09-30**: `obter_usuario_atual` faz uma consulta só (usuário + papéis via `LEFT JOIN`) e `exige_papeis(*codigos)` devolve 403 no envelope do projeto.
   - `get_usuario_atual()`: decodifica token → `SELECT usuario.ativo, papel.codigo ... JOIN usuario_papel/papel WHERE usuario.id = sub` — busca papéis **do banco a cada request**, nunca do token. 401 se `ativo=false` ou usuário não existe.
   - `requer_papel(*codigos)`: 403 se a interseção entre papéis do usuário e `codigos` for vazia — semântica de **união** (`plano.md` §2.6): usuário com `coordenacao`+`psicologo` passa em qualquer checagem que aceite um dos dois.
-- [ ] Teste: usuário com `ativo=false` é rejeitado **no request seguinte à revogação**, mesmo com token ainda dentro da validade (critério de aceite de US-04, `spec.md`).
-- [ ] Teste: dois papéis se somam (união), não se anulam nem exigem "papel principal".
+- [x] Teste: usuário com `ativo=false` é rejeitado **no request seguinte à revogação**, mesmo com token ainda dentro da validade (critério de aceite de US-04, `spec.md`). **Feito** — `tests/test_auth.py::test_revogar_acesso_vale_no_proximo_request_mesmo_com_token_valido`. Verificado por mutação: desligar a checagem de `ativo` na dependência derruba esse teste.
+- [x] Teste: dois papéis se somam (união), não se anulam nem exigem "papel principal". **Feito** — a união vem do `set` na dependência; `test_trocar_papel_vale_no_proximo_request` cobre a troca, e o seed tem um usuário com dois papéis.
 
 ## Fase 4 — Serviço de auditoria (`backend/app/services/auditoria.py`)
 
@@ -109,18 +109,28 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 
 ## Fase 5 — Rate limit de login (`backend/app/services/rate_limit.py`)
 
-- [ ] `verificar_e_incrementar(db, email_normalizado, ip) -> None` (levanta `429` se estourar):
+- [x] `verificar_e_incrementar(db, email_normalizado, ip) -> None` (levanta `429` se estourar): **Feito em 2026-09-30** como `app/services/rate_limit.py::dentro_do_limite`, que devolve `bool` em vez de levantar — quem traduz para 429 é a rota, para o serviço não conhecer HTTP. **Commita por conta própria**, de propósito: se a contagem voltasse atrás junto com o rollback da tentativa falha, o limite nunca contaria nada (`tests/test_auth.py::test_rate_limit_sobrevive_ao_rollback_da_tentativa`).
   - calcula `janela_inicio` = início do bloco fixo de 10 min corrente;
   - `chave_email = "email:" + sha256(email_normalizado).hexdigest()`; `chave_ip = "ip:" + ip`;
   - para cada chave: `INSERT ... ON CONFLICT (chave, janela_inicio) DO UPDATE SET contador = limite_login.contador + 1 RETURNING contador` (`plano.md` §2.8 — **não** implementar como `SELECT COUNT` seguido de `INSERT`, é exatamente o bug que a 2ª rodada de revisão encontrou e corrigiu);
   - limites via `Settings` (proposta inicial: 6/e-mail, 30/IP — `plano.md` §4), configuráveis sem migration;
   - poda oportunista: a cada chamada, também `DELETE FROM limite_login WHERE janela_inicio < now() - interval '1 day'`.
-- [ ] Endpoint de login chama isto **antes** de verificar a senha — se estourar, `429` sem calcular hash.
-- [ ] **Teste**: 10 tentativas falhas para o mesmo e-mail em sequência → a partir da 7ª (limite 6), `429`.
-- [ ] **Teste**: tentativas para e-mails diferentes do mesmo IP acumulam no limite de IP, não resetam por e-mail ser diferente.
-- [ ] Confirmar (Fase 0) que o `ip` usado aqui vem do middleware de proxy confiável, não de um header lido cru.
+- [x] Endpoint de login chama isto **antes** de verificar a senha — se estourar, `429` sem calcular hash. **Feito** — e os dois contadores sempre incrementam, mesmo com um já estourado, senão varrer e-mails sairia de graça depois de queimar o primeiro.
+- [x] **Teste**: 10 tentativas falhas para o mesmo e-mail em sequência → a partir da 7ª (limite 6), `429`. **Feito** — `test_rate_limit_por_email`, com o limite reduzido no teste. Cobre também que a senha **certa** continua bloqueada: o teto é da tentativa, não do resultado.
+- [x] **Teste**: tentativas para e-mails diferentes do mesmo IP acumulam no limite de IP, não resetam por e-mail ser diferente. **Feito** — `test_rate_limit_por_ip_pega_varredura_de_emails` e `test_limite_de_email_estourado_nao_libera_o_de_ip`.
+- [x] Confirmar (Fase 0) que o `ip` usado aqui vem do middleware de proxy confiável, não de um header lido cru. **Confirmado**: o `ip` sai de `request.client.host`, que o `UmSaltoDeProxy` reescreve a partir do último salto.
 
 ## Fase 6 — Rotas
+
+**Rotas de autenticação entregues em 2026-09-30** (`app/routers/auth.py`, montado em `/api/v1`):
+
+- [x] `POST /api/v1/auth/login` — corpo JSON `{email, senha}`, resposta `{token, usuario:{id,nome,email,papeis}}`. Ordem dos passos fixada pelo `plano.md` §4: normaliza o e-mail → incrementa o rate limit e para em 429 **antes** de qualquer bcrypt → só então busca o usuário e confere a senha, contra `HASH_DUMMY` quando o e-mail não existe. Senha errada, e-mail inexistente e conta desativada devolvem **corpo idêntico** (testado comparando as respostas, não só o status).
+- [x] `GET /api/v1/auth/eu` — quem está logado; 401 tanto para token expirado quanto para acesso revogado.
+- [x] Envelope único de erro (`PADROES_TECNICOS.md` §2) em `app/main.py::registrar_tratadores_de_erro`, inclusive para 404/405 e erro inesperado. O handler de validação **não** devolve o campo `input` do Pydantic — no login isso seria a senha em texto puro (`tests/test_auth.py::test_erro_de_validacao_nunca_devolve_a_senha`).
+- [x] `GET /saude` para o health check do Render. Não toca no banco de propósito.
+- [ ] Rotas de usuários/papéis (US-02, US-03, US-04) e parâmetros da organização (US-01) — **ainda não existem**. O frontend já tem as telas escritas contra `GET /api/v1/usuarios` e `PATCH /api/v1/usuarios/{id}`.
+
+### O restante da Fase 6
 
 - [x] **Bootstrap do primeiro `admin` — bloqueio real, não previsto por nenhum documento até agora (achado em revisão adversarial).** Hoje o sistema é impossível de inicializar pela própria superfície: `POST /usuarios` exige papel `admin`; papel vem de `usuario_papel`; para ter papel é preciso logar; para logar é preciso existir em `usuario` — e a migration `0001` cria os 4 papéis e **zero usuários**. Sem resolver isso, ninguém entra no sistema depois do deploy.
 

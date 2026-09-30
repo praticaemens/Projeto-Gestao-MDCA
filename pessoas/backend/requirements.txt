@@ -15,9 +15,10 @@ passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 
 pyjwt==2.10.1
-# Exigida pelo OAuth2PasswordRequestForm (OAuth2 password flow, decidido em
-# PADROES_TECNICOS.md secao 1) — sem ela o FastAPI levanta erro na definicao
-# da rota de login, ja na Fase 6.
+# Nao e mais usada pelo login: o corpo dele e JSON, nao formulario (ver
+# PADROES_TECNICOS.md secao 1, decisao de 2026-09-30). Mantida porque o
+# FastAPI precisa dela para qualquer `UploadFile`/`Form`, que e o caminho do
+# upload de consentimento quando ele sair do backlog.
 python-multipart==0.0.20
 # Necessaria assim que um schema Pydantic usar EmailStr para usuario.email.
 email-validator==2.2.0

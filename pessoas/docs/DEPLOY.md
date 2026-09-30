@@ -85,11 +85,17 @@ No serviço → Environment. **Nada disso vai para o repositório.**
 
 | Chave | Valor | Segredo? |
 |---|---|---|
-| `ENVIRONMENT` | `production` | não |
-| `CORS_ALLOWED_ORIGINS` | a URL do Cloudflare Pages | não |
+| `ENVIRONMENT` | `staging` (ver abaixo) | não |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` enquanto o Pages não existe | não |
 | `PYTHON_VERSION` | `3.12.14` | não |
 | `DATABASE_URL` | a do `.env`, role `pessoas_app` | **sim** |
 | `JWT_SECRET` | o do `.env` | **sim** |
+
+### `staging` agora, `production` antes do primeiro dado real
+
+Pelo `CONTEXTO_MDCA.md` §8.4, produção é o ambiente com **dados reais, só após a entrega**. O banco hoje tem os dados fictícios do seed, então este serviço é **staging** — e isso tem dois efeitos concretos: `/docs` fica disponível (útil para o time de frontend) e `CORS_ALLOWED_ORIGINS` deixa de ser obrigatório pelo validador de configuração.
+
+⬜ **Bloqueio, não lembrete:** antes de qualquer dado real de criança entrar no banco, trocar para `ENVIRONMENT=production` e apontar o CORS para a URL do Pages. Com `production`, `/docs` responde 404 — coberto por `tests/test_main.py::test_documentacao_desligada_em_producao`.
 
 **`DATABASE_URL_MIGRATIONS` não entra aqui, em hipótese alguma.** Migration não roda no servidor de aplicação, e aquela credencial é dona das tabelas. Alguém que descubra uma injeção na aplicação com a credencial errada não lê dados: apaga tabela.
 
@@ -102,10 +108,12 @@ Quem tem acesso ao workspace lê as variáveis pelo painel — inclusive `DATABA
 ```bash
 URL=https://mdca-pessoas.onrender.com     # confirmar no painel
 curl -s "$URL/saude"
-curl -s -o /dev/null -w '%{http_code}\n' "$URL/docs"   # tem que ser 404, não 200
+curl -s -o /dev/null -w '%{http_code}\n' "$URL/docs"   # 200 em staging, 404 em production
 ```
 
-`/docs` aberto em produção expõe o formato dos dados de criança — `PADROES_TECNICOS.md` §2 exige que esteja fora do ar ali. Como `ENVIRONMENT=production`, o próprio `main.py` deve desabilitá-lo.
+`/saude` responde `{"status":"ok","ambiente":"staging"}` sem tocar no banco — de propósito: ela diz "o processo está de pé", não "o banco está de pé". Se o Supabase piscar, derrubar o serviço junto só piora.
+
+`/docs` aberto em **produção** exporia o formato dos dados de criança (`PADROES_TECNICOS.md` §2). Em staging, com dados fictícios, ele é útil e está ligado.
 
 Primeira requisição depois de um tempo parado leva **30 a 60 segundos** — ver abaixo.
 
@@ -131,7 +139,9 @@ O plano gratuito do Render suspende o serviço após **15 minutos** sem requisi�
 | ⬜ | Conta e workspace no Render | |
 | ⬜ | Web Service criado e configurado | |
 | ⬜ | Variáveis de ambiente | |
+| 2026-09-30 | `app/main.py`, rotas de autenticação, rate limit e RBAC (Fase 3 da spec 001) | Paulo |
 | ⬜ | Primeiro deploy e `/saude` respondendo | |
+| ⬜ | Trocar para `ENVIRONMENT=production` antes do primeiro dado real | |
 
 ### Sobras do Google Cloud, para limpar
 

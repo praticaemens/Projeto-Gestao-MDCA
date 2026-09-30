@@ -52,6 +52,17 @@ class Settings(BaseSettings):
     jwt_expires_minutes: int = 600
     cors_allowed_origins: str = ""
 
+    # Rate limit de login (plano.md 001 secao 2.8/4). Sao configuracao, e nao
+    # constante de codigo, para ajustar sob ataque sem migration nem deploy de
+    # codigo. Os numeros vieram da 3a rodada de revisao adversarial: 6 por
+    # e-mail (folga para erro de digitacao, teto baixo para forca bruta) e 30
+    # por IP (alto o bastante para nao travar uma equipe inteira na mesma
+    # rede, baixo o bastante para barrar password spraying agora que o IP e
+    # validado de verdade — ver o middleware de um salto em app/main.py).
+    login_limite_por_email: int = Field(default=6, ge=1)
+    login_limite_por_ip: int = Field(default=30, ge=1)
+    login_janela_segundos: int = Field(default=600, ge=60)
+
     @property
     def migrations_database_url(self) -> str:
         return self.database_url_migrations or self.database_url
