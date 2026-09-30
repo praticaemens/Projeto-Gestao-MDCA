@@ -1,9 +1,24 @@
+# Postgres local compartilhado pelos dois modulos. Ele existe para
+# desenvolvimento e teste — NAO ha Dockerfile neste projeto e o deploy nao
+# usa container: o Render builda a partir do codigo-fonte
+# (pessoas/docs/DEPLOY.md). Ver tambem infra/postgres-local-sem-docker.sh,
+# que sobe um cluster equivalente para quem nao tem Docker.
 services:
   postgres:
-    image: postgres:16
+    # 17 para acompanhar o Supabase (17.6 em 2026-09). Estava em 16 ate
+    # 2026-09-30: divergencia de versao maior entre local e producao e
+    # exatamente o tipo de problema que este arquivo deveria evitar.
+    image: postgres:17
     container_name: mdca_postgres
     restart: unless-stopped
     environment:
+      # ATENCAO: este usuario e SUPERUSUARIO, e as migrations rodam como ele.
+      # No Supabase o dono das tabelas NAO e superusuario, e ja houve
+      # migration que passou aqui e falhou la por causa disso (a 0005, com
+      # `ALTER ROLE ... NOSUPERUSER`). O infra/postgres-local-sem-docker.sh
+      # cria um dono sem superusuario justamente para pegar esse caso — ou
+      # seja, para modelo de privilegio, aquele script e MAIS fiel que este
+      # compose. Alinhar os dois e uma melhoria pendente.
       POSTGRES_USER: ${POSTGRES_USER:-mdca}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mdca}
       POSTGRES_DB: ${POSTGRES_DB:-mdca}
