@@ -2,7 +2,13 @@
 
 Runbook do ambiente de execução do módulo `pessoas`. Mesmo formato dos outros runbooks: quem repetir isto em dois meses não deve precisar adivinhar nada.
 
-> **Estado em 2026-09-29:** nada publicado ainda. Falta `app/main.py` (Fase 3 da spec 001) e falta criar o serviço no Render. Os passos marcados com ⬜ não foram executados.
+> **Estado em 2026-09-30: o backend está no ar.**
+>
+> **URL: `https://projeto-gestao-mdca.onrender.com`**
+>
+> O nome do serviço no Render foi criado como `projeto-gestao-mdca` (nome do repositório) e depois renomeado no painel — mas **o subdomínio `.onrender.com` é fixado na criação e não muda com o rename**. Fica assim; trocar exigiria recriar o serviço e redigitar a credencial do banco, o que não compensa por estética. Se a MDCA tiver domínio próprio um dia, o plano Hobby inclui dois domínios personalizados e isso torna a URL irrelevante.
+>
+> Verificado em 2026-09-30, de fora: `/saude` responde `{"status":"ok","ambiente":"staging"}`; `/docs` responde 200 (staging); rota protegida sem token responde 401 no envelope do projeto; e o login com uma conta do seed devolve token, `/auth/eu` traz o papel certo e `/projetos` devolve os 24 projetos semeados. Ou seja: Render → Supabase → dados, a cadeia inteira.
 
 ## Por que Render, e não Google Cloud Run
 
@@ -29,7 +35,7 @@ O frontend **não muda**: Cloudflare Pages, que é gratuito de verdade e sem car
 
 | Coisa | Onde | Região |
 |---|---|---|
-| Backend `pessoas` | Render, Web Service **`mdca-pessoas`** | **`virginia`** (US East) |
+| Backend `pessoas` | Render, `https://projeto-gestao-mdca.onrender.com` | **`virginia`** (US East) |
 | Backend `financeiro` | Render, workspace **próprio** do outro time | a combinar |
 | Frontend | Cloudflare Pages | borda global |
 | Banco | Supabase, projeto único, dois schemas | `us-east-1` (N. Virginia) |
@@ -143,7 +149,7 @@ Ordem importa: migration primeiro, deploy depois. O contrário derruba a aplica�
 ## 5. ⬜ Conferir depois do deploy
 
 ```bash
-URL=https://mdca-pessoas.onrender.com     # confirmar no painel
+URL=https://projeto-gestao-mdca.onrender.com
 curl -s "$URL/saude"
 curl -s -o /dev/null -w '%{http_code}\n' "$URL/docs"   # 200 em staging, 404 em production
 ```
@@ -177,7 +183,10 @@ O plano gratuito do Render suspende o serviço após **15 minutos** sem requisi�
 | ⬜ | Web Service criado e configurado | |
 | ⬜ | Variáveis de ambiente | |
 | 2026-09-30 | `app/main.py`, rotas de autenticação, rate limit e RBAC (Fase 3 da spec 001) | Paulo |
-| ⬜ | Primeiro deploy e `/saude` respondendo | |
+| 2026-09-30 | Web Service criado, variáveis configuradas, **primeiro deploy no ar** | Paulo |
+| 2026-09-30 | Verificado de fora: `/saude`, `/docs`, 401 sem token, e login ponta a ponta com conta do seed | Paulo |
+| ⬜ | Filtro de build nos dois serviços | |
+| ⬜ | Cloudflare Pages + fechar o CORS com a URL dele | |
 | ⬜ | Trocar para `ENVIRONMENT=production` antes do primeiro dado real | |
 
 ### Sobras do Google Cloud, para limpar

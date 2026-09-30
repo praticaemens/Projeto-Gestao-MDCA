@@ -101,6 +101,7 @@ Primeiro admin, quando for usar de verdade:
 
 - **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
 - **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **A API está publicada** (2026-09-30): `https://projeto-gestao-mdca.onrender.com`, em staging, lendo o Supabase. Verificada de fora com login real de conta do seed. O backend do financeiro também: `https://mdca-financeiro.onrender.com` (só o `/saude`, é esqueleto).
 - **A API existe** (2026-09-30). `app/main.py` no ar com `GET /saude`, `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, mais o envelope de erro do `PADROES` §2, CORS restrito, `/docs` desligado em produção e o middleware `UmSaltoDeProxy`. Autorização por papel pronta para as próximas rotas: `Depends(exige_papeis("admin", "coordenacao"))`. **218 testes**, lint limpo, `alembic check` vazio.
 - **As rotas das telas existem** (2026-09-30): `GET /usuarios`, `PATCH /usuarios/{id}`, `GET /projetos`, `PATCH /projetos/{id}`, `GET /ciclos`, `GET /eixos-de-atuacao` — todas paginadas no envelope do contrato e com o RBAC das tabelas de permissão das specs 001 e 002. **242 testes.** As quatro telas do frontend passam a mostrar dado de verdade assim que apontarem para o backend.
   - O que ainda **não** existe: criar/editar projeto, ciclo e grade por rota; criação de usuário e concessão de papel por rota (hoje só pelo CLI e pelo seed); consulta de auditoria (US-03); parâmetros da organização (US-01).
