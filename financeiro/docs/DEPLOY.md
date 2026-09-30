@@ -1,0 +1,97 @@
+# Deploy do backend financeiro (Render)
+
+Mesmo formato e mesmas decisões do runbook do outro módulo (`../../pessoas/docs/DEPLOY.md`), que tem o comparativo de provedores e o motivo de não ser Google Cloud.
+
+> **Estado em 2026-09-30:** nada publicado. O esqueleto sobe e responde `/saude`, mas **a role de banco deste módulo ainda não existe** (passo 1) e não há rota de domínio.
+
+## 1. ⬜ Criar a role `financeiro_app` no Supabase
+
+O módulo pessoas usa `pessoas_app`; este precisa da sua. **Não reaproveite a `pessoas_app`** — ela tem privilégio no schema errado, e compartilhar credencial entre módulos anula a separação inteira.
+
+No SQL Editor do Supabase, como dono do projeto:
+
+```sql
+-- Senha gerada na hora, nunca escrita em arquivo versionado:
+--   openssl rand -hex 32
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'financeiro_app') THEN
+        CREATE ROLE financeiro_app WITH LOGIN PASSWORD '<SENHA>';
+    END IF;
+END
+$$;
+
+-- USAGE, e nada de CREATE: quem cria tabela é a role de migration.
+GRANT USAGE ON SCHEMA financeiro TO financeiro_app;
+
+-- Conexão pendurada não pode segurar uma das 60 conexões do plano Free.
+ALTER ROLE financeiro_app SET idle_in_transaction_session_timeout = '30s';
+```
+
+As tabelas e os `GRANT` de DML vêm depois, dentro da primeira migration deste módulo — igual ao que o outro faz.
+
+**A leitura de `pessoas.projeto` e `pessoas.ciclo`** (a referência cruzada do contrato) é um `GRANT SELECT` que o **módulo pessoas** concede, numa migration dele, para a role que este time indicar. Avise qual é o nome — hoje isso está pendente no `../../CONTRATO-PROJETO-CICLO.md`.
+
+## 2. ⬜ Criar o Web Service
+
+New → Web Service → repositório `praticaemens/Projeto-Gestao-MDCA`.
+
+| Campo | Valor |
+|---|---|
+| Name | `mdca-financeiro` |
+| Language | `Python 3` |
+| Branch | `main` |
+| **Root Directory** | `financeiro/backend` |
+| **Region** | **`Virginia (US East)`** |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/saude` |
+| Instance Type | `Free` |
+
+Se o time trocar para Django, o Start Command vira `gunicorn <projeto>.wsgi:application --bind 0.0.0.0:$PORT` e o `gunicorn` entra no `requirements.txt`.
+
+### Filtro de build — obrigatório
+
+Sem ele, cada push na `main` reconstrói **os dois** serviços e queima em dobro os 500 minutos de pipeline do mês.
+
+Settings → Build & Deploy → Build Filters:
+
+| Campo | Valor |
+|---|---|
+| Included Paths | `financeiro/backend/**` |
+| Ignored Paths | `financeiro/backend/tests/**`, `**/*.md` |
+
+## 3. ⬜ Variáveis de ambiente
+
+| Chave | Valor | Segredo? |
+|---|---|---|
+| `ENVIRONMENT` | `staging` | não |
+| `PYTHON_VERSION` | `3.12.14` | não |
+| `CORS_ALLOWED_ORIGINS` | a URL do Cloudflare Pages | não |
+| `DATABASE_URL` | a da role `financeiro_app`, Session pooler | **sim** |
+
+**`DATABASE_URL_MIGRATIONS` não entra.** Migration não roda no servidor de aplicação.
+
+O padrão do Render para serviço novo é Python **3.14.3**, e as dependências estão pinadas para 3.12 — sem o `PYTHON_VERSION` o build quebra.
+
+**Session pooler, nunca Direct connection:** a Direct do Supabase só resolve em IPv6 e o Render é IPv4. O erro é "Network is unreachable", que não parece problema de conexão.
+
+## 4. ⬜ Conferir
+
+```bash
+URL=https://mdca-financeiro.onrender.com
+curl -s "$URL/saude"    # {"status":"ok","ambiente":"staging","modulo":"financeiro"}
+```
+
+## O serviço dorme
+
+15 minutos ociosos e ele suspende; volta em 30 a 60 s. **Não resolva com robô de ping** — manter acordado consome as 750 horas do mês e aí ele suspende por cota, até virar o mês.
+
+## Registro
+
+| Data | O quê | Por quem |
+|---|---|---|
+| 2026-09-30 | Esqueleto do backend e este runbook criados | Paulo |
+| ⬜ | Role `financeiro_app` no Supabase | |
+| ⬜ | Web Service criado | |
+| ⬜ | Primeiro deploy e `/saude` respondendo | |

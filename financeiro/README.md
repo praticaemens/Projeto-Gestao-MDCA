@@ -47,3 +47,14 @@ financeiro/
 ├── backend/
 └── frontend/
 ```
+
+## Estado em 2026-09-30
+
+**Existe um esqueleto de backend em `backend/`**, escrito por quem mantém o módulo `pessoas` para este módulo não precisar reinventar infraestrutura. Ele sobe, responde `/saude`, devolve erro no mesmo envelope do outro módulo e tem o Alembic já escopado ao schema `financeiro`. São 6 testes passando e **nenhuma linha de domínio** — lançamento, rubrica e prestação de contas são deste time.
+
+Duas coisas dependem de decisão deste time antes da primeira rota:
+
+1. **Django ou FastAPI.** O esqueleto assumiu FastAPI para poder existir. Trocar custa ~150 linhas.
+2. **Como este módulo autentica.** O login é um só, e mora no módulo pessoas. Há dois caminhos, com custos diferentes — estão descritos em `docs/PADROES_TECNICOS.md` §3. Enquanto não houver decisão, não há rota de domínio.
+
+Leia `CLAUDE.md` antes de codificar aqui, e `docs/DEPLOY.md` para publicar.

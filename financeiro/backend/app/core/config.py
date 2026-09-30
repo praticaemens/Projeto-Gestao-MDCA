@@ -1,0 +1,73 @@
+"""Configuracao por variavel de ambiente. Nunca `os.environ` espalhado pelo
+codigo — um `Settings` so, igual ao modulo pessoas."""
+
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ARQUIVO_ENV = Path(__file__).resolve().parents[2] / ".env"
+IGNORAR_ARQUIVO_ENV = os.environ.get("MDCA_IGNORAR_ENV_FILE") == "1"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=None if IGNORAR_ARQUIVO_ENV else ARQUIVO_ENV, extra="ignore"
+    )
+
+    # Sem default de proposito: um default "local" seria fail-open — esquecer
+    # de definir em producao ligaria o /docs e afrouxaria o CORS.
+    environment: Literal["local", "staging", "production"]
+
+    database_url: str
+    database_url_migrations: str | None = None
+
+    cors_allowed_origins: str = ""
+
+    # O banco Free tem 60 conexoes para os DOIS modulos.
+    db_pool_size: int = Field(default=2, ge=1, le=20)
+    db_max_overflow: int = Field(default=3, ge=0, le=20)
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _conferir(self) -> "Settings":
+        if self.database_url_migrations and self.database_url == self.database_url_migrations:
+            # Rodar a aplicacao com a role dona das tabelas anula a separacao
+            # de privilegio: uma falha na aplicacao passa a poder apagar
+            # tabela, nao so ler dado.
+            raise ValueError(
+                "DATABASE_URL e DATABASE_URL_MIGRATIONS nao podem ser iguais: "
+                "sao roles diferentes, com privilegios diferentes."
+            )
+        if self.is_production and not self.cors_origins_list:
+            raise ValueError(
+                "CORS_ALLOWED_ORIGINS e obrigatorio em producao. Sem ele o frontend "
+                "falha de um jeito que parece backend fora do ar, e a 'correcao' "
+                "obvia sob pressao e liberar tudo."
+            )
+        return self
+
+    @property
+    def migrations_database_url(self) -> str:
+        if not self.database_url_migrations:
+            raise RuntimeError("DATABASE_URL_MIGRATIONS nao definida.")
+        return self.database_url_migrations
+
+
+_settings: Settings | None = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()
+    return _settings
