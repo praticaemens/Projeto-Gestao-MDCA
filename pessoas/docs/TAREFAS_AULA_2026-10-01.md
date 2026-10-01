@@ -163,7 +163,7 @@ A ONG opera em teclado e em celular, durante a chamada. Acessibilidade conferida
 ### Passos
 
 1. Porte o `SidePanel` do protótipo (clone de `github.com/GabrielVieira005/MDCA`, arquivo `mdca-telas/src/design-system/SidePanel.jsx` — o protótipo fica **fora** deste repositório, por isso o `MDCA/` está no `.gitignore`) para `src/components/ui/`, seguindo o checklist de `GUIA_FRONTEND.md` §6.
-2. Troque o letreiro de texto da barra lateral pelo logo real (`mdca-telas/src/design-system/Logo.jsx` e `mdca-telas/public/icons.svg`, no mesmo clone).
+2. Troque o letreiro de texto da barra lateral pelo logo real (`mdca-telas/src/design-system/Logo.jsx` no mesmo clone; os arquivos de marca estao em `mdca-telas/public/` — hoje `favicon.svg`).
 3. Navegue o sistema inteiro **só de teclado**, sem mouse. Todo controle precisa ser alcançável e ter foco visível.
 4. Teste em 360 px de largura: nada de rolagem horizontal, nenhum texto cortado.
 5. Rode o Lighthouse (aba Acessibilidade) nas quatro telas e corrija o que aparecer.
