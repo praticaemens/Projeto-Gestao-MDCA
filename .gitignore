@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+# Exceção deliberada: configuração de build do frontend, só com variáveis
+# VITE_* e só com valor público (a URL da API). Ver o cabeçalho do arquivo.
+!pessoas/frontend/.env.production
 env-vars.yaml
 *.pem
 *.key
