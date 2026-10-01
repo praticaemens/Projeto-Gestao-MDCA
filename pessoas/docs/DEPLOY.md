@@ -174,6 +174,14 @@ Primeira requisição depois de um tempo parado leva **30 a 60 segundos** — ve
 
 Só variável `VITE_*` e só valor público entram ali: tudo que começa com `VITE_` é gravado dentro do bundle que qualquer visitante baixa. Há teste que falha se outra coisa aparecer no arquivo.
 
+### Use sempre `projeto-gestao-mdca.pages.dev`, nunca a URL com hash
+
+A Cloudflare publica cada deploy em dois endereços: o fixo do projeto e um com o hash do commit (`cbd9858f.projeto-gestao-mdca.pages.dev`). **Só o fixo funciona.**
+
+O `CORS_ALLOWED_ORIGINS` do backend é uma lista exata, e o endereço com hash é outra origem — o navegador bloqueia a chamada e a tela mostra "Não foi possível falar com o servidor", como se o backend estivesse fora do ar. Os dois endereços servem o mesmo arquivo; muda só a origem.
+
+Isso é consequência de uma decisão, não um defeito: aceitar os subdomínios de deploy exigiria curinga no CORS, e num sistema com dado de criança isso é trocar segurança por conveniência. **Passe sempre o endereço fixo para o time.**
+
 **Como conferir que um deploy do frontend deu certo**, sem abrir o navegador:
 
 ```bash

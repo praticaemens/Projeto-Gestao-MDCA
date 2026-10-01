@@ -29,6 +29,14 @@ Para rodar: [`../frontend/README.md`](../frontend/README.md).
 
 > **O backend ainda não tem as rotas de autenticação** (Fase 3 da spec 001). O login exibe erro de rede até `POST /api/v1/auth/login` existir. Isso não impede começar: as telas se constroem contra o contrato de API, que já está definido.
 
+### O endereço do sistema publicado
+
+**`https://projeto-gestao-mdca.pages.dev`** — frontend. O backend é `https://projeto-gestao-mdca.onrender.com`.
+
+Não use o endereço com hash que a Cloudflare mostra depois de cada deploy (`cbd9858f.projeto-gestao-mdca.pages.dev`): ele serve o mesmo arquivo, mas é outra origem, e o CORS do backend recusa. O sintoma é "Não foi possível falar com o servidor", que parece backend caído e não é.
+
+Contas de teste: `<conta>@seed.mdca.example`, listadas em `backend/seeds/dados.py`. A senha é a que o seed sorteou quando foi rodado — peça a quem rodou.
+
 ### De onde vêm os dados
 
 **Do banco, nunca de uma lista no frontend.** O banco de desenvolvimento já tem dados fictícios: 8 usuários cobrindo os quatro papéis (um deles desativado), 24 projetos, 19 ciclos em três anos com renovação encadeada, 25 dias de atividade e a trilha de auditoria correspondente. São 24 projetos de propósito: passa dos 20 da página padrão, então a paginação aparece na tela em vez de só existir no contrato.
