@@ -8,15 +8,108 @@ no banco, inclusive anos depois. Por isso nao existe funcao de exclusao aqui
 0002), entao nem por engano.
 """
 
-from sqlalchemy import select
+from datetime import date, time
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.models.ciclo import Ciclo
+from app.models.dia_atividade import DiaAtividade
+from app.models.eixo_atuacao import EixoAtuacao
 from app.models.projeto import Projeto
 from app.services.auditoria import registrar
 
 
 class ProjetoNaoEncontrado(Exception):
     pass
+
+
+class CicloNaoEncontrado(Exception):
+    pass
+
+
+class EixoInexistente(Exception):
+    pass
+
+
+class CicloInvalido(Exception):
+    """Erro de regra que so da pra conferir depois de juntar o que ja esta
+    salvo com o que veio no PATCH parcial — ex.: so `data_fim` mudou, mas o
+    resultado final fica antes de `data_inicio` que ja estava no banco."""
+
+
+class DiaAtividadeDuplicado(Exception):
+    pass
+
+
+def criar_projeto(
+    db: Session,
+    *,
+    autor_id: int | None,
+    nome: str,
+    tipo: str,
+    eixo_atuacao_id: int,
+    descricao: str | None,
+) -> Projeto:
+    if db.get(EixoAtuacao, eixo_atuacao_id) is None:
+        raise EixoInexistente(f"Eixo de atuacao {eixo_atuacao_id} nao existe.")
+
+    projeto = Projeto(nome=nome, tipo=tipo, eixo_atuacao_id=eixo_atuacao_id, descricao=descricao)
+    db.add(projeto)
+    db.flush()
+    registrar(
+        db, autor_id, "criar", "projeto", projeto.id,
+        {"nome": nome, "tipo": tipo, "eixo_atuacao_id": eixo_atuacao_id},
+    )
+    return projeto
+
+
+def atualizar_dados(
+    db: Session,
+    *,
+    autor_id: int | None,
+    projeto_id: int,
+    nome: str | None = None,
+    tipo: str | None = None,
+    eixo_atuacao_id: int | None = None,
+    descricao: str | None = None,
+) -> tuple[Projeto, bool]:
+    """Edita nome/tipo/eixo/descricao (nunca `ativo` — isso e `definir_ativo`,
+    que audita com um verbo proprio e e preservado como esta por
+    `test_coordenacao_desativa_projeto_e_gera_auditoria`).
+
+    Mesma trava de `definir_ativo`, pelo mesmo motivo: ler e comparar sem
+    `FOR UPDATE` perde a corrida com uma edicao concorrente.
+    """
+    projeto = db.execute(
+        select(Projeto).where(Projeto.id == projeto_id).with_for_update()
+    ).scalar_one_or_none()
+    if projeto is None:
+        raise ProjetoNaoEncontrado(f"Projeto {projeto_id} nao existe.")
+
+    if eixo_atuacao_id is not None and db.get(EixoAtuacao, eixo_atuacao_id) is None:
+        raise EixoInexistente(f"Eixo de atuacao {eixo_atuacao_id} nao existe.")
+
+    mudancas: dict[str, object] = {}
+    if nome is not None and nome != projeto.nome:
+        projeto.nome = nome
+        mudancas["nome"] = nome
+    if tipo is not None and tipo != projeto.tipo:
+        projeto.tipo = tipo
+        mudancas["tipo"] = tipo
+    if eixo_atuacao_id is not None and eixo_atuacao_id != projeto.eixo_atuacao_id:
+        projeto.eixo_atuacao_id = eixo_atuacao_id
+        mudancas["eixo_atuacao_id"] = eixo_atuacao_id
+    if descricao is not None and descricao != projeto.descricao:
+        projeto.descricao = descricao
+        mudancas["descricao"] = descricao
+
+    if not mudancas:
+        return projeto, False
+
+    db.flush()
+    registrar(db, autor_id, "editar", "projeto", projeto.id, mudancas)
+    return projeto, True
 
 
 def definir_ativo(
@@ -52,3 +145,142 @@ def definir_ativo(
         {"nome": projeto.nome, "ativo": ativo},
     )
     return projeto, True
+
+
+def criar_ciclo(
+    db: Session,
+    *,
+    autor_id: int | None,
+    projeto_id: int,
+    ano: int,
+    data_inicio: date,
+    data_fim: date,
+    vagas: int,
+    renovacao_de_ciclo_id: int | None = None,
+) -> Ciclo:
+    """`data_fim >= data_inicio` e `vagas > 0` ja vem validado pelo schema
+    (sempre os dois presentes na criacao) — aqui so o que o Pydantic nao
+    consegue ver: se as FKs apontam para linhas que existem de verdade."""
+    if db.get(Projeto, projeto_id) is None:
+        raise ProjetoNaoEncontrado(f"Projeto {projeto_id} nao existe.")
+
+    if renovacao_de_ciclo_id is not None:
+        anterior = db.get(Ciclo, renovacao_de_ciclo_id)
+        if anterior is None:
+            raise CicloNaoEncontrado(f"Ciclo {renovacao_de_ciclo_id} (renovacao) nao existe.")
+        # RN04: a continuidade e so dentro do mesmo projeto — o CHECK do
+        # banco so impede "renovar a si mesmo", nao "renovar ciclo de outro
+        # projeto", entao isso e o servico que garante.
+        if anterior.projeto_id != projeto_id:
+            raise CicloInvalido(
+                "O ciclo de renovacao precisa pertencer ao mesmo projeto."
+            )
+
+    ciclo = Ciclo(
+        projeto_id=projeto_id,
+        ano=ano,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+        vagas=vagas,
+        renovacao_de_ciclo_id=renovacao_de_ciclo_id,
+    )
+    db.add(ciclo)
+    db.flush()
+    registrar(
+        db, autor_id, "criar", "ciclo", ciclo.id,
+        {"projeto_id": projeto_id, "ano": ano, "vagas": vagas},
+    )
+    return ciclo
+
+
+def atualizar_ciclo(
+    db: Session,
+    *,
+    autor_id: int | None,
+    ciclo_id: int,
+    data_inicio: date | None = None,
+    data_fim: date | None = None,
+    vagas: int | None = None,
+    status: str | None = None,
+) -> tuple[Ciclo, bool]:
+    """PATCH parcial. `vagas > 0` e `status` em `STATUS` ja vem validado pelo
+    schema; `data_fim >= data_inicio` e conferido AQUI, depois de aplicar as
+    mudancas sobre o que ja esta salvo — um request so com `data_fim` nao tem
+    como, sozinho, saber se o resultado ainda respeita o `data_inicio`
+    antigo (plano.md 2.2, `ck_ciclo_vigencia`)."""
+    ciclo = db.execute(
+        select(Ciclo).where(Ciclo.id == ciclo_id).with_for_update()
+    ).scalar_one_or_none()
+    if ciclo is None:
+        raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+
+    mudancas: dict[str, object] = {}
+    if data_inicio is not None and data_inicio != ciclo.data_inicio:
+        ciclo.data_inicio = data_inicio
+        mudancas["data_inicio"] = data_inicio.isoformat()
+    if data_fim is not None and data_fim != ciclo.data_fim:
+        ciclo.data_fim = data_fim
+        mudancas["data_fim"] = data_fim.isoformat()
+    if vagas is not None and vagas != ciclo.vagas:
+        ciclo.vagas = vagas
+        mudancas["vagas"] = vagas
+    if status is not None and status != ciclo.status:
+        ciclo.status = status
+        mudancas["status"] = status
+
+    if not mudancas:
+        return ciclo, False
+
+    if ciclo.data_fim < ciclo.data_inicio:
+        raise CicloInvalido("data_fim nao pode ser anterior a data_inicio.")
+
+    db.flush()
+    registrar(db, autor_id, "editar", "ciclo", ciclo.id, mudancas)
+    return ciclo, True
+
+
+def definir_dias_atividade(
+    db: Session,
+    *,
+    autor_id: int | None,
+    ciclo_id: int,
+    dias: list[tuple[int, time, time]],
+) -> list[DiaAtividade]:
+    """Reescreve a grade inteira (`DELETE` + `INSERT` na mesma transacao,
+    plano.md 2.3/2.2/5) e audita **uma vez**, com a grade nova inteira em
+    `detalhes_json` — nao uma linha por dia. `dia_semana` 1-7 e
+    `hora_fim > hora_inicio` ja vem validados pelo schema, item a item;
+    falta so a duplicata DENTRO do proprio request, que o `UNIQUE` do banco
+    pegaria, mas so depois do INSERT — conferir aqui da um erro de negocio
+    limpo em vez de deixar estourar `IntegrityError` ate o handler generico.
+    """
+    if db.get(Ciclo, ciclo_id) is None:
+        raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+
+    chaves = {(dia_semana, hora_inicio) for dia_semana, hora_inicio, _ in dias}
+    if len(chaves) != len(dias):
+        raise DiaAtividadeDuplicado(
+            "A grade enviada tem dois dias com o mesmo dia da semana e horario de inicio."
+        )
+
+    db.execute(delete(DiaAtividade).where(DiaAtividade.ciclo_id == ciclo_id))
+    novos = [
+        DiaAtividade(ciclo_id=ciclo_id, dia_semana=dia_semana, hora_inicio=hora_inicio, hora_fim=hora_fim)
+        for dia_semana, hora_inicio, hora_fim in dias
+    ]
+    db.add_all(novos)
+    db.flush()
+    registrar(
+        db, autor_id, "editar", "dia_atividade", ciclo_id,
+        {
+            "grade": [
+                {
+                    "dia_semana": dia_semana,
+                    "hora_inicio": hora_inicio.isoformat(),
+                    "hora_fim": hora_fim.isoformat(),
+                }
+                for dia_semana, hora_inicio, hora_fim in dias
+            ]
+        },
+    )
+    return novos

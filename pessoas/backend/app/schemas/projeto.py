@@ -1,7 +1,9 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.models.ciclo import STATUS
+from app.models.projeto import TIPOS
 from app.schemas.comum import ModeloDaApi
 
 
@@ -21,11 +23,42 @@ class ProjetoNaLista(ModeloDaApi):
     criado_em: datetime
 
 
+class CriacaoDeProjeto(ModeloDaApi):
+    nome: str = Field(min_length=1, max_length=200)
+    tipo: str
+    eixo_atuacao_id: int
+    descricao: str | None = None
+
+    @model_validator(mode="after")
+    def _tipo_valido(self) -> "CriacaoDeProjeto":
+        if self.tipo not in TIPOS:
+            raise ValueError(f"tipo deve ser um de {sorted(TIPOS)}")
+        return self
+
+
 class AtualizacaoDeProjeto(ModeloDaApi):
     """RN01/RN03: projeto nao e excluido — vira inativo e continua
-    referenciavel pelo financeiro, inclusive anos depois."""
+    referenciavel pelo financeiro, inclusive anos depois.
 
-    ativo: bool = Field(description="false tira das listas de selecao; o registro fica")
+    Todos os campos sao opcionais (PATCH parcial): manda so o que quer
+    mudar. `ativo` e os demais campos sao auditados como acoes distintas
+    (ver `services/projetos.py::atualizar_dados` vs `definir_ativo`) — e
+    possivel mandar os dois juntos no mesmo request.
+    """
+
+    nome: str | None = Field(default=None, min_length=1, max_length=200)
+    tipo: str | None = None
+    eixo_atuacao_id: int | None = None
+    descricao: str | None = None
+    ativo: bool | None = Field(
+        default=None, description="false tira das listas de selecao; o registro fica"
+    )
+
+    @model_validator(mode="after")
+    def _tipo_valido(self) -> "AtualizacaoDeProjeto":
+        if self.tipo is not None and self.tipo not in TIPOS:
+            raise ValueError(f"tipo deve ser um de {sorted(TIPOS)}")
+        return self
 
 
 class CicloNaLista(ModeloDaApi):
@@ -38,3 +71,64 @@ class CicloNaLista(ModeloDaApi):
     status: str
     # RN04: a continuidade entre edicoes e esta referencia, nunca o ano.
     renovacao_de_ciclo_id: int | None
+
+
+class CriacaoDeCiclo(ModeloDaApi):
+    projeto_id: int
+    ano: int = Field(ge=2000, le=2100)
+    data_inicio: date
+    data_fim: date
+    vagas: int = Field(gt=0)
+    renovacao_de_ciclo_id: int | None = None
+
+    @model_validator(mode="after")
+    def _vigencia_valida(self) -> "CriacaoDeCiclo":
+        # Mesmo CHECK de ck_ciclo_vigencia (plano.md 2.2), conferido aqui
+        # tambem para dar 422 no envelope do projeto, nao um 500 do banco.
+        if self.data_fim < self.data_inicio:
+            raise ValueError("data_fim nao pode ser anterior a data_inicio")
+        return self
+
+
+class AtualizacaoDeCiclo(ModeloDaApi):
+    """Todos opcionais (PATCH parcial). A combinacao final de datas e
+    conferida no servico, nao aqui — um request so com `data_fim` nao tem
+    como saber, sozinho, se o resultado respeita `data_fim >= data_inicio`
+    contra o `data_inicio` que ja esta salvo."""
+
+    data_inicio: date | None = None
+    data_fim: date | None = None
+    vagas: int | None = Field(default=None, gt=0)
+    status: str | None = None
+
+    @model_validator(mode="after")
+    def _status_valido(self) -> "AtualizacaoDeCiclo":
+        if self.status is not None and self.status not in STATUS:
+            raise ValueError(f"status deve ser um de {sorted(STATUS)}")
+        return self
+
+
+class DiaDaGrade(ModeloDaApi):
+    """Um item da grade semanal enviada em `PUT .../dias-de-atividade`."""
+
+    dia_semana: int = Field(ge=1, le=7, description="ISO 8601: 1=segunda ... 7=domingo")
+    hora_inicio: time
+    hora_fim: time
+
+    @model_validator(mode="after")
+    def _horario_valido(self) -> "DiaDaGrade":
+        if self.hora_fim <= self.hora_inicio:
+            raise ValueError("hora_fim deve ser depois de hora_inicio")
+        return self
+
+
+class GradeDeDias(ModeloDaApi):
+    dias: list[DiaDaGrade]
+
+
+class DiaAtividadeNaLista(ModeloDaApi):
+    id: int
+    ciclo_id: int
+    dia_semana: int
+    hora_inicio: time
+    hora_fim: time

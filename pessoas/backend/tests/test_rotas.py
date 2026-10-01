@@ -244,3 +244,378 @@ def test_eixos_vem_da_migration(cliente, papeis):
 def test_toda_rota_exige_token(cliente):
     for caminho in ("/api/v1/projetos", "/api/v1/usuarios", "/api/v1/ciclos", "/api/v1/eixos-de-atuacao"):
         assert cliente.get(caminho).status_code == 401, caminho
+
+
+# ---------------------------------------- criacao e edicao (tarefa 3, spec 002)
+def _eixo_id(db, codigo="educacao") -> int:
+    return db.execute(
+        text("SELECT id FROM pessoas.eixo_atuacao WHERE codigo = :c"), {"c": codigo}
+    ).scalar_one()
+
+
+@pytest.fixture
+def ciclo_id(db, projeto_id):
+    novo = db.execute(
+        text(
+            "INSERT INTO pessoas.ciclo (projeto_id, ano, data_inicio, data_fim, vagas) "
+            "VALUES (:p, 2026, '2026-02-01', '2026-12-15', 30) RETURNING id"
+        ),
+        {"p": projeto_id},
+    ).scalar_one()
+    db.commit()
+    return novo
+
+
+@pytest.fixture
+def outro_projeto_id(db):
+    novo = db.execute(
+        text(
+            "INSERT INTO pessoas.projeto (nome, tipo, eixo_atuacao_id, ativo) "
+            "SELECT 'Nutricao escolar', 'projeto_da_casa', id, true "
+            "FROM pessoas.eixo_atuacao WHERE codigo = 'nutricao' RETURNING id"
+        )
+    ).scalar_one()
+    db.commit()
+    return novo
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_quem_so_le_nao_cria_projeto(cliente, db, papeis, conta):
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": _eixo_id(db)},
+        headers=_cabecalhos(cliente, conta),
+    )
+    assert resposta.status_code == 403
+
+
+def test_coordenacao_cria_projeto_e_gera_auditoria(cliente, db, papeis):
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={
+            "nome": "Reforco de matematica",
+            "tipo": "edital_externo",
+            "eixoAtuacaoId": _eixo_id(db),
+            "descricao": "Turma da tarde",
+        },
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 201
+    corpo = resposta.json()
+    assert corpo["nome"] == "Reforco de matematica"
+    assert corpo["ativo"] is True
+
+    db.rollback()
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'projeto' AND acao = 'criar' AND entidade_id = :i"
+        ),
+        {"i": corpo["id"]},
+    ).scalar_one() == 1
+
+
+def test_criar_projeto_com_eixo_inexistente_da_404(cliente, papeis):
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": 999999},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
+    assert resposta.json()["erro"]["codigo"] == "eixo_nao_encontrado"
+
+
+def test_criar_projeto_com_tipo_invalido_da_422(cliente, db, papeis):
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={"nome": "X", "tipo": "convenio_municipal", "eixoAtuacaoId": _eixo_id(db)},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+
+
+def test_editar_projeto_muda_campos_e_audita_editar(cliente, db, papeis, projeto_id):
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"nome": "Reforco escolar (tarde)", "descricao": "Nova turma"},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["nome"] == "Reforco escolar (tarde)"
+
+    db.rollback()
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'projeto' AND acao = 'editar' AND entidade_id = :i"
+        ),
+        {"i": projeto_id},
+    ).scalar_one() == 1
+
+
+def test_editar_e_ativo_juntos_geram_duas_auditorias(cliente, db, papeis, projeto_id):
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"nome": "Novo nome", "ativo": False},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 200
+
+    db.rollback()
+    acoes = (
+        db.execute(
+            text(
+                "SELECT acao FROM pessoas.log_auditoria "
+                "WHERE entidade = 'projeto' AND entidade_id = :i ORDER BY id"
+            ),
+            {"i": projeto_id},
+        )
+        .scalars()
+        .all()
+    )
+    assert acoes == ["editar", "desativar"]
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_quem_so_le_nao_cria_ciclo(cliente, papeis, projeto_id, conta):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={
+            "projetoId": projeto_id,
+            "ano": 2026,
+            "dataInicio": "2026-02-01",
+            "dataFim": "2026-12-15",
+            "vagas": 20,
+        },
+        headers=_cabecalhos(cliente, conta),
+    )
+    assert resposta.status_code == 403
+
+
+def test_admin_cria_ciclo_e_gera_auditoria(cliente, db, papeis, projeto_id):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={
+            "projetoId": projeto_id,
+            "ano": 2027,
+            "dataInicio": "2027-02-01",
+            "dataFim": "2027-12-15",
+            "vagas": 25,
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 201
+    corpo = resposta.json()
+    assert corpo["projetoId"] == projeto_id
+
+    db.rollback()
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'criar' AND entidade_id = :i"
+        ),
+        {"i": corpo["id"]},
+    ).scalar_one() == 1
+
+
+def test_criar_ciclo_com_projeto_inexistente_da_404(cliente, papeis):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={
+            "projetoId": 999999,
+            "ano": 2026,
+            "dataInicio": "2026-02-01",
+            "dataFim": "2026-12-15",
+            "vagas": 20,
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
+    assert resposta.json()["erro"]["codigo"] == "projeto_nao_encontrado"
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"dataInicio": "2026-12-01", "dataFim": "2026-02-01"},
+        {"vagas": 0},
+    ],
+)
+def test_criar_ciclo_com_dados_invalidos_da_422(cliente, papeis, projeto_id, campos):
+    corpo = {
+        "projetoId": projeto_id,
+        "ano": 2026,
+        "dataInicio": "2026-02-01",
+        "dataFim": "2026-12-15",
+        "vagas": 20,
+        **campos,
+    }
+    resposta = cliente.post("/api/v1/ciclos", json=corpo, headers=_cabecalhos(cliente, "carlos"))
+    assert resposta.status_code == 422
+
+
+def test_renovacao_de_ciclo_de_outro_projeto_e_recusada(
+    cliente, papeis, ciclo_id, outro_projeto_id
+):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={
+            "projetoId": outro_projeto_id,
+            "ano": 2027,
+            "dataInicio": "2027-02-01",
+            "dataFim": "2027-12-15",
+            "vagas": 20,
+            "renovacaoDeCicloId": ciclo_id,
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "ciclo_invalido"
+
+
+def test_renovacao_de_ciclo_inexistente_da_404(cliente, papeis, projeto_id):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={
+            "projetoId": projeto_id,
+            "ano": 2027,
+            "dataInicio": "2027-02-01",
+            "dataFim": "2027-12-15",
+            "vagas": 20,
+            "renovacaoDeCicloId": 999999,
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
+    assert resposta.json()["erro"]["codigo"] == "ciclo_de_renovacao_nao_encontrado"
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_quem_so_le_nao_edita_ciclo(cliente, papeis, ciclo_id, conta):
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}", json={"vagas": 10}, headers=_cabecalhos(cliente, conta)
+    )
+    assert resposta.status_code == 403
+
+
+def test_editar_ciclo_so_data_fim_que_fica_antes_do_inicio_salvo_e_recusada(
+    cliente, papeis, ciclo_id
+):
+    # ciclo_id (fixture): data_inicio=2026-02-01, data_fim=2026-12-15.
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"dataFim": "2026-01-01"},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "ciclo_invalido"
+
+
+def test_editar_ciclo_muda_vagas_e_audita(cliente, db, papeis, ciclo_id):
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}", json={"vagas": 40}, headers=_cabecalhos(cliente, "carlos")
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["vagas"] == 40
+
+    db.rollback()
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'editar' AND entidade_id = :i"
+        ),
+        {"i": ciclo_id},
+    ).scalar_one() == 1
+
+
+def test_ciclo_inexistente_da_404_no_patch(cliente, papeis):
+    resposta = cliente.patch(
+        "/api/v1/ciclos/999999", json={"vagas": 10}, headers=_cabecalhos(cliente, "carlos")
+    )
+    assert resposta.status_code == 404
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_quem_so_le_nao_grava_grade_de_dias(cliente, papeis, ciclo_id, conta):
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": [{"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"}]},
+        headers=_cabecalhos(cliente, conta),
+    )
+    assert resposta.status_code == 403
+
+
+def test_grava_grade_de_dias_substitui_a_anterior_e_audita(cliente, db, papeis, ciclo_id):
+    primeira = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": [{"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"}]},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert primeira.status_code == 200
+    assert len(primeira.json()) == 1
+
+    segunda = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 2, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+                {"diaSemana": 4, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+            ]
+        },
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert segunda.status_code == 200
+    assert len(segunda.json()) == 2
+
+    db.rollback()
+    # A grade antiga nao sobrevive: so os dois dias novos estao na tabela.
+    assert (
+        db.execute(
+            text("SELECT count(*) FROM pessoas.dia_atividade WHERE ciclo_id = :c"),
+            {"c": ciclo_id},
+        ).scalar_one()
+        == 2
+    )
+    assert (
+        db.execute(
+            text(
+                "SELECT count(*) FROM pessoas.log_auditoria "
+                "WHERE entidade = 'dia_atividade' AND acao = 'editar' AND entidade_id = :i"
+            ),
+            {"i": ciclo_id},
+        ).scalar_one()
+        == 2  # uma auditoria por chamada de PUT, nao por dia da grade
+    )
+
+
+def test_grade_com_dia_fora_do_intervalo_iso_da_422(cliente, papeis, ciclo_id):
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": [{"diaSemana": 8, "horaInicio": "14:00:00", "horaFim": "17:00:00"}]},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+
+
+def test_grade_com_dias_duplicados_no_mesmo_request_da_erro_limpo(cliente, papeis, ciclo_id):
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "18:00:00"},
+            ]
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "dia_atividade_duplicado"
+
+
+def test_grade_de_ciclo_inexistente_da_404(cliente, papeis):
+    resposta = cliente.put(
+        "/api/v1/ciclos/999999/dias-de-atividade",
+        json={"dias": []},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
