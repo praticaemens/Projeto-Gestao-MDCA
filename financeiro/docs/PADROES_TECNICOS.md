@@ -7,7 +7,7 @@
 | Camada | Escolha | Por quê |
 |---|---|---|
 | Linguagem | Python 3.12 | Mesma do outro módulo; o `PYTHON_VERSION` do Render precisa bater com ela |
-| Framework | **FastAPI** | O README deste módulo dizia "Django ou FastAPI, ainda em aberto". O esqueleto assumiu FastAPI para poder existir — **se o time preferir Django, troque**: o que se perde é `app/main.py` e os testes dele, umas 150 linhas |
+| Framework | **FastAPI** | **Decidido em 2026-10-02.** Era "Django ou FastAPI, em aberto" desde o documento E1; fechado em FastAPI, mesma escolha do módulo pessoas. Ganha-se: um padrão só de rota, erro e teste nos dois backends, e quem ajuda num ajuda no outro |
 | ORM | SQLAlchemy 2.x + Alembic | Versões idênticas às de `pessoas` de propósito: os dois falam com o mesmo Postgres, e driver de versão diferente é bug que ninguém vai procurar ali |
 | Config | `pydantic-settings` | Um `Settings` só, nunca `os.environ` espalhado |
 | Hospedagem | Render, região **`virginia`** | Do lado do banco. `oregon`, que é o padrão do painel, soma ~70 ms **por consulta** — ver `../../pessoas/docs/PADROES_TECNICOS.md` §1 |

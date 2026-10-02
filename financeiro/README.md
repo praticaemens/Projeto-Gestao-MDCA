@@ -54,7 +54,7 @@ financeiro/
 
 Duas coisas dependem de decisão deste time antes da primeira rota:
 
-1. **Django ou FastAPI.** O esqueleto assumiu FastAPI para poder existir. Trocar custa ~150 linhas.
+1. ~~Django ou FastAPI~~ — **decidido em 2026-10-02: FastAPI**, a mesma do módulo pessoas.
 2. **Como este módulo autentica.** O login é um só, e mora no módulo pessoas. Há dois caminhos, com custos diferentes — estão descritos em `docs/PADROES_TECNICOS.md` §3. Enquanto não houver decisão, não há rota de domínio.
 
 Leia `CLAUDE.md` antes de codificar aqui, e `docs/DEPLOY.md` para publicar.
@@ -102,6 +102,6 @@ Porta **8001** de propósito: o backend de pessoas usa a 8000, e os dois rodam a
 
 Três coisas, nesta ordem, e nenhuma é código:
 
-1. **Django ou FastAPI** — o esqueleto assumiu FastAPI; trocar custa ~150 linhas.
+1. ~~Django ou FastAPI~~ — **decidido: FastAPI** (2026-10-02).
 2. **Como este módulo autentica** — `docs/PADROES_TECNICOS.md` §3. Enquanto não decidir, não há rota de domínio.
 3. **Role `financeiro_app` no Supabase** — `docs/DEPLOY.md` §1. Sem ela não há migration, e sem migration não há tabela.
