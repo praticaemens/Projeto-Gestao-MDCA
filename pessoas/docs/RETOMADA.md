@@ -56,11 +56,25 @@ Duas coisas que valem independentemente da divisão:
 
 ## Montando o ambiente
 
+**Python 3.12, e quase nenhuma máquina tem.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O jeito que funcionou aqui — e que não depende de `apt` nem de `sudo` — é o `uv`, que baixa o interpretador sozinho:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh   # instala o uv em ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"              # e acrescente ao seu ~/.bashrc
+
+cd pessoas/backend
+uv venv --python 3.12                             # baixa o 3.12 se não houver
+uv pip install -r requirements-dev.txt
+```
+
+Se a sua máquina **já tiver** o 3.12 instalado, o caminho tradicional também serve:
+
 ```bash
 cd pessoas/backend
-python3.12 -m venv .venv          # 3.12 mesmo: os pins não instalam no 3.14
-.venv/bin/pip install -r requirements-dev.txt
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+Não tente com `python3 -m venv` sem especificar a versão: ele pega o 3.14 e a instalação quebra no `psycopg`/`bcrypt`, com erro de compilação que não menciona versão de Python.
 
 Banco local:
 
@@ -84,7 +98,7 @@ Conferindo que está tudo de pé:
 ```bash
 cd pessoas/backend
 .venv/bin/alembic upgrade head
-.venv/bin/pytest -q                       # 174 testes
+.venv/bin/pytest -q                       # 242 testes
 .venv/bin/python -m scripts.testa_privilegios
 .venv/bin/python -m scripts.valida_ambiente
 ```
