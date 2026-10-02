@@ -5,11 +5,11 @@ Monorepo com os dois módulos do sistema de gestão para a MDCA — Movimento pe
 | Módulo | Pasta | Time | Status |
 |---|---|---|---|
 | Gestão de pessoas | [`pessoas/`](./pessoas/README.md) | Equipe de 6 pessoas | Em andamento — ver `pessoas/CONTEXTO_MDCA.md` |
-| Financeiro | [`financeiro/`](./financeiro/README.md) | Outra equipe | Estrutura ainda não iniciada |
+| Financeiro | [`financeiro/`](./financeiro/README.md) | Outra equipe | Esqueleto de backend no ar; domínio ainda não começou — ver `financeiro/README.md` |
 
 ## Como os dois módulos se relacionam
 
-- **Mesmo repositório Git, mesma instância de Postgres, schemas separados** (`pessoas` e `financeiro`) — cada módulo é dono exclusivo do seu schema, das suas migrations, do seu backend/frontend, das suas specs e do seu CI/deploy.
+- **Mesmo repositório Git, mesma instância de Postgres, schemas separados** (`pessoas` e `financeiro`) — cada módulo é dono exclusivo do seu schema, das suas migrations, do seu backend, das suas specs e do seu deploy. **CI ainda não existe em nenhum dos dois** (é a tarefa 1 de `pessoas/docs/TAREFAS_AULA_2026-10-01.md`).
 - O único ponto de costura é a entidade **Projeto/Ciclo**, de propriedade do módulo de pessoas. O financeiro referencia essas tabelas por chave estrangeira entre schemas — nunca escreve nelas, nunca duplica o conceito de projeto/ano fiscal por conta própria.
 - O contrato completo dessa fronteira — campos garantidos, o que pode e o que não pode mudar, autenticação de serviço a serviço, perguntas ainda em aberto entre os dois times — está em **[`CONTRATO-PROJETO-CICLO.md`](./CONTRATO-PROJETO-CICLO.md)**. Mudança nesses dados passa por lá antes de virar migration, dos dois lados.
 
@@ -20,6 +20,10 @@ Monorepo com os dois módulos do sistema de gestão para a MDCA — Movimento pe
 ```
 docker compose up -d
 ```
+
+Sem Docker na máquina — caso comum na WSL da faculdade — use `infra/postgres-local-sem-docker.sh`, que sobe um cluster equivalente sem `sudo`.
+
+**O que já está publicado:** frontend em `https://projeto-gestao-mdca.pages.dev`, backend de pessoas em `https://projeto-gestao-mdca.onrender.com` e esqueleto do financeiro em `https://mdca-financeiro.onrender.com`, todos em `staging` contra o Supabase com dados fictícios. Runbook em `pessoas/docs/DEPLOY.md`.
 
 ## Convenções que valem para os dois módulos
 

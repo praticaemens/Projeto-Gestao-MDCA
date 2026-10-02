@@ -58,3 +58,50 @@ Duas coisas dependem de decisão deste time antes da primeira rota:
 2. **Como este módulo autentica.** O login é um só, e mora no módulo pessoas. Há dois caminhos, com custos diferentes — estão descritos em `docs/PADROES_TECNICOS.md` §3. Enquanto não houver decisão, não há rota de domínio.
 
 Leia `CLAUDE.md` antes de codificar aqui, e `docs/DEPLOY.md` para publicar.
+
+## Como rodar localmente
+
+**Python 3.12.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O `uv` baixa o interpretador sozinho, sem `sudo`:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"          # acrescente ao seu ~/.bashrc
+
+cd financeiro/backend
+uv venv --python 3.12
+uv pip install -r requirements-dev.txt
+```
+
+**Banco local** (o mesmo dos dois módulos, com os schemas `pessoas` e `financeiro` já criados):
+
+```bash
+cd ../..            # raiz do repositório
+docker compose up -d
+# sem Docker:
+./infra/postgres-local-sem-docker.sh
+eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
+```
+
+**Configuração:** copie `backend/.env.example` para `backend/.env` e preencha. O `.env` nunca vai para o git.
+
+> A role `financeiro_app` ainda **não existe** no Supabase, e a do banco local também não — o `infra/postgres-init/01-schemas.sql` só cria as de `pessoas`. Para desenvolver local hoje, aponte `DATABASE_URL` para o superusuário local; para o Supabase, veja `docs/DEPLOY.md` §1.
+
+**Conferindo que está de pé:**
+
+```bash
+cd financeiro/backend
+.venv/bin/pytest -q                  # 6 testes do esqueleto
+.venv/bin/ruff check app/ tests/
+.venv/bin/uvicorn app.main:app --reload --port 8001
+curl -s localhost:8001/saude
+```
+
+Porta **8001** de propósito: o backend de pessoas usa a 8000, e os dois rodam ao mesmo tempo.
+
+## O que bloqueia o início do domínio
+
+Três coisas, nesta ordem, e nenhuma é código:
+
+1. **Django ou FastAPI** — o esqueleto assumiu FastAPI; trocar custa ~150 linhas.
+2. **Como este módulo autentica** — `docs/PADROES_TECNICOS.md` §3. Enquanto não decidir, não há rota de domínio.
+3. **Role `financeiro_app` no Supabase** — `docs/DEPLOY.md` §1. Sem ela não há migration, e sem migration não há tabela.
