@@ -209,6 +209,32 @@ def test_usuario_inexistente_da_404(cliente, papeis):
     assert resposta.status_code == 404
 
 
+@pytest.mark.parametrize("conta", ["carlos", "ana"])
+def test_admin_e_coordenacao_abrem_o_perfil_de_qualquer_pessoa(cliente, papeis, conta):
+    resposta = cliente.get(
+        f"/api/v1/usuarios/{papeis['educador'].id}", headers=_cabecalhos(cliente, conta)
+    )
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["papeis"] == ["educador"]
+    assert "senhaHash" not in corpo and "senha_hash" not in corpo
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_educador_e_psicologo_so_abrem_o_proprio_perfil(cliente, papeis, conta):
+    cabecalhos = _cabecalhos(cliente, conta)
+    proprio = papeis["educador" if conta == "rafael" else "psicologo"]
+    assert cliente.get(f"/api/v1/usuarios/{proprio.id}", headers=cabecalhos).status_code == 200
+    # Nem de outra pessoa existente, nem de id inexistente: o mesmo 403.
+    assert cliente.get(f"/api/v1/usuarios/{papeis['admin'].id}", headers=cabecalhos).status_code == 403
+    assert cliente.get("/api/v1/usuarios/999999", headers=cabecalhos).status_code == 403
+
+
+def test_perfil_inexistente_da_404_para_quem_pode_ver(cliente, papeis):
+    resposta = cliente.get("/api/v1/usuarios/999999", headers=_cabecalhos(cliente, "carlos"))
+    assert resposta.status_code == 404
+
+
 def test_filtro_por_situacao(cliente, db, papeis):
     cliente.patch(
         f"/api/v1/usuarios/{papeis['educador'].id}",
@@ -242,5 +268,11 @@ def test_eixos_vem_da_migration(cliente, papeis):
 
 
 def test_toda_rota_exige_token(cliente):
-    for caminho in ("/api/v1/projetos", "/api/v1/usuarios", "/api/v1/ciclos", "/api/v1/eixos-de-atuacao"):
+    for caminho in (
+        "/api/v1/projetos",
+        "/api/v1/usuarios",
+        "/api/v1/usuarios/1",
+        "/api/v1/ciclos",
+        "/api/v1/eixos-de-atuacao",
+    ):
         assert cliente.get(caminho).status_code == 401, caminho
