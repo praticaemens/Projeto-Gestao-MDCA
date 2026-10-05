@@ -34,6 +34,13 @@ psql "$destino" -At -v ON_ERROR_STOP=1 <<'SQL'
 SELECT 'migration aplicada: ' || version_num FROM pessoas.alembic_version;
 SELECT 'papeis: ' || count(*) FROM pessoas.papel;
 SELECT 'usuarios: ' || count(*) FROM pessoas.usuario;
+-- projeto/ciclo/dia_atividade (spec 002, migration 0006): faltavam aqui —
+-- o script foi escrito antes delas existirem e nunca foi atualizado. Sem
+-- isso, uma restauracao que perdesse essas tres tabelas ainda dizia "ok"
+-- (achado no teste de restauracao de 2026-10-05, docs/BACKUP.md).
+SELECT 'projetos: ' || count(*) FROM pessoas.projeto;
+SELECT 'ciclos: ' || count(*) FROM pessoas.ciclo;
+SELECT 'dias de atividade: ' || count(*) FROM pessoas.dia_atividade;
 SELECT 'registros de auditoria: ' || count(*) FROM pessoas.log_auditoria;
 SELECT 'ultimo registro de auditoria: ' || coalesce(max(ocorrido_em)::text, '(nenhum)') FROM pessoas.log_auditoria;
 SELECT 'triggers de atualizado_em: ' || count(*) FROM pg_trigger t
