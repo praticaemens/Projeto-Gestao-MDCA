@@ -56,6 +56,14 @@ Duas coisas que valem independentemente da divisão:
 
 ## Montando o ambiente
 
+**Primeiro comando depois de clonar, antes de qualquer outro:**
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Isso liga a trava que recusa commit com credencial. O git **não** ativa hooks sozinho ao clonar, então cada pessoa precisa rodar isso uma vez, em cada clone. Sem ela, um `git add -A` distraído leva segredo para o repositório — foi o que aconteceu em 2026-09-22, e o `infra/varre-segredos.sh` existe para achar o que já entrou.
+
 **Python 3.12, e quase nenhuma máquina tem.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O jeito que funcionou aqui — e que não depende de `apt` nem de `sudo` — é o `uv`, que baixa o interpretador sozinho:
 
 ```bash

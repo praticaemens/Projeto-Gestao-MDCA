@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Recusa commit que contenha credencial. Ative com:
+#     git config core.hooksPath .githooks
+#
+# Por que existe: em 2026-09-22 dois dumps completos do `.env` entraram no
+# repositorio como `pessoas/backend/C:Programas` e `C:Programasfwe` — um
+# redirecionamento com caminho do Windows (`> C:\Programas\...`) criou
+# arquivos com esse nome no diretorio corrente, e um `git add -A` os varreu.
+# O `.gitignore` cobria `.env` e `.env.*`, mas o nome nao casava com nada.
+#
+# Por isso esta trava olha o CONTEUDO do que esta no stage, nao o nome: ela
+# pega o mesmo acidente com qualquer nome de arquivo.
+set -uo pipefail
+
+vermelho() { printf '\033[31m%s\033[0m\n' "$*" >&2; }
+problemas=0
+
+# Só o que esta entrando: adicionado, copiado ou modificado. Remocao passa.
+arquivos=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$arquivos" ] && exit 0
+
+while IFS= read -r arquivo; do
+    [ -z "$arquivo" ] && continue
+
+    # 1. Nome com cara de caminho do Windows — foi assim que aconteceu.
+    case "$arquivo" in
+        *:*)
+            vermelho "  $arquivo — nome com ':' parece caminho do Windows virado arquivo"
+            problemas=$((problemas + 1)); continue ;;
+    esac
+
+    # Binario nao e analisado.
+    git diff --cached --numstat -- "$arquivo" | grep -q '^-' && continue
+
+    conteudo=$(git show ":$arquivo" 2>/dev/null) || continue
+
+    # `.env.example` existe para mostrar os NOMES das variaveis, sem valor.
+    case "$arquivo" in
+        *.env.example) continue ;;
+    esac
+
+    # 2. Variavel de segredo com valor. Placeholder passa.
+    if printf '%s' "$conteudo" | grep -qE '^[[:space:]]*(JWT_SECRET|DATABASE_URL|DATABASE_URL_MIGRATIONS|POSTGRES_PASSWORD|R2_SECRET_ACCESS_KEY)[[:space:]]*=[[:space:]]*[^[:space:]<#]'; then
+        if ! printf '%s' "$conteudo" | grep -qE '=[[:space:]]*(<|\$\{|SUA_|xxx)'; then
+            vermelho "  $arquivo — variavel de segredo COM VALOR"
+            problemas=$((problemas + 1)); continue
+        fi
+    fi
+
+    # 3. URL de banco com senha que nao seja de desenvolvimento local.
+    if printf '%s' "$conteudo" | grep -qE 'postgres(ql)?(\+[a-z]+)?://[^:@/[:space:]]+:[^@/[:space:]]{8,}@' \
+       && ! printf '%s' "$conteudo" | grep -qE '://[^@]*:[a-z_]+_dev@' \
+       && ! printf '%s' "$conteudo" | grep -qE '://[^@]+@(localhost|127\.0\.0\.1)'; then
+        vermelho "  $arquivo — URL de banco com senha embutida"
+        problemas=$((problemas + 1)); continue
+    fi
+
+    # 4. Hexadecimal de 64 caracteres: a forma de `openssl rand -hex 32`.
+    if printf '%s' "$conteudo" | grep -qE '(^|[^0-9a-fA-F])[0-9a-f]{64}([^0-9a-fA-F]|$)'; then
+        vermelho "  $arquivo — hexadecimal de 64 caracteres (formato de segredo gerado)"
+        problemas=$((problemas + 1)); continue
+    fi
+done <<< "$arquivos"
+
+if [ "$problemas" -gt 0 ]; then
+    vermelho ""
+    vermelho "COMMIT RECUSADO: $problemas arquivo(s) com cara de credencial."
+    vermelho ""
+    vermelho "Se for segredo de verdade: tire do stage (git restore --staged <arquivo>)"
+    vermelho "e do disco. NAO use --no-verify para contornar — foi assim que dois"
+    vermelho "dumps do .env entraram no repositorio em 2026-09-22."
+    vermelho ""
+    vermelho "Se for falso positivo (modelo, senha de dev local, hash de lockfile),"
+    vermelho "ajuste a regra em .githooks/pre-commit em vez de pular a trava."
+    exit 1
+fi
+exit 0
