@@ -44,6 +44,8 @@ class AtualizacaoDeProjeto(ModeloDaApi):
     mudar. `ativo` e os demais campos sao auditados como acoes distintas
     (ver `services/projetos.py::atualizar_dados` vs `definir_ativo`) — e
     possivel mandar os dois juntos no mesmo request.
+
+    `descricao: null` explicito limpa a descricao; omitir o campo nao mexe.
     """
 
     nome: str | None = Field(default=None, min_length=1, max_length=200)
@@ -94,7 +96,9 @@ class AtualizacaoDeCiclo(ModeloDaApi):
     """Todos opcionais (PATCH parcial). A combinacao final de datas e
     conferida no servico, nao aqui — um request so com `data_fim` nao tem
     como saber, sozinho, se o resultado respeita `data_fim >= data_inicio`
-    contra o `data_inicio` que ja esta salvo."""
+    contra o `data_inicio` que ja esta salvo. O mesmo vale para `status`: a
+    transicao permitida depende do status atual (maquina de estados no
+    servico)."""
 
     data_inicio: date | None = None
     data_fim: date | None = None

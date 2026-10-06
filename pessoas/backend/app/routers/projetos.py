@@ -5,6 +5,7 @@ Permissoes, da tabela de `specs/002-projetos-e-ciclos/spec.md`:
 | Recurso           | admin | coordenacao | educador | psicologo |
 |-------------------|-------|-------------|----------|-----------|
 | Projetos e ciclos | CRUD* | CRUD*       | leitura  | leitura   |
+| Dias de atividade | CRUD  | CRUD        | leitura  | leitura   |
 
 `CRUD*` e "CRUD sem excluir", literal: nao existe rota de exclusao, e a role
 de banco nao tem `DELETE` em `projeto` nem em `ciclo`.
@@ -110,12 +111,21 @@ def atualizar_projeto(
 ) -> ProjetoNaLista:
     # `ativo` e os demais campos sao duas acoes de auditoria distintas
     # (ver services/projetos.py) — podem vir juntas no mesmo PATCH.
-    campos = dados.model_dump(exclude={"ativo"}, exclude_unset=True)
+    # Campos passados um a um, nao `**model_dump()`: um campo novo no schema
+    # sem par no servico seria TypeError (500) em vez de erro de tipo no mypy.
+    enviados = dados.model_fields_set - {"ativo"}
     try:
         projeto: Projeto | None = None
-        if campos:
+        if enviados:
             projeto, _mudou = servico.atualizar_dados(
-                db, autor_id=usuario.id, projeto_id=projeto_id, **campos
+                db,
+                autor_id=usuario.id,
+                projeto_id=projeto_id,
+                nome=dados.nome,
+                tipo=dados.tipo,
+                eixo_atuacao_id=dados.eixo_atuacao_id,
+                # `null` explicito limpa; ausente nao mexe.
+                descricao=dados.descricao if "descricao" in enviados else servico.NAO_ENVIADO,
             )
         if dados.ativo is not None:
             projeto, _mudou = servico.definir_ativo(
@@ -242,9 +252,36 @@ def atualizar_ciclo(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"codigo": "ciclo_invalido", "mensagem": str(erro)},
         ) from None
+    except servico.TransicaoDeStatusInvalida as erro:
+        # 409, mesmo criterio de usuarios.py: o pedido e valido, o estado
+        # atual do ciclo e que nao permite.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"codigo": "transicao_de_status_invalida", "mensagem": str(erro)},
+        ) from None
     db.commit()
     db.refresh(ciclo)
     return CicloNaLista.model_validate(ciclo)
+
+
+@router.get("/ciclos/{ciclo_id}/dias-de-atividade", response_model=list[DiaAtividadeNaLista])
+def listar_dias_atividade(
+    ciclo_id: int,
+    _: UsuarioLogado,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[DiaAtividadeNaLista]:
+    """Leitura da grade para todos os papeis (tabela da spec 002). Lista
+    curta e fechada (no maximo alguns horarios por semana), sem paginacao —
+    mesmo formato de resposta do PUT, para o frontend preencher o formulario
+    com o que recebe aqui e devolver no PUT."""
+    try:
+        dias = servico.listar_dias_atividade(db, ciclo_id=ciclo_id)
+    except servico.CicloNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"codigo": "ciclo_nao_encontrado", "mensagem": "Ciclo nao encontrado."},
+        ) from None
+    return [DiaAtividadeNaLista.model_validate(d) for d in dias]
 
 
 @router.put(
@@ -272,10 +309,10 @@ def definir_dias_atividade(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"codigo": "ciclo_nao_encontrado", "mensagem": "Ciclo nao encontrado."},
         ) from None
-    except servico.DiaAtividadeDuplicado as erro:
+    except servico.DiaAtividadeSobreposto as erro:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"codigo": "dia_atividade_duplicado", "mensagem": str(erro)},
+            detail={"codigo": "dia_atividade_sobreposto", "mensagem": str(erro)},
         ) from None
     db.commit()
     for dia in dias:

@@ -125,5 +125,5 @@ Mesmo desenho da spec 001, em `app/services/projetos.py` (ainda não escrito):
 ## 7. O que fica para depois
 
 - `matricula` (spec 003/005), `sessao` e `presenca` (spec 004) — dependem de `crianca`.
-- Regra de transição de status do ciclo (quem pode mover `planejado` → `em_execucao` → `encerrado`, e se volta atrás) — a spec só descreve o caminho feliz; a máquina de estados fica para quando houver rota.
+- ~~Regra de transição de status do ciclo~~ — **entrou junto com a rota** (`PATCH /ciclos/{id}`): só para frente e um passo por vez, `planejado` → `em_execucao` → `encerrado`; voltar ou pular dá `409 transicao_de_status_invalida`. Ver `TRANSICOES_DE_STATUS` em `app/services/projetos.py`. Se a MDCA precisar reabrir um ciclo encerrado por engano, isso vira uma ação própria (com motivo auditado e aviso ao financeiro), não um PATCH de status.
 - Ciclo `encerrado` virar somente-leitura (pergunta #5 do contrato): hoje nada impede editar um ciclo encerrado.

@@ -353,6 +353,44 @@ def test_editar_projeto_muda_campos_e_audita_editar(cliente, db, papeis, projeto
     ).scalar_one() == 1
 
 
+def test_descricao_null_explicito_limpa_o_campo_e_audita(cliente, db, papeis, projeto_id):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    cliente.patch(
+        f"/api/v1/projetos/{projeto_id}", json={"descricao": "Turma da tarde"}, headers=cabecalhos
+    )
+
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}", json={"descricao": None}, headers=cabecalhos
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["descricao"] is None
+
+    db.rollback()
+    assert db.execute(
+        text("SELECT descricao FROM pessoas.projeto WHERE id = :i"), {"i": projeto_id}
+    ).scalar_one() is None
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'projeto' AND acao = 'editar' AND entidade_id = :i"
+        ),
+        {"i": projeto_id},
+    ).scalar_one() == 2
+
+
+def test_descricao_ausente_no_patch_nao_mexe_no_campo(cliente, papeis, projeto_id):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    cliente.patch(
+        f"/api/v1/projetos/{projeto_id}", json={"descricao": "Turma da tarde"}, headers=cabecalhos
+    )
+
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}", json={"nome": "Outro nome"}, headers=cabecalhos
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["descricao"] == "Turma da tarde"
+
+
 def test_editar_e_ativo_juntos_geram_duas_auditorias(cliente, db, papeis, projeto_id):
     resposta = cliente.patch(
         f"/api/v1/projetos/{projeto_id}",
@@ -535,6 +573,94 @@ def test_ciclo_inexistente_da_404_no_patch(cliente, papeis):
     assert resposta.status_code == 404
 
 
+def test_status_do_ciclo_anda_planejado_execucao_encerrado_e_audita(
+    cliente, db, papeis, ciclo_id
+):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    for novo in ("em_execucao", "encerrado"):
+        resposta = cliente.patch(
+            f"/api/v1/ciclos/{ciclo_id}", json={"status": novo}, headers=cabecalhos
+        )
+        assert resposta.status_code == 200
+        assert resposta.json()["status"] == novo
+
+    db.rollback()
+    detalhes = (
+        db.execute(
+            text(
+                "SELECT detalhes_json FROM pessoas.log_auditoria "
+                "WHERE entidade = 'ciclo' AND acao = 'editar' AND entidade_id = :i ORDER BY id"
+            ),
+            {"i": ciclo_id},
+        )
+        .scalars()
+        .all()
+    )
+    assert [(d["status_anterior"], d["status"]) for d in detalhes] == [
+        ("planejado", "em_execucao"),
+        ("em_execucao", "encerrado"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("atual", "pedido"),
+    [
+        ("planejado", "encerrado"),  # pular etapa
+        ("em_execucao", "planejado"),  # voltar
+        ("encerrado", "em_execucao"),  # des-encerrar
+        ("encerrado", "planejado"),
+    ],
+)
+def test_transicao_de_status_fora_da_maquina_da_409_e_nao_muda_nada(
+    cliente, db, papeis, ciclo_id, atual, pedido
+):
+    db.execute(
+        text("UPDATE pessoas.ciclo SET status = :s WHERE id = :i"), {"s": atual, "i": ciclo_id}
+    )
+    db.commit()
+
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"status": pedido, "vagas": 99},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 409
+    assert resposta.json()["erro"]["codigo"] == "transicao_de_status_invalida"
+
+    db.rollback()
+    assert tuple(
+        db.execute(
+            text("SELECT status, vagas FROM pessoas.ciclo WHERE id = :i"), {"i": ciclo_id}
+        ).one()
+    ) == (atual, 30)
+    assert db.execute(
+        text(
+            "SELECT count(*) FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND entidade_id = :i"
+        ),
+        {"i": ciclo_id},
+    ).scalar_one() == 0
+
+
+def test_status_igual_ao_atual_nao_e_transicao(cliente, papeis, ciclo_id):
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"status": "planejado"},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["status"] == "planejado"
+
+
+def test_status_desconhecido_da_422(cliente, papeis, ciclo_id):
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"status": "cancelado"},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+
+
 @pytest.mark.parametrize("conta", ["rafael", "marina"])
 def test_quem_so_le_nao_grava_grade_de_dias(cliente, papeis, ciclo_id, conta):
     resposta = cliente.put(
@@ -609,7 +735,83 @@ def test_grade_com_dias_duplicados_no_mesmo_request_da_erro_limpo(cliente, papei
         headers=_cabecalhos(cliente, "carlos"),
     )
     assert resposta.status_code == 400
-    assert resposta.json()["erro"]["codigo"] == "dia_atividade_duplicado"
+    assert resposta.json()["erro"]["codigo"] == "dia_atividade_sobreposto"
+
+
+def test_grade_com_horarios_sobrepostos_no_mesmo_dia_e_recusada(cliente, papeis, ciclo_id):
+    # Inicios diferentes: o UNIQUE do banco nao pegaria, mas viraria duas
+    # sessoes sobrepostas na spec 004.
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 2, "horaInicio": "15:00:00", "horaFim": "18:00:00"},
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+            ]
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "dia_atividade_sobreposto"
+
+
+def test_grade_aceita_horarios_encostados_e_mesmo_horario_em_dias_diferentes(
+    cliente, papeis, ciclo_id
+):
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+                {"diaSemana": 2, "horaInicio": "17:00:00", "horaFim": "19:00:00"},
+                {"diaSemana": 4, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+            ]
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 200
+    assert len(resposta.json()) == 3
+
+
+@pytest.mark.parametrize("conta", ["carlos", "ana", "rafael", "marina"])
+def test_todo_papel_le_grade_de_dias_em_ordem(cliente, papeis, ciclo_id, conta):
+    gravacao = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 4, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+                {"diaSemana": 2, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+            ]
+        },
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert gravacao.status_code == 200
+
+    resposta = cliente.get(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", headers=_cabecalhos(cliente, conta)
+    )
+    assert resposta.status_code == 200
+    assert [(d["diaSemana"], d["horaInicio"]) for d in resposta.json()] == [
+        (2, "09:00:00"),
+        (2, "14:00:00"),
+        (4, "09:00:00"),
+    ]
+
+
+def test_ler_grade_de_ciclo_sem_dias_devolve_lista_vazia(cliente, papeis, ciclo_id):
+    resposta = cliente.get(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", headers=_cabecalhos(cliente, "rafael")
+    )
+    assert resposta.status_code == 200
+    assert resposta.json() == []
+
+
+def test_ler_grade_de_ciclo_inexistente_da_404(cliente, papeis):
+    resposta = cliente.get(
+        "/api/v1/ciclos/999999/dias-de-atividade", headers=_cabecalhos(cliente, "rafael")
+    )
+    assert resposta.status_code == 404
 
 
 def test_grade_de_ciclo_inexistente_da_404(cliente, papeis):

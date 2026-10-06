@@ -8,6 +8,7 @@ no banco, inclusive anos depois. Por isso nao existe funcao de exclusao aqui
 0002), entao nem por engano.
 """
 
+import enum
 from datetime import date, time
 
 from sqlalchemy import delete, select
@@ -38,8 +39,33 @@ class CicloInvalido(Exception):
     resultado final fica antes de `data_inicio` que ja estava no banco."""
 
 
-class DiaAtividadeDuplicado(Exception):
+class DiaAtividadeSobreposto(Exception):
     pass
+
+
+class TransicaoDeStatusInvalida(Exception):
+    pass
+
+
+class _NaoEnviado(enum.Enum):
+    """Sentinela de PATCH: distingue "campo nao veio" de "veio `null`". So
+    `descricao` precisa dela — e o unico campo anulavel editavel; nos outros,
+    `None` continua significando "nao mexer"."""
+
+    NAO_ENVIADO = enum.auto()
+
+
+NAO_ENVIADO = _NaoEnviado.NAO_ENVIADO
+
+# Maquina de estados do ciclo (plano.md 002 secao 7). So para frente e um
+# passo por vez: `encerrado` e o gatilho da prestacao de contas do financeiro
+# (CONTRATO-PROJETO-CICLO.md), entao nem "des-encerrar" nem pular direto de
+# `planejado` para `encerrado` sao permitidos.
+TRANSICOES_DE_STATUS: dict[str, frozenset[str]] = {
+    "planejado": frozenset({"em_execucao"}),
+    "em_execucao": frozenset({"encerrado"}),
+    "encerrado": frozenset(),
+}
 
 
 def criar_projeto(
@@ -72,11 +98,13 @@ def atualizar_dados(
     nome: str | None = None,
     tipo: str | None = None,
     eixo_atuacao_id: int | None = None,
-    descricao: str | None = None,
+    descricao: str | None | _NaoEnviado = NAO_ENVIADO,
 ) -> tuple[Projeto, bool]:
     """Edita nome/tipo/eixo/descricao (nunca `ativo` — isso e `definir_ativo`,
     que audita com um verbo proprio e e preservado como esta por
     `test_coordenacao_desativa_projeto_e_gera_auditoria`).
+
+    `descricao=None` limpa o campo; para nao mexer nele, omita (`NAO_ENVIADO`).
 
     Mesma trava de `definir_ativo`, pelo mesmo motivo: ler e comparar sem
     `FOR UPDATE` perde a corrida com uma edicao concorrente.
@@ -100,7 +128,7 @@ def atualizar_dados(
     if eixo_atuacao_id is not None and eixo_atuacao_id != projeto.eixo_atuacao_id:
         projeto.eixo_atuacao_id = eixo_atuacao_id
         mudancas["eixo_atuacao_id"] = eixo_atuacao_id
-    if descricao is not None and descricao != projeto.descricao:
+    if descricao is not NAO_ENVIADO and descricao != projeto.descricao:
         projeto.descricao = descricao
         mudancas["descricao"] = descricao
 
@@ -207,12 +235,25 @@ def atualizar_ciclo(
     schema; `data_fim >= data_inicio` e conferido AQUI, depois de aplicar as
     mudancas sobre o que ja esta salvo — um request so com `data_fim` nao tem
     como, sozinho, saber se o resultado ainda respeita o `data_inicio`
-    antigo (plano.md 2.2, `ck_ciclo_vigencia`)."""
+    antigo (plano.md 2.2, `ck_ciclo_vigencia`).
+
+    `status` so anda conforme `TRANSICOES_DE_STATUS` — a conferencia usa o
+    valor travado pelo `FOR UPDATE`, entao duas transicoes concorrentes nao
+    passam as duas a partir do mesmo estado de origem."""
     ciclo = db.execute(
         select(Ciclo).where(Ciclo.id == ciclo_id).with_for_update()
     ).scalar_one_or_none()
     if ciclo is None:
         raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+
+    if (
+        status is not None
+        and status != ciclo.status
+        and status not in TRANSICOES_DE_STATUS[ciclo.status]
+    ):
+        raise TransicaoDeStatusInvalida(
+            f"Ciclo nao pode passar de '{ciclo.status}' para '{status}'."
+        )
 
     mudancas: dict[str, object] = {}
     if data_inicio is not None and data_inicio != ciclo.data_inicio:
@@ -225,6 +266,7 @@ def atualizar_ciclo(
         ciclo.vagas = vagas
         mudancas["vagas"] = vagas
     if status is not None and status != ciclo.status:
+        mudancas["status_anterior"] = ciclo.status
         ciclo.status = status
         mudancas["status"] = status
 
@@ -250,18 +292,30 @@ def definir_dias_atividade(
     plano.md 2.3/2.2/5) e audita **uma vez**, com a grade nova inteira em
     `detalhes_json` — nao uma linha por dia. `dia_semana` 1-7 e
     `hora_fim > hora_inicio` ja vem validados pelo schema, item a item;
-    falta so a duplicata DENTRO do proprio request, que o `UNIQUE` do banco
-    pegaria, mas so depois do INSERT — conferir aqui da um erro de negocio
-    limpo em vez de deixar estourar `IntegrityError` ate o handler generico.
+    falta so a sobreposicao DENTRO do proprio request: dois horarios do mesmo
+    dia que se cruzam (14:00-17:00 e 15:00-18:00) virariam duas sessoes
+    sobrepostas na spec 004. O `UNIQUE (ciclo_id, dia_semana, hora_inicio)`
+    do banco so pega o caso particular de inicio igual, e so depois do
+    INSERT — conferir aqui cobre os dois e da erro de negocio limpo.
+
+    Trava o ciclo com `FOR UPDATE` antes do `DELETE`: com a grade vazia o
+    `DELETE` nao encontra linha e nao toma lock nenhum, entao dois PUTs
+    simultaneos (ou um duplo clique) passariam juntos — ou estourando o
+    `UNIQUE` em 500, ou fundindo as duas grades em silencio. A trava na linha
+    do ciclo serializa a substituicao inteira.
     """
-    if db.get(Ciclo, ciclo_id) is None:
+    ciclo = db.execute(
+        select(Ciclo).where(Ciclo.id == ciclo_id).with_for_update()
+    ).scalar_one_or_none()
+    if ciclo is None:
         raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
 
-    chaves = {(dia_semana, hora_inicio) for dia_semana, hora_inicio, _ in dias}
-    if len(chaves) != len(dias):
-        raise DiaAtividadeDuplicado(
-            "A grade enviada tem dois dias com o mesmo dia da semana e horario de inicio."
-        )
+    ordenados = sorted(dias)
+    for (dia_a, _, fim_a), (dia_b, inicio_b, _) in zip(ordenados, ordenados[1:], strict=False):
+        if dia_a == dia_b and inicio_b < fim_a:
+            raise DiaAtividadeSobreposto(
+                "A grade enviada tem dois horarios que se sobrepoem no mesmo dia da semana."
+            )
 
     db.execute(delete(DiaAtividade).where(DiaAtividade.ciclo_id == ciclo_id))
     novos = [
@@ -284,3 +338,15 @@ def definir_dias_atividade(
         },
     )
     return novos
+
+
+def listar_dias_atividade(db: Session, *, ciclo_id: int) -> list[DiaAtividade]:
+    if db.get(Ciclo, ciclo_id) is None:
+        raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+    return list(
+        db.scalars(
+            select(DiaAtividade)
+            .where(DiaAtividade.ciclo_id == ciclo_id)
+            .order_by(DiaAtividade.dia_semana, DiaAtividade.hora_inicio)
+        ).all()
+    )
