@@ -38,6 +38,24 @@ ALTER ROLE pessoas_backup CONNECTION LIMIT 1;
 ALTER ROLE pessoas_backup SET idle_in_transaction_session_timeout = '60s';
 ALTER ROLE pessoas_app SET idle_in_transaction_session_timeout = '30s';
 
+-- Role de runtime do módulo financeiro. Criada aqui (e não só no Supabase)
+-- porque a migration 0007 do módulo pessoas concede leitura a ela — e uma
+-- migration que falha por role inexistente para o `alembic upgrade head` do
+-- banco local e do CI. Senha fixa, mesmo critério das outras: banco local,
+-- dado fictício, nunca sai da máquina.
+--
+-- O módulo financeiro cria as próprias tabelas no schema `financeiro`; aqui
+-- só existe a role, para o GRANT da 0007 ter a quem conceder.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'financeiro_app') THEN
+        CREATE ROLE financeiro_app WITH LOGIN PASSWORD 'financeiro_app_dev';
+    END IF;
+END
+$$;
+GRANT USAGE ON SCHEMA financeiro TO financeiro_app;
+ALTER ROLE financeiro_app SET idle_in_transaction_session_timeout = '30s';
+
 -- Marca de banco descartável. A suíte de testes (pessoas/backend/tests/conftest.py)
 -- se recusa a rodar — e portanto a dar TRUNCATE — em banco sem esta marca.
 -- Estar em localhost não basta: o teste de restauração de backup manda restaurar

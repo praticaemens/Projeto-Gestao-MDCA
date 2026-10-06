@@ -24,7 +24,7 @@ Os dois backends servem **o mesmo frontend**. Divergir aqui obriga a tela a trat
 - Datas em UTC, ISO 8601.
 - `GET`, `POST`, `PATCH`. `DELETE` é exceção que a spec justifica.
 
-## 3. Como este módulo autentica — **decisão em aberto, bloqueia a primeira rota**
+## 3. Como este módulo autentica — **decidido em 2026-10-06: opção B**
 
 O login é **um só** para o sistema inteiro, e ele mora no módulo pessoas: as tabelas `usuario`, `papel` e `usuario_papel` estão no schema `pessoas`, e é o backend de lá que emite o JWT. Este módulo precisa então descobrir *quem* é o portador de um token que ele não emitiu. Há dois caminhos, e eles têm custos diferentes:
 
@@ -38,7 +38,23 @@ O login é **um só** para o sistema inteiro, e ele mora no módulo pessoas: as 
 - A favor: sem chamada HTTP, sem depender do outro serviço estar acordado. Revogação continua imediata.
 - Contra: **os dois pontos precisam de acordo formal.** Compartilhar o `JWT_SECRET` significa que um vazamento de um lado compromete o outro; e ler `pessoas.usuario` **amplia a superfície do contrato**, que hoje permite apenas `pessoas.projeto` e `pessoas.ciclo`. Mudança no `CONTRATO-PROJETO-CICLO.md` exige PR revisado por alguém de cada time.
 
-**Nada foi decidido.** Enquanto não for, este módulo não expõe rota de domínio — só o `/saude`, que não precisa de autenticação.
+**Decidido: opção B.** O fator foi o *cold start* do plano gratuito do Render: na opção A, a primeira requisição do dia empilharia dois despertares de 30 a 60 s, e o portal financeiro cairia junto sempre que o backend de pessoas caísse — por um motivo que não é dele.
+
+O que já está feito do lado de pessoas (migration `0007`, aplicada no Supabase em 2026-10-06):
+
+- role **`financeiro_app`** com `USAGE` em `pessoas` e `SELECT` em `projeto` e `ciclo`;
+- `SELECT` **por coluna** em `pessoas.usuario` — só `id`, `nome`, `email`, `ativo`. **`senha_hash` está fora**, e há asserção de catálogo que falha se alguém conceder;
+- `SELECT` em `usuario_papel` e `papel`;
+- nenhuma escrita, e nada de `log_auditoria`, `organizacao`, `eixo_atuacao` ou `limite_login`.
+
+O que falta **deste lado**, e é o primeiro código de autenticação a escrever aqui:
+
+1. `JWT_SECRET` nas variáveis do serviço no Render — **o mesmo valor** do serviço de pessoas. Rotação agora troca nos dois.
+2. `app/auth/jwt.py` — validar assinatura com `algorithms=["HS256"]` fixo (sem a lista, a biblioteca aceita o algoritmo declarado dentro do próprio token) e ler só o `sub`.
+3. `app/auth/dependencies.py` — com o `sub`, uma consulta a `pessoas.usuario` + `usuario_papel` + `papel`: 401 se `ativo = false`, 403 se o papel não permite. **Ler a cada requisição**, não cachear: é o que mantém a revogação de acesso imediata.
+4. Os papéis do financeiro (Diretoria, Tesouraria, Coordenador, Admin) não são os de `pessoas.papel`. Como os dois convivem é decisão deste time — o caminho natural é uma tabela de mapeamento no schema `financeiro`, que é dele.
+
+O código de pessoas serve de referência direta: `pessoas/backend/app/auth/`.
 
 ## 4. Convenções
 
