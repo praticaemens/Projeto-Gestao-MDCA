@@ -101,7 +101,7 @@ Foi o que aconteceu em 2026-10-06. O sintoma é específico: `/saude` responde, 
 
 | `/saude/banco` diz | Causa provável |
 |---|---|
-| `OperationalError` | `DATABASE_URL` errada. No pooler do Supabase o usuário é **`financeiro_app.<project-ref>`**, não `financeiro_app` — sem o sufixo, a autenticação falha. Senha errada dá o mesmo erro |
+| `OperationalError` | Rode `python -m scripts.valida_conexao` da sua máquina com a mesma URL: isola Render de Supabase. `DATABASE_URL` errada. No pooler do Supabase o usuário é **`financeiro_app.<project-ref>`**, não `financeiro_app` — sem o sufixo, a autenticação falha. Senha errada dá o mesmo erro |
 | `OperationalError` com "Network is unreachable" no log | Está usando a **Direct connection** (`db.<ref>.supabase.co`), que só resolve em IPv6. Tem de ser o **Session pooler** |
 | `InsufficientPrivilege` | Falta `GRANT`. Rode `pessoas/backend/scripts/testa_privilegios.py` do lado de pessoas: ele confere a superfície do contrato pelo catálogo |
 | `banco: ok` mas com a role errada em `usuario` | A `DATABASE_URL` é de outro módulo. O `config.py` recusa role `pessoas_*`, mas não adivinha as outras |

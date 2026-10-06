@@ -101,6 +101,15 @@ Use a `financeiro_app` mesmo em desenvolvimento, não o superusuário local: é 
 >
 > Copie **só o `JWT_SECRET`**, variável por variável.
 
+**Conferindo a credencial do banco sem imprimir nada dela:**
+
+```bash
+cd financeiro/backend
+python -m scripts.valida_conexao
+```
+
+Ele lê a `.env` pelo mesmo caminho da aplicação, confere a forma da URL, tenta conectar e diz OK ou FALHOU — nunca o usuário, a senha, o host nem a mensagem da exceção. Serve também para testar a credencial **de produção** da sua máquina: se falhar aqui e no Render, o problema é a credencial ou o pooler; se funcionar aqui e falhar lá, é a variável no painel.
+
 **Conferindo que está de pé:**
 
 ```bash
