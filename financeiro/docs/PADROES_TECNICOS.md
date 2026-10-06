@@ -47,12 +47,20 @@ O que já está feito do lado de pessoas (migration `0007`, aplicada no Supabase
 - `SELECT` em `usuario_papel` e `papel`;
 - nenhuma escrita, e nada de `log_auditoria`, `organizacao`, `eixo_atuacao` ou `limite_login`.
 
-O que falta **deste lado**, e é o primeiro código de autenticação a escrever aqui:
+**Implementado em 2026-10-06**, deste lado:
 
-1. `JWT_SECRET` nas variáveis do serviço no Render — **o mesmo valor** do serviço de pessoas. Rotação agora troca nos dois.
-2. `app/auth/jwt.py` — validar assinatura com `algorithms=["HS256"]` fixo (sem a lista, a biblioteca aceita o algoritmo declarado dentro do próprio token) e ler só o `sub`.
-3. `app/auth/dependencies.py` — com o `sub`, uma consulta a `pessoas.usuario` + `usuario_papel` + `papel`: 401 se `ativo = false`, 403 se o papel não permite. **Ler a cada requisição**, não cachear: é o que mantém a revogação de acesso imediata.
-4. Os papéis do financeiro (Diretoria, Tesouraria, Coordenador, Admin) não são os de `pessoas.papel`. Como os dois convivem é decisão deste time — o caminho natural é uma tabela de mapeamento no schema `financeiro`, que é dele.
+- [x] `app/auth/jwt.py` — valida com `algorithms=["HS256"]` fixo (sem a lista, a biblioteca aceita o algoritmo declarado dentro do próprio token) e lê só o `sub`. Nunca levanta por token ruim: expirado, assinado com outra chave ou lixo são todos 401.
+- [x] `app/auth/dependencies.py` — com o `sub`, uma consulta a `pessoas.usuario` + `usuario_papel` + `papel`. 401 se `ativo = false` ou se o usuário não existe; `exige_papeis(...)` devolve 403. **Lê a cada requisição, sem cache** — é o que mantém a revogação de acesso imediata também aqui.
+- [x] `app/routers/contrato.py` — `GET /auth/eu` (diagnóstico: diz de qual lado está o problema quando o login funciona no outro portal e não aqui), `GET /projetos-disponiveis` e `GET /ciclos-disponiveis`, que são o consumo da superfície do contrato.
+- [x] 19 testes, verificados por mutação: tirar a checagem de `ativo`, desligar a verificação de assinatura ou liberar `exige_papeis` derruba um teste cada.
+- [ ] **`JWT_SECRET` nas variáveis do serviço no Render** — o mesmo valor do serviço de pessoas. **Enquanto não estiver lá, a autenticação responde 503** com código `servico_sem_configuracao`, nomeando a variável; `/saude` continua de pé.
+- [ ] Os papéis deste módulo (Diretoria, Tesouraria, Coordenador, Admin) não são os de `pessoas.papel`. Como os dois convivem é decisão deste time — o caminho natural é uma tabela de mapeamento no schema `financeiro`, que é dele.
+
+### Duas decisões de implementação que valem saber
+
+**Nenhum model SQLAlchemy para `pessoas.usuario`.** A consulta é SQL cru. Um model declarado no `Base` deste módulo entraria no `target_metadata` do Alembic, e o autogenerate passaria a querer **criar** `pessoas.usuario` — uma migration do financeiro mexendo no schema do outro time. O filtro de `migrations/env.py` já barraria, mas depender de duas camadas para evitar acidente desse tamanho é pouco.
+
+**`JWT_SECRET` é opcional na configuração**, ao contrário do módulo pessoas, onde é obrigatória. Se fosse obrigatória aqui, o serviço não subiria sem ela — `/saude` cairia, o health check do Render falharia e o deploy seria revertido, com erro que não menciona JWT. Assim o serviço sobe e quem tenta autenticar recebe um 503 que nomeia a variável. Falha fechada, e diagnosticável.
 
 O código de pessoas serve de referência direta: `pessoas/backend/app/auth/`.
 

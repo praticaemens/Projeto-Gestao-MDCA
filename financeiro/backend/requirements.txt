@@ -9,3 +9,8 @@ alembic==1.14.0
 psycopg[binary]==3.2.3
 pydantic==2.10.3
 pydantic-settings==2.6.1
+
+# Valida o token emitido pelo modulo pessoas. MESMO pin do outro modulo de
+# proposito: os dois leem o mesmo token, e divergencia de versao na biblioteca
+# de JWT entre eles e um bug que ninguem vai procurar ali.
+pyjwt==2.10.1

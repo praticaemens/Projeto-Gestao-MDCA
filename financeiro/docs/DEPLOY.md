@@ -69,8 +69,17 @@ Settings → Build & Deploy → Build Filters:
 | `PYTHON_VERSION` | `3.12.14` | não |
 | `CORS_ALLOWED_ORIGINS` | a URL do Cloudflare Pages | não |
 | `DATABASE_URL` | a da role `financeiro_app`, Session pooler | **sim** |
+| `JWT_SECRET` | **o mesmo valor** do serviço de pessoas | **sim** |
 
 **`DATABASE_URL_MIGRATIONS` não entra.** Migration não roda no servidor de aplicação.
+
+**O `JWT_SECRET` é compartilhado com o serviço de pessoas** — é ele que emite o token e este módulo só valida (`../../CONTRATO-PROJETO-CICLO.md`, ampliação de 2026-10-06). Para copiá-lo sem imprimir na tela, no WSL:
+
+```bash
+cd pessoas/backend && grep '^JWT_SECRET=' .env | cut -d= -f2- | tr -d '\n' | clip.exe
+```
+
+Consequência aceita: rotacionar a chave exige trocar nos **dois** serviços do Render. Enquanto ela não estiver aqui, a autenticação responde 503 com código `servico_sem_configuracao` e `/saude` continua respondendo.
 
 O padrão do Render para serviço novo é Python **3.14.3**, e as dependências estão pinadas para 3.12 — sem o `PYTHON_VERSION` o build quebra.
 

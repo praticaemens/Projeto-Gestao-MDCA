@@ -26,6 +26,17 @@ class Settings(BaseSettings):
 
     cors_allowed_origins: str = ""
 
+    # O MESMO valor do serviço de pessoas: é ele que emite o token, e este
+    # módulo só valida (CONTRATO-PROJETO-CICLO.md, ampliação de 2026-10-06).
+    #
+    # Opcional, ao contrário do módulo pessoas, e de propósito: se fosse
+    # obrigatório, o serviço no Render nem subiria enquanto a variável não
+    # existisse — e aí `/saude` cairia, o health check falharia e o deploy
+    # seria revertido, com erro que não menciona JWT. Assim o serviço sobe,
+    # `/saude` responde, e quem tenta autenticar recebe um 503 que nomeia
+    # exatamente a variável que falta. Falha fechada, e diagnosticável.
+    jwt_secret: str | None = None
+
     # O banco Free tem 60 conexoes para os DOIS modulos.
     db_pool_size: int = Field(default=2, ge=1, le=20)
     db_max_overflow: int = Field(default=3, ge=0, le=20)
