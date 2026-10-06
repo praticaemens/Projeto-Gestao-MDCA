@@ -1,0 +1,145 @@
+# .github/workflows/pessoas-ci.yml
+#
+# CI do backend de pessoas. Roda contra um Postgres EFÊMERO criado pelo
+# próprio job — nunca contra o Supabase. A suíte dá TRUNCATE em usuário e
+# auditoria; por isso o tests/conftest.py exige um banco local, em loopback
+# e marcado como descartável.
+#
+# Actions fixadas por SHA (tag é mutável; SHA não), no mesmo padrão de
+# pessoas-backup.yml.
+
+name: pessoas-ci
+
+on:
+  push:
+    paths:
+      - "pessoas/backend/**"
+      - "pessoas/infra/postgres-init/**"
+      - ".github/workflows/pessoas-ci.yml"
+  pull_request:
+    paths:
+      - "pessoas/backend/**"
+      - "pessoas/infra/postgres-init/**"
+      - ".github/workflows/pessoas-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pessoas-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # ATENÇÃO: nada de PGHOST, PGPORT, PGDATABASE, PGHOSTADDR ou PGSERVICE
+    # aqui. O conftest.py aborta a suíte se qualquer uma estiver definida,
+    # porque elas redirecionam a conexão por fora da URL.
+    env:
+      # Mesmo banco (host, porta e nome iguais), usuários diferentes:
+      #   migrations e limpeza dos testes -> dono (postgres)
+      #   aplicação                       -> pessoas_app (sujeito aos GRANTs)
+      DATABASE_URL_MIGRATIONS: postgresql+psycopg://postgres:postgres@localhost:5432/pessoas_ci
+      DATABASE_URL: postgresql+psycopg://pessoas_app:pessoas_app_ci@localhost:5432/pessoas_ci
+
+    defaults:
+      run:
+        working-directory: pessoas/backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # Postgres 17 (mesma versão do Supabase) na rede do próprio runner.
+      # Não usamos "services:" de propósito: lá o banco fica atrás do mapeamento
+      # de porta do Docker, e inet_server_addr() responde o IP interno do
+      # container (172.x), não 127.0.0.1. O conftest.py pergunta isso ao
+      # servidor e recusaria rodar. Com --network host o servidor escuta no
+      # loopback de verdade.
+      - name: Subir Postgres efêmero
+        working-directory: .
+        run: |
+          docker run -d --name pessoas-pg --network host \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=pessoas_ci \
+            postgres:17
+          # -h 127.0.0.1: só fica pronto quando o servidor DEFINITIVO aceita
+          # TCP (o servidor temporário da inicialização só ouve socket unix).
+          for i in $(seq 1 60); do
+            if docker exec pessoas-pg pg_isready -h 127.0.0.1 -U postgres -d pessoas_ci; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Postgres não ficou pronto em 60s"
+          docker logs pessoas-pg
+          exit 1
+
+      # Antes de tudo: sem 01-schemas.sql não existem as roles pessoas_app e
+      # pessoas_backup, e as migrations 0001 e 0005 falham nos GRANT.
+      - name: Preparar banco (roles, schemas, marca descartável)
+        working-directory: pessoas
+        run: |
+          psql_pg() {
+            docker exec -i -e PGPASSWORD=postgres pessoas-pg \
+              psql -h 127.0.0.1 -U postgres -d pessoas_ci -v ON_ERROR_STOP=1 "$@"
+          }
+          psql_pg < infra/postgres-init/01-schemas.sql
+          psql_pg <<'SQL'
+            -- Senha conhecida só neste banco efêmero, para a DATABASE_URL.
+            ALTER ROLE pessoas_app WITH LOGIN PASSWORD 'pessoas_app_ci';
+            -- O conftest.py exige comentário COMEÇANDO com "descartavel:".
+            COMMENT ON DATABASE pessoas_ci IS 'descartavel: CI efêmero do GitHub Actions, a suíte apaga tudo aqui';
+          SQL
+
+      - name: Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version-file: pessoas/backend/pyproject.toml
+          cache: pip
+          cache-dependency-path: pessoas/backend/pyproject.toml
+
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # ---- Os seis passos, nesta ordem ----
+
+      - name: 1. ruff check
+        run: ruff check .
+
+      - name: 2. alembic upgrade head
+        run: alembic upgrade head
+
+      - name: 3. alembic check
+        run: alembic check
+
+      - name: 4. pytest
+        run: pytest
+
+      - name: 5. scripts.testa_privilegios
+        run: python -m scripts.testa_privilegios
+
+      - name: 6. Proibir escrita direta em log_auditoria
+        run: |
+          set +e
+          achados=$(grep -rnEi --include='*.py' \
+            -e 'INSERT[[:space:]]+INTO[[:space:]]+("?[a-z_]+"?\.)?"?log_auditoria' \
+            -e 'insert\([[:space:]]*LogAuditoria' \
+            app/ | grep -v '^app/services/auditoria\.py:')
+          set -e
+          if [ -n "$achados" ]; then
+            echo "::error::Escrita direta em log_auditoria fora de app/services/auditoria.py:"
+            echo "$achados"
+            exit 1
+          fi
+          echo "OK: log_auditoria só é escrita por app/services/auditoria.py"
+
+      - name: Logs do Postgres (só se algo falhou)
+        if: failure()
+        working-directory: .
+        run: docker logs pessoas-pg || true
