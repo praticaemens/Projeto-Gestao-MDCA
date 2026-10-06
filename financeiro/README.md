@@ -84,7 +84,22 @@ eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 
 **Configuração:** copie `backend/.env.example` para `backend/.env` e preencha. O `.env` nunca vai para o git.
 
-> A role `financeiro_app` ainda **não existe** no Supabase, e a do banco local também não — o `infra/postgres-init/01-schemas.sql` só cria as de `pessoas`. Para desenvolver local hoje, aponte `DATABASE_URL` para o superusuário local; para o Supabase, veja `docs/DEPLOY.md` §1.
+Para o banco local, a role `financeiro_app` já é criada pelo `infra/postgres-init/01-schemas.sql`:
+
+```
+DATABASE_URL=postgresql+psycopg://financeiro_app:financeiro_app_dev@127.0.0.1:54329/mdca
+DATABASE_URL_MIGRATIONS=postgresql+psycopg://dono:dono_dev@127.0.0.1:54329/mdca
+```
+
+Use a `financeiro_app` mesmo em desenvolvimento, não o superusuário local: é o que faz um erro de privilégio aparecer na sua máquina em vez de só em produção.
+
+> ### Nunca copie o `.env` do módulo pessoas
+>
+> O `JWT_SECRET` está lá e é **o único valor compartilhado** entre os dois módulos — mas o `.env` de pessoas também tem a `DATABASE_URL` da role `pessoas_app` (que **escreve** em criança, família e atendimento) e a `DATABASE_URL_MIGRATIONS`, que é a role **dona de todas as tabelas de `pessoas`**. Nesse serviço, uma falha com essa credencial lê `senha_hash` e altera `log_auditoria`, que a RN14 diz que ninguém pode.
+>
+> A migration `0007` do módulo pessoas existe justamente para este serviço **não** ter esse poder. Copiar o `.env` entregaria o que ela nega — e por isso o `app/core/config.py` **recusa subir** se a `DATABASE_URL` conectar como qualquer role `pessoas_*`.
+>
+> Copie **só o `JWT_SECRET`**, variável por variável.
 
 **Conferindo que está de pé:**
 

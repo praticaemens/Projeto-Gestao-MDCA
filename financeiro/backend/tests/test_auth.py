@@ -165,3 +165,25 @@ def test_este_modulo_nao_consegue_escrever_em_pessoas():
         with pytest.raises(ProgrammingError) as erro:
             c.execute(text("UPDATE pessoas.projeto SET ativo = false WHERE false"))
         assert erro.value.orig.sqlstate == "42501"  # insufficient_privilege
+
+
+def test_config_recusa_credencial_do_modulo_pessoas():
+    """Trava contra copiar o `.env` de pessoas inteiro — tentacao real, porque
+    o JWT_SECRET esta nele. A role de la tem escrita em dado de crianca."""
+    from app.core.config import Settings
+
+    base = {
+        "environment": "local",
+        "jwt_secret": SEGREDO,
+        "database_url_migrations": "postgresql+psycopg://dono:x@127.0.0.1:54329/mdca",
+    }
+    for usuario in ("pessoas_app", "pessoas_backup"):
+        with pytest.raises(ValueError, match="modulo pessoas"):
+            Settings(
+                **base | {"database_url": f"postgresql+psycopg://{usuario}:x@127.0.0.1:54329/mdca"}
+            )
+
+    # E o caminho legitimo continua passando.
+    assert Settings(
+        **base | {"database_url": "postgresql+psycopg://financeiro_app:x@127.0.0.1:54329/mdca"}
+    ).database_url.startswith("postgresql")

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
+from sqlalchemy.engine import make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ARQUIVO_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -51,6 +52,32 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _conferir(self) -> "Settings":
+        # Trava contra o erro mais facil de cometer aqui: copiar o `.env` do
+        # modulo pessoas inteiro, porque o JWT_SECRET esta nele. O
+        # `DATABASE_URL` de la conecta como `pessoas_app`, que tem ESCRITA em
+        # crianca, familia e atendimento; e o `DATABASE_URL_MIGRATIONS` e a
+        # role DONA de todas as tabelas de `pessoas` — com ela, uma falha
+        # neste servico le `senha_hash` e altera `log_auditoria`, que a RN14
+        # diz que ninguem pode.
+        #
+        # A migration 0007 do modulo pessoas existe exatamente para este
+        # servico NAO ter esse poder (GRANT por coluna, somente leitura,
+        # `senha_hash` de fora). Copiar o `.env` entregaria o que ela nega.
+        #
+        # O JWT_SECRET e o UNICO valor compartilhado entre os dois modulos.
+        for variavel, url in (
+            ("DATABASE_URL", self.database_url),
+            ("DATABASE_URL_MIGRATIONS", self.database_url_migrations),
+        ):
+            usuario = (make_url(url).username or "") if url else ""
+            if usuario.startswith("pessoas_") or usuario == "pessoas":
+                raise ValueError(
+                    f"{variavel} conecta como '{usuario}', que e role do modulo pessoas. "
+                    "Este modulo usa `financeiro_app`. Copiar o .env de pessoas para ca "
+                    "anula a separacao de privilegio da migration 0007 — ver "
+                    "../../CONTRATO-PROJETO-CICLO.md."
+                )
+
         if self.database_url_migrations and self.database_url == self.database_url_migrations:
             # Rodar a aplicacao com a role dona das tabelas anula a separacao
             # de privilegio: uma falha na aplicacao passa a poder apagar
