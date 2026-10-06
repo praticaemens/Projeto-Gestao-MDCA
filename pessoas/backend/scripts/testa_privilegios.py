@@ -135,6 +135,98 @@ def _confere_role_de_backup(placar: Placar, conn: Connection) -> None:
     )
 
 
+def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
+    """A fronteira com o outro modulo, conferida pelo catalogo (migration 0007).
+
+    O `CONTRATO-PROJETO-CICLO.md` promete que `financeiro_app` le `projeto` e
+    `ciclo`, mais o minimo de `usuario`/`papel` para autenticar — e NADA mais.
+    As assercoes negativas sao o ponto: um GRANT amplo feito no SQL Editor
+    "para desbloquear rapido" nao apareceria em nenhum outro teste.
+    """
+    if not conn.execute(text("SELECT to_regrole('financeiro_app') IS NOT NULL")).scalar():
+        placar.marca(False, "role financeiro_app existe (pre-requisito da 0007)")
+        return
+
+    placar.marca(
+        bool(conn.execute(text("SELECT has_schema_privilege('financeiro_app','pessoas','USAGE')")).scalar()),
+        "financeiro_app tem USAGE em pessoas (sem isto, GRANT de tabela nao serve)",
+    )
+
+    for tabela in ("projeto", "ciclo"):
+        placar.marca(
+            bool(conn.execute(
+                text("SELECT has_table_privilege('financeiro_app','pessoas.'||:t,'SELECT')"),
+                {"t": tabela},
+            ).scalar()),
+            f"financeiro_app le pessoas.{tabela} (superficie do contrato)",
+        )
+
+    # `senha_hash` fora do GRANT e o que torna a opcao B de autenticacao
+    # aceitavel: backend do financeiro comprometido nao le hash da equipe.
+    placar.marca(
+        not conn.execute(text(
+            "SELECT has_column_privilege('financeiro_app','pessoas.usuario','senha_hash','SELECT')"
+        )).scalar(),
+        "financeiro_app NAO le usuario.senha_hash",
+    )
+
+    # LISTA DE PERMITIDOS sobre o catalogo, nao lista de proibidos.
+    #
+    # A versao anterior conferia quatro tabelas nominalmente
+    # (`log_auditoria`, `organizacao`, `eixo_atuacao`, `limite_login`). O
+    # problema: quando a spec 003 criar `crianca`, `familia` e
+    # `atendimento_conteudo`, um `GRANT SELECT ON ALL TABLES IN SCHEMA pessoas`
+    # — exatamente o "desbloquear rapido" que esta funcao existe para pegar —
+    # exporia dado de crianca e a suite continuaria verde, porque as tabelas
+    # novas nao estavam na lista.
+    #
+    # Invertido: SO estas podem ser legiveis, e qualquer outra que apareca no
+    # schema, hoje ou daqui a tres specs, reprova sozinha.
+    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel"}
+    excesso = conn.execute(
+        text(
+            """
+            SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+              SELECT relname, oid FROM pg_class
+              WHERE relnamespace = 'pessoas'::regnamespace AND relkind IN ('r','p')
+              OFFSET 0
+            ) t
+            WHERE has_any_column_privilege('financeiro_app', oid, 'SELECT')
+              AND relname <> ALL(:legiveis)
+            """
+        ),
+        {"legiveis": sorted(legiveis)},
+    ).scalar()
+    placar.marca(
+        excesso is None,
+        f"financeiro_app NAO le nada alem da superficie do contrato ({excesso or 'nada a mais'})",
+    )
+
+    # Somente leitura, em tudo. Mesma barreira de otimizacao (OFFSET 0) do
+    # teste da role de backup — sem ela a consulta estoura em outros relkinds.
+    #
+    # INSERT/UPDATE/REFERENCES por COLUNA (um GRANT por coluna nao aparece no
+    # privilegio de tabela); DELETE por TABELA, porque `DELETE` nao existe como
+    # privilegio de coluna no Postgres — passar 'DELETE' para
+    # has_any_column_privilege estoura com "unrecognized privilege type".
+    escrita = conn.execute(
+        text(
+            """
+            SELECT count(*) FROM (
+              SELECT oid FROM pg_class
+              WHERE relnamespace = 'pessoas'::regnamespace AND relkind IN ('r','p')
+              OFFSET 0
+            ) t
+            WHERE has_any_column_privilege('financeiro_app', oid, 'INSERT')
+               OR has_any_column_privilege('financeiro_app', oid, 'UPDATE')
+               OR has_any_column_privilege('financeiro_app', oid, 'REFERENCES')
+               OR has_table_privilege('financeiro_app', oid, 'DELETE')
+            """
+        )
+    ).scalar()
+    placar.marca(escrita == 0, f"financeiro_app sem escrita em pessoas ({escrita} tabela(s))")
+
+
 def _confere_catalogo(placar: Placar, conn: Connection) -> None:
     """Regras que valem para QUALQUER tabela do schema, inclusive as que
     specs futuras criarem. Sem isto, a protecao da 0004 depende de alguem
@@ -421,6 +513,7 @@ def main() -> int:
 
         _confere_catalogo(placar, conn)
         _confere_role_de_backup(placar, conn)
+        _confere_role_do_financeiro(placar, conn)
         tx.rollback()
 
     print(f"\n{'TODOS OK' if not placar.falhas else f'{placar.falhas} FALHA(S)'}")

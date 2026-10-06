@@ -78,3 +78,30 @@ describe("nenhum dado mockado no frontend", () => {
     expect(forasteiros).toEqual([]);
   });
 });
+
+describe(".env.production só pode ter configuração pública", () => {
+  const ARQUIVO = join(process.cwd(), ".env.production");
+
+  /**
+   * Este arquivo e versionado de proposito (a URL da API publica), e e por
+   * isso que ele precisa de guarda: um `.env` versionado e o lugar mais
+   * natural do mundo para alguem colar um segredo sem pensar.
+   */
+  const linhas = () =>
+    readFileSync(ARQUIVO, "utf8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+
+  it("toda variável começa com VITE_", () => {
+    const fora = linhas().filter((l) => !l.startsWith("VITE_"));
+    expect(fora).toEqual([]);
+  });
+
+  it("nenhum valor parece segredo", () => {
+    const suspeitas = linhas().filter((l) =>
+      /postgres(ql)?:\/\/|[0-9a-f]{32,}|secret|senha|password|token|_key/i.test(l),
+    );
+    expect(suspeitas).toEqual([]);
+  });
+});

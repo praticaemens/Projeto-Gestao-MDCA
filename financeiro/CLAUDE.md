@@ -2,7 +2,7 @@
 
 Monorepo com dois módulos independentes: `pessoas/` e `financeiro/` (aqui). Se você chegou da raiz, releia o `CLAUDE.md` de lá primeiro.
 
-> **Este esqueleto foi escrito em 2026-09-30 por quem mantém o módulo `pessoas`**, para o módulo financeiro ter a mesma forma e não precisar reinventar infraestrutura. O domínio — lançamento, rubrica, prestação de contas — é **inteiramente deste time**, e não há nada dele aqui. A stack pode ser trocada: ver `docs/PADROES_TECNICOS.md`.
+> **Este esqueleto foi escrito em 2026-09-30 por quem mantém o módulo `pessoas`**, para o módulo financeiro ter a mesma forma e não precisar reinventar infraestrutura. O domínio — lançamento, rubrica, prestação de contas — é **inteiramente deste time**, e não há nada dele aqui. A stack foi fechada em **FastAPI** em 2026-10-02 (`docs/PADROES_TECNICOS.md` §1).
 
 ## Regra de fronteira com o módulo pessoas
 

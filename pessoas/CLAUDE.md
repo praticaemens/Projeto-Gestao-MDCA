@@ -12,6 +12,7 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 
 - **Não escreva código sem spec aprovada** em `specs/`. Se pedirem implementação sem spec, ofereça escrever a spec primeiro (modelo em `CONTEXTO_MDCA.md` §11.4).
 - **Não invente regra de negócio.** Caso não coberto pela spec vira "Pergunta em aberto" — não vira suposição.
+- **Ative a trava de segredo no seu clone:** `git config core.hooksPath .githooks`. O git não liga hooks sozinho, e sem ela um `git add -A` leva `.env` para o repositório — já aconteceu (2026-09-22). `infra/varre-segredos.sh` acha o que já entrou.
 - **Nunca** dado real da MDCA em dev/teste — só dados fictícios. **Nunca** endpoint sem autenticação. **Nunca** bucket público. **Nunca** commitar `.env`/segredo. **Nunca** logar dado pessoal (nome, endereço, documento) em log de aplicação (stdout, exceções). `log_auditoria` é exceção deliberada e controlada a essa regra — ver constituição §1.
 - Autorização é sempre verificada no **backend**, nunca só escondendo botão no frontend. Revogação de acesso é imediata: toda rota confere `usuario.ativo` a cada requisição, não só na emissão do token.
 - Toda escrita relevante gera **auditoria** (RN09): quem, o quê, quando. **Exceção:** auditoria de `atendimento_conteudo` nunca inclui o texto do atendimento, só o metadado (RN08) — nem para `admin`.

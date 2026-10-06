@@ -92,13 +92,21 @@ export default function LoginPage() {
 }
 
 /**
- * Credencial errada e e-mail inexistente devolvem a MESMA frase —
- * diferenciar as duas transforma o login numa consulta de quem trabalha aqui.
+ * Credencial errada e e-mail inexistente devolvem a MESMA frase — diferenciar
+ * as duas transforma o login numa consulta de quem trabalha aqui.
+ *
+ * Mas **só se chama de credencial errada o que o backend disse ser**. Antes,
+ * qualquer falha caía nessa mensagem: numa configuração errada de ambiente, a
+ * tela acusava a senha de quem estava tentando entrar, e o problema real
+ * ficava escondido. Foi exatamente o que aconteceu em 2026-10-01, quando o
+ * `VITE_API_URL` não entrou no build e o app passou a chamar a si mesmo.
  */
 function mensagemDeFalha(erro: unknown): string {
-  if (erro instanceof ErroDaApi) {
-    if (erro.excedeuTentativas) return "Muitas tentativas. Espere alguns minutos e tente de novo.";
-    if (erro.codigo === "rede_indisponivel") return erro.message;
+  if (!(erro instanceof ErroDaApi)) return "Não foi possível entrar. Tente de novo em instantes.";
+  if (erro.excedeuTentativas) return "Muitas tentativas. Espere alguns minutos e tente de novo.";
+  if (erro.codigo === "credenciais_invalidas") return "E-mail ou senha incorretos.";
+  if (erro.codigo === "rede_indisponivel" || erro.codigo === "resposta_invalida") {
+    return erro.message;
   }
-  return "E-mail ou senha incorretos.";
+  return "Não foi possível entrar. Tente de novo em instantes.";
 }

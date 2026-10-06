@@ -69,8 +69,17 @@ Settings → Build & Deploy → Build Filters:
 | `PYTHON_VERSION` | `3.12.14` | não |
 | `CORS_ALLOWED_ORIGINS` | a URL do Cloudflare Pages | não |
 | `DATABASE_URL` | a da role `financeiro_app`, Session pooler | **sim** |
+| `JWT_SECRET` | **o mesmo valor** do serviço de pessoas | **sim** |
 
 **`DATABASE_URL_MIGRATIONS` não entra.** Migration não roda no servidor de aplicação.
+
+**O `JWT_SECRET` é compartilhado com o serviço de pessoas** — é ele que emite o token e este módulo só valida (`../../CONTRATO-PROJETO-CICLO.md`, ampliação de 2026-10-06). Para copiá-lo sem imprimir na tela, no WSL:
+
+```bash
+cd pessoas/backend && grep '^JWT_SECRET=' .env | cut -d= -f2- | tr -d '\n' | clip.exe
+```
+
+Consequência aceita: rotacionar a chave exige trocar nos **dois** serviços do Render. Enquanto ela não estiver aqui, a autenticação responde 503 com código `servico_sem_configuracao` e `/saude` continua respondendo.
 
 O padrão do Render para serviço novo é Python **3.14.3**, e as dependências estão pinadas para 3.12 — sem o `PYTHON_VERSION` o build quebra.
 
@@ -80,8 +89,22 @@ O padrão do Render para serviço novo é Python **3.14.3**, e as dependências 
 
 ```bash
 URL=https://mdca-financeiro.onrender.com
-curl -s "$URL/saude"    # {"status":"ok","ambiente":"staging","modulo":"financeiro"}
+curl -s "$URL/saude"          # {"status":"ok","ambiente":"staging","modulo":"financeiro"}
+curl -s "$URL/saude/banco"    # {"banco":"ok","usuario":"financeiro_app"}
 ```
+
+**`/saude` não toca o banco** (de propósito: se o Supabase piscar, derrubar o serviço junto só piora). Quem testa a conexão é o `/saude/banco`, e ele diz **com que role conectou** — fora de produção —, o que pega "configurei a credencial errada" de relance.
+
+### Quando tudo que toca o banco dá 500
+
+Foi o que aconteceu em 2026-10-06. O sintoma é específico: `/saude` responde, `/auth/eu` sem token dá 401, e qualquer coisa que leia o banco dá 500. Nessa ordem, as causas:
+
+| `/saude/banco` diz | Causa provável |
+|---|---|
+| `OperationalError` | Rode `python -m scripts.valida_conexao` da sua máquina com a mesma URL: isola Render de Supabase. `DATABASE_URL` errada. No pooler do Supabase o usuário é **`financeiro_app.<project-ref>`**, não `financeiro_app` — sem o sufixo, a autenticação falha. Senha errada dá o mesmo erro |
+| `OperationalError` com "Network is unreachable" no log | Está usando a **Direct connection** (`db.<ref>.supabase.co`), que só resolve em IPv6. Tem de ser o **Session pooler** |
+| `InsufficientPrivilege` | Falta `GRANT`. Rode `pessoas/backend/scripts/testa_privilegios.py` do lado de pessoas: ele confere a superfície do contrato pelo catálogo |
+| `banco: ok` mas com a role errada em `usuario` | A `DATABASE_URL` é de outro módulo. O `config.py` recusa role `pessoas_*`, mas não adivinha as outras |
 
 ## O serviço dorme
 

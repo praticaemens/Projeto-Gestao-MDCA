@@ -56,11 +56,33 @@ Duas coisas que valem independentemente da divisão:
 
 ## Montando o ambiente
 
+**Primeiro comando depois de clonar, antes de qualquer outro:**
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Isso liga a trava que recusa commit com credencial. O git **não** ativa hooks sozinho ao clonar, então cada pessoa precisa rodar isso uma vez, em cada clone. Sem ela, um `git add -A` distraído leva segredo para o repositório — foi o que aconteceu em 2026-09-22, e o `infra/varre-segredos.sh` existe para achar o que já entrou.
+
+**Python 3.12, e quase nenhuma máquina tem.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O jeito que funcionou aqui — e que não depende de `apt` nem de `sudo` — é o `uv`, que baixa o interpretador sozinho:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh   # instala o uv em ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"              # e acrescente ao seu ~/.bashrc
+
+cd pessoas/backend
+uv venv --python 3.12                             # baixa o 3.12 se não houver
+uv pip install -r requirements-dev.txt
+```
+
+Se a sua máquina **já tiver** o 3.12 instalado, o caminho tradicional também serve:
+
 ```bash
 cd pessoas/backend
-python3.12 -m venv .venv          # 3.12 mesmo: os pins não instalam no 3.14
-.venv/bin/pip install -r requirements-dev.txt
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+Não tente com `python3 -m venv` sem especificar a versão: ele pega o 3.14 e a instalação quebra no `psycopg`/`bcrypt`, com erro de compilação que não menciona versão de Python.
 
 Banco local:
 
@@ -75,6 +97,8 @@ Sem Docker na máquina (comum no WSL):
 eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 ```
 
+> **Se o seu banco local é anterior a 2026-10-06**, ele não tem a role `financeiro_app` e o `alembic upgrade head` para na migration `0007` — o Postgres só executa os scripts de init na **primeira** criação do volume. Rode o `01-schemas.sql` nele (é idempotente), ou `docker compose down -v` para recriar do zero. A própria migration diz isso quando acontece.
+
 Os dois caminhos rodam o `infra/postgres-init/01-schemas.sql`, que cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte se recusa a rodar (e a apagar dados) em banco sem essa marca.
 
 Depois, `.env`: copie `backend/.env.example` para `backend/.env` e preencha. Ele **não** está no git e nunca deve estar. Para desenvolvimento local os valores do exemplo já servem; para apontar no Supabase, `PADROES_TECNICOS.md` §6 e `RUNBOOK_PROJETO_NOVO.md`.
@@ -84,7 +108,7 @@ Conferindo que está tudo de pé:
 ```bash
 cd pessoas/backend
 .venv/bin/alembic upgrade head
-.venv/bin/pytest -q                       # 174 testes
+.venv/bin/pytest -q                       # 242 testes
 .venv/bin/python -m scripts.testa_privilegios
 .venv/bin/python -m scripts.valida_ambiente
 ```

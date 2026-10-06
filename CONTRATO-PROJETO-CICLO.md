@@ -38,7 +38,7 @@ Os dois módulos são independentes (schema próprio, backend próprio, time pr�
 
 ## Mecanismo técnico
 
-Mesma instância Postgres (`docker-compose.yml` na raiz local; um projeto Supabase só em staging/produção), schemas `pessoas` e `financeiro` separados. `financeiro` lê `pessoas.projeto`/`pessoas.ciclo` via FK entre schemas ou consulta direta, com uma **role de banco somente leitura**, concedida (`GRANT SELECT`) apenas nessas duas tabelas — nunca acesso amplo ao schema `pessoas` inteiro (lá moram `crianca`, `familia`, `atendimento_conteudo`, dados protegidos por LGPD/ECA que o financeiro não tem motivo para ver). Esse GRANT é gerenciado por uma migration do módulo pessoas, revisada com atenção redobrada por afetar outro módulo.
+Mesma instância Postgres (`docker-compose.yml` na raiz local; um projeto Supabase só em staging/produção), schemas `pessoas` e `financeiro` separados. `financeiro` lê `pessoas.projeto`/`pessoas.ciclo` via FK entre schemas ou consulta direta, com uma **role de banco somente leitura** — **`financeiro_app`**, criada em 2026-10-06 —, concedida (`GRANT SELECT`) apenas nessas duas tabelas (mais a leitura mínima de conta descrita na ampliação de 2026-10-06) — nunca acesso amplo ao schema `pessoas` inteiro (lá moram `crianca`, `familia`, `atendimento_conteudo`, dados protegidos por LGPD/ECA que o financeiro não tem motivo para ver). Esse GRANT é gerenciado por uma migration do módulo pessoas, revisada com atenção redobrada por afetar outro módulo — hoje a **`0007_leitura_do_financeiro.py`**.
 
 > **Limite honesto desta fronteira, encontrado em revisão adversarial (2026-09-08) — precisa de decisão dos dois times.** Tudo descrito acima restringe a *role de aplicação* do financeiro. Mas um projeto Supabase tem **uma única role administrativa** (`postgres`), e o time do financeiro precisa dela para rodar as próprias migrations no schema `financeiro`. Essa é a mesma role que é **dona de todas as tabelas de `pessoas`**. Consequência direta, hoje: o time financeiro tem leitura e escrita irrestritas sobre todo dado de criança e família, e pode alterar `log_auditoria` (o que RN14 diz que ninguém pode) — não por má-fé, por topologia.
 >
@@ -57,6 +57,26 @@ Mesma instância Postgres (`docker-compose.yml` na raiz local; um projeto Supaba
 > - **credencial vazada é incidente dos dois times** — rotação em `pessoas/docs/RUNBOOK_ROTACAO.md`, e a senha do `postgres` é a mesma para os dois lados.
 
 Autenticação de aplicação (login humano, RBAC de `admin`/`coordenacao`/etc.) **não é compartilhada** — cada módulo mantém seu próprio `usuario`. Se o backend do financeiro precisar chamar alguma rota HTTP do backend de pessoas no futuro (além do acesso direto ao banco), isso exige um mecanismo de serviço-a-serviço próprio (API key ou client credential), ainda não definido — não inventar um agora sem necessidade concreta.
+
+### Ampliação de 2026-10-06 — leitura mínima de conta, para autenticação
+
+O sistema tem **um login só**, e ele mora no módulo pessoas: `usuario`, `papel` e `usuario_papel` vivem no schema `pessoas`, e é o backend de lá que emite o JWT. O backend do financeiro precisa saber quem é o portador de um token que ele não emitiu.
+
+Duas saídas foram comparadas (`financeiro/docs/PADROES_TECNICOS.md` §3). **Escolhida a validação local do token**, porque a alternativa — o financeiro chamar `GET /api/v1/auth/eu` do pessoas a cada requisição — empilharia dois *cold starts* do plano gratuito do Render (30 a 60 s cada) na primeira requisição do dia, e faria o portal financeiro cair junto quando o backend de pessoas caísse.
+
+Superfície concedida, e nada além:
+
+| Tabela | Colunas | Para quê |
+|---|---|---|
+| `pessoas.usuario` | **só** `id`, `nome`, `email`, `ativo` | identificar quem está logado e recusar acesso revogado no próximo request |
+| `pessoas.usuario_papel` | todas | saber os papéis atuais |
+| `pessoas.papel` | todas | traduzir papel para código |
+
+**`senha_hash` está fora do `GRANT`, por coluna.** É isto que torna a escolha aceitável: mesmo que o backend do financeiro seja comprometido, ele não lê hash de senha da equipe. Há asserção de catálogo verificando isso (`pessoas/backend/scripts/testa_privilegios.py`), e ela falha se alguém conceder.
+
+O que isso **não** concede: nenhuma escrita, em nenhuma tabela de `pessoas`; e nenhum acesso a `log_auditoria` (imutável por RN14), `organizacao`, `eixo_atuacao` ou `limite_login`. Verificado por asserção negativa, porque um `GRANT` amplo feito no SQL Editor "para desbloquear rápido" não apareceria em nenhum outro teste.
+
+**O `JWT_SECRET` passa a ser compartilhado entre os dois serviços.** Consequência aceita: vazamento de um lado compromete os dois. Na prática o procedimento não muda — rotacionar a chave já desloga todo mundo dos dois módulos de qualquer forma (`pessoas/docs/RUNBOOK_ROTACAO.md`), mas agora precisa ser trocada **nos dois serviços do Render**, não só num.
 
 ## O que **não** está nesta superfície, nunca
 
@@ -79,3 +99,6 @@ _(preencher conforme o contrato evoluir: data, o que mudou, quem validou de cada
 | — | Rascunho inicial, unilateral (lado pessoas) | — | — |
 | 2026-09-08 | Trocado Neon por Supabase como provedor do Postgres compartilhado. Mecanismo técnico não muda (mesma instância, mesmos schemas, mesmo GRANT SELECT) — só onde a instância mora | pessoas (a validar) | — |
 | 2026-09-15 | Projeto Supabase recriado em **`us-east-1` (N. Virginia)**, substituindo o de `us-west-2` (sem dado real). Os dois backends fazem deploy em Virginia para ficar ao lado do banco: pessoas no Cloud Run `us-east4`, financeiro no Render/Railway região Virginia. Mecanismo técnico não muda. Motivo em `pessoas/docs/PADROES_TECNICOS.md` §1 | pessoas | acordo repassado verbalmente ao time de pessoas — a formalizar |
+| 2026-10-06 | **Role `financeiro_app` criada** e a superfície do contrato (`projeto`, `ciclo`) finalmente concedida — ela nunca tinha sido, porque dependia de saber o nome da role. **Superfície ampliada** com leitura mínima de conta para autenticação (`usuario` só em `id`/`nome`/`email`/`ativo`, `usuario_papel`, `papel`), com `senha_hash` deliberadamente fora. Tudo em `pessoas/backend/migrations/versions/0007_leitura_do_financeiro.py`, com asserções positivas e negativas em `scripts/testa_privilegios.py`. **`JWT_SECRET` passa a ser compartilhado entre os dois serviços** | pessoas | Paulo, acumulando os dois papéis — ver nota abaixo |
+
+> **Nota sobre a validação de 2026-10-06.** O contrato pede revisão de alguém de cada time. Nesta data, quem manteve os dois módulos foi a mesma pessoa, então a mudança foi aprovada acumulando os dois papéis. Está registrado assim, e não como "validado pelos dois times", porque não foi isso que aconteceu — e quem ler isto em dezembro precisa saber a diferença.

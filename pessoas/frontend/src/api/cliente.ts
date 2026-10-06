@@ -66,7 +66,23 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
   if (resposta.status === 204) return undefined as T;
 
   const texto = await resposta.text();
-  const dados: unknown = texto ? JSON.parse(texto) : null;
+  let dados: unknown = null;
+  if (texto) {
+    try {
+      dados = JSON.parse(texto);
+    } catch {
+      // Resposta que nao e JSON quase nunca vem da nossa API — vem de um
+      // proxy, de uma pagina de erro, ou de o frontend estar chamando a si
+      // mesmo porque `VITE_API_URL` nao entrou no build (aconteceu em
+      // 2026-10-01). Sem este caso, o `JSON.parse` estoura um SyntaxError
+      // solto e a tela culpa a senha do usuario.
+      throw new ErroDaApi(
+        resposta.status,
+        "resposta_invalida",
+        "O servidor respondeu algo inesperado. Avise quem cuida do sistema.",
+      );
+    }
+  }
 
   if (!resposta.ok) {
     const envelope = dados as Partial<CorpoErro> | null;

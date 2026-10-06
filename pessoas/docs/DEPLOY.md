@@ -160,6 +160,38 @@ curl -s -o /dev/null -w '%{http_code}\n' "$URL/docs"   # 200 em staging, 404 em 
 
 Primeira requisição depois de um tempo parado leva **30 a 60 segundos** — ver abaixo.
 
+## Frontend no Cloudflare Pages
+
+| Campo | Valor |
+|---|---|
+| Projeto | `projeto-gestao-mdca` → `https://projeto-gestao-mdca.pages.dev` |
+| Root directory | `pessoas/frontend` |
+| Build command | `npm run build` |
+| Build output directory | `dist` (relativo ao root directory, **não** `pessoas/frontend/dist`) |
+| Build watch paths → Include | `pessoas/frontend/*` |
+
+**A URL da API vive em `pessoas/frontend/.env.production`, versionado — não no painel.** O Vite lê esse arquivo sozinho no `npm run build`. Em 2026-10-01 a variável ficou só no painel do Cloudflare e **não entrou no build duas vezes seguidas**; configuração que mora só num painel não aparece em revisão de código, não tem histórico, e ninguém descobre que sumiu até o site quebrar. O painel continua podendo sobrescrever, se alguém precisar apontar para outro backend sem mexer no código.
+
+Só variável `VITE_*` e só valor público entram ali: tudo que começa com `VITE_` é gravado dentro do bundle que qualquer visitante baixa. Há teste que falha se outra coisa aparecer no arquivo.
+
+### Use sempre `projeto-gestao-mdca.pages.dev`, nunca a URL com hash
+
+A Cloudflare publica cada deploy em dois endereços: o fixo do projeto e um com o hash do commit (`cbd9858f.projeto-gestao-mdca.pages.dev`). **Só o fixo funciona.**
+
+O `CORS_ALLOWED_ORIGINS` do backend é uma lista exata, e o endereço com hash é outra origem — o navegador bloqueia a chamada e a tela mostra "Não foi possível falar com o servidor", como se o backend estivesse fora do ar. Os dois endereços servem o mesmo arquivo; muda só a origem.
+
+Isso é consequência de uma decisão, não um defeito: aceitar os subdomínios de deploy exigiria curinga no CORS, e num sistema com dado de criança isso é trocar segurança por conveniência. **Passe sempre o endereço fixo para o time.**
+
+**Como conferir que um deploy do frontend deu certo**, sem abrir o navegador:
+
+```bash
+U=https://projeto-gestao-mdca.pages.dev
+curl -s "$U/?cb=$(date +%s)" | grep -oE '/assets/[A-Za-z0-9_-]+\.js'   # tem que ser /assets/, nao /src/main.tsx
+curl -s "$U/assets/ui-XXXX.js" | grep -c 'onrender.com/api/v1'          # tem que ser > 0
+```
+
+A CDN cacheia com força: use `?cb=<timestamp>` ao conferir, senão você olha a versão antiga e conclui a coisa errada.
+
 ## O serviço dorme. Isso é parte do combinado.
 
 O plano gratuito do Render suspende o serviço após **15 minutos** sem requisição, e ele leva de 30 a 60 segundos para voltar. Na prática: a primeira pessoa a abrir o sistema de manhã espera um minuto; o resto do dia é normal.
