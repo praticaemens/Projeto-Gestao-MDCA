@@ -104,3 +104,34 @@ def usuario_de_teste(engine_dono: Engine):
         for usuario_id in criados:
             c.execute(text("DELETE FROM pessoas.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
             c.execute(text("DELETE FROM pessoas.usuario WHERE id = :u"), {"u": usuario_id})
+
+
+@pytest.fixture
+def projeto_de_teste(engine_dono: Engine):
+    """Cria um projeto em `pessoas.projeto` e limpa no finalizador.
+
+    Finalizador, e nao `DELETE` no fim do teste: se a assercao falhar, a
+    linha fica no banco local compartilhado e o proximo teste ve lixo da
+    rodada anterior — esta suite nao tem TRUNCATE proprio.
+    """
+    criados: list[int] = []
+
+    def criar(nome: str = "Projeto de teste do financeiro") -> int:
+        with engine_dono.begin() as c:
+            projeto_id = c.execute(
+                text(
+                    "INSERT INTO pessoas.projeto (nome, tipo, eixo_atuacao_id, ativo) "
+                    "SELECT :n, 'projeto_da_casa', id, true "
+                    "FROM pessoas.eixo_atuacao WHERE codigo = 'educacao' RETURNING id"
+                ),
+                {"n": nome},
+            ).scalar_one()
+        criados.append(projeto_id)
+        return projeto_id
+
+    yield criar
+
+    with engine_dono.begin() as c:
+        for projeto_id in criados:
+            c.execute(text("DELETE FROM pessoas.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
+            c.execute(text("DELETE FROM pessoas.projeto WHERE id = :p"), {"p": projeto_id})

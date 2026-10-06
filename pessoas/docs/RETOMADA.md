@@ -89,6 +89,8 @@ Sem Docker na máquina (comum no WSL):
 eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 ```
 
+> **Se o seu banco local é anterior a 2026-10-06**, ele não tem a role `financeiro_app` e o `alembic upgrade head` para na migration `0007` — o Postgres só executa os scripts de init na **primeira** criação do volume. Rode o `01-schemas.sql` nele (é idempotente), ou `docker compose down -v` para recriar do zero. A própria migration diz isso quando acontece.
+
 Os dois caminhos rodam o `infra/postgres-init/01-schemas.sql`, que cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte se recusa a rodar (e a apagar dados) em banco sem essa marca.
 
 Depois, `.env`: copie `backend/.env.example` para `backend/.env` e preencha. Ele **não** está no git e nunca deve estar. Para desenvolvimento local os valores do exemplo já servem; para apontar no Supabase, `PADROES_TECNICOS.md` §6 e `RUNBOOK_PROJETO_NOVO.md`.

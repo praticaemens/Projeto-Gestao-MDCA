@@ -1,12 +1,13 @@
 """Aplicacao FastAPI do modulo financeiro.
 
-Esqueleto deployavel: sobe, responde `/saude` e devolve erro no mesmo
-envelope do outro modulo. **Nao ha rota de dominio ainda** — lancamento,
-rubrica, prestacao de contas e decisao e spec deste time.
+Autenticacao ligada desde 2026-10-06: valida o token emitido pelo modulo
+pessoas e confere `ativo` e papeis no banco a cada requisicao
+(`app/auth/`, e `docs/PADROES_TECNICOS.md` secao 3).
 
-Autenticacao **nao esta ligada**, e isso e deliberado: falta uma decisao que
-nao e de infraestrutura. Ver `docs/PADROES_TECNICOS.md`, secao "Como este
-modulo autentica".
+**Ainda nao ha rota de dominio** — lancamento, rubrica e prestacao de contas
+sao deste time e precisam de spec. O que existe em `app/routers/contrato.py`
+e a leitura da superficie do contrato com o modulo pessoas, nao dominio
+financeiro.
 """
 
 import logging
@@ -86,6 +87,9 @@ def criar_app() -> FastAPI:
         producao a mao nao havia como distinguir "credencial errada" de
         "privilegio faltando" de "codigo quebrado": os tres viram 500.
 
+        A consulta le `pessoas.projeto`, nao `SELECT 1`: assim um GRANT
+        faltando tambem aparece aqui, em vez de so a falha de conexao.
+
         **Devolve o TIPO da excecao, nunca a mensagem.** A mensagem de um erro
         do SQLAlchemy carrega os parametros do comando e pedacos da URL de
         conexao; o nome da classe (`OperationalError`, `InsufficientPrivilege`)
@@ -97,7 +101,10 @@ def criar_app() -> FastAPI:
 
         try:
             with SessionLocal() as sessao:
-                sessao.execute(_text("SELECT 1"))
+                # `SELECT 1` nao serve: ele passa mesmo sem GRANT nenhum, e
+                # entao o caso de privilegio NUNCA apareceria aqui. Ler uma
+                # tabela da superficie do contrato exercita conexao E GRANT.
+                sessao.execute(_text("SELECT 1 FROM pessoas.projeto LIMIT 1"))
                 corpo: dict[str, str] = {"banco": "ok"}
                 if not settings.is_production:
                     # Fora de producao, dizer com que role conectou — e o que
@@ -106,8 +113,13 @@ def criar_app() -> FastAPI:
             return JSONResponse(corpo)
         except Exception as erro:  # noqa: BLE001
             logger.exception("falha ao conectar no banco")
+            # `erro.__cause__`, nao `erro`: o SQLAlchemy embrulha tudo em
+            # ProgrammingError/OperationalError, e o nome que diagnostica
+            # (`InsufficientPrivilege`) esta na excecao do psycopg, embaixo.
+            # A versao anterior prometia esse nome na doc e devolvia o do
+            # embrulho.
             return JSONResponse(
-                {"banco": "falhou", "tipo": type(erro).__name__},
+                {"banco": "falhou", "tipo": type(erro.__cause__ or erro).__name__},
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 

@@ -124,26 +124,31 @@ def test_papel_errado_recebe_403(usuario_de_teste):
 
 
 # ------------------------------------------------- superficie do contrato
-def test_le_projetos_de_pessoas(cliente, usuario_de_teste, engine_dono):
-    from sqlalchemy import text
-
+def test_le_projetos_de_pessoas(cliente, usuario_de_teste, projeto_de_teste):
     usuario_id = usuario_de_teste(email="tesouraria@teste.mdca.example", papeis=("coordenacao",))
-    with engine_dono.begin() as c:
-        c.execute(
-            text(
-                "INSERT INTO pessoas.projeto (nome, tipo, eixo_atuacao_id, ativo) "
-                "SELECT 'Projeto do teste do financeiro', 'projeto_da_casa', id, true "
-                "FROM pessoas.eixo_atuacao WHERE codigo = 'educacao'"
-            )
-        )
+    projeto_de_teste()
 
     resposta = cliente.get("/api/v1/projetos-disponiveis", headers=cabecalhos(token_de(usuario_id)))
     assert resposta.status_code == 200
     nomes = [i["nome"] for i in resposta.json()["itens"]]
-    assert "Projeto do teste do financeiro" in nomes
+    assert "Projeto de teste do financeiro" in nomes
 
-    with engine_dono.begin() as c:
-        c.execute(text("DELETE FROM pessoas.projeto WHERE nome = 'Projeto do teste do financeiro'"))
+
+def test_ciclos_disponiveis_pagina_e_nunca_devolve_tamanho_zero(
+    cliente, usuario_de_teste, projeto_de_teste
+):
+    """`tamanho=0` no envelope e divisao por zero em qualquer cliente que
+    calcule numero de paginas."""
+    usuario_id = usuario_de_teste(email="tesouraria2@teste.mdca.example", papeis=("coordenacao",))
+    projeto_id = projeto_de_teste("Projeto sem ciclo nenhum")
+
+    corpo = cliente.get(
+        f"/api/v1/ciclos-disponiveis?projeto_id={projeto_id}",
+        headers=cabecalhos(token_de(usuario_id)),
+    ).json()
+    assert corpo["total"] == 0
+    assert corpo["tamanho"] > 0
+    assert corpo["itens"] == []
 
 
 def test_projetos_exige_autenticacao(cliente):

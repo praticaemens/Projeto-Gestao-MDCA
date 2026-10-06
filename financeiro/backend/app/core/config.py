@@ -69,7 +69,18 @@ class Settings(BaseSettings):
             ("DATABASE_URL", self.database_url),
             ("DATABASE_URL_MIGRATIONS", self.database_url_migrations),
         ):
-            usuario = (make_url(url).username or "") if url else ""
+            if not url:
+                continue
+            try:
+                analisada = make_url(url)
+            except Exception as erro:  # noqa: BLE001
+                # `ArgumentError` do SQLAlchemy NAO e subclasse de ValueError,
+                # entao o pydantic nao o converte em ValidationError: um erro
+                # de digitacao na URL matava o processo com traceback cru na
+                # importacao, em vez da mensagem guiada que este validador
+                # existe para dar.
+                raise ValueError(f"{variavel} nao e uma URL de conexao valida.") from erro
+            usuario = analisada.username or ""
             if usuario.startswith("pessoas_") or usuario == "pessoas":
                 raise ValueError(
                     f"{variavel} conecta como '{usuario}', que e role do modulo pessoas. "

@@ -45,18 +45,23 @@ def main() -> int:
     # Forma da URL — tudo booleano, nenhum valor.
     marca(url.drivername == "postgresql+psycopg", "driver e postgresql+psycopg")
     marca(usuario.startswith("financeiro_app"), "usuario e a role deste modulo")
+    local = (url.host or "") in {"127.0.0.1", "localhost", "::1"}
+    if local:
+        print("[OK ] banco local — checagens do pooler nao se aplicam")
+    else:
+        # Sem a isencao de localhost, rodar contra o banco local que o README
+        # documenta sempre acusava uma FALHA e saia com codigo 1 mesmo com
+        # tudo certo — o jeito mais rapido de ensinar o time a ignorar o
+        # codigo de saida deste script.
+        marca(
+            "." in usuario,
+            "usuario tem o sufixo do projeto (<role>.<project-ref>) — o pooler exige",
+        )
     marca(
-        "." in usuario,
-        "usuario tem o sufixo do projeto (<role>.<project-ref>) — o pooler exige",
-    )
-    marca(
-        "pooler.supabase.com" in (url.host or "") or (url.host or "") in {"127.0.0.1", "localhost"},
+        "pooler.supabase.com" in (url.host or "") or local,
         "host e o Session pooler (ou o banco local)",
     )
-    marca(
-        "sslmode" in str(url.query) or (url.host or "") in {"127.0.0.1", "localhost"},
-        "sslmode presente",
-    )
+    marca("sslmode" in str(url.query) or local, "sslmode presente")
     senha = url.password or ""
     marca(bool(senha), "senha presente na URL")
     marca(senha == senha.strip(), "senha sem espaco ou quebra de linha nas pontas")
@@ -74,6 +79,12 @@ def main() -> int:
                     marca(True, f"le pessoas.{tabela}")
                 except Exception as erro:  # noqa: BLE001
                     marca(False, f"le pessoas.{tabela} — {type(erro.__cause__ or erro).__name__}")
+                    # Obrigatorio: no SQLAlchemy 2.x a primeira consulta abre
+                    # transacao, e depois de um erro a conexao fica morta —
+                    # as sondas seguintes falhariam por isso, nao por falta de
+                    # GRANT, e o script passaria a mentir exatamente onde ele
+                    # existe para dizer a verdade.
+                    conexao.rollback()
     except Exception as erro:  # noqa: BLE001
         tipo = type(erro.__cause__ or erro).__name__
         marca(False, f"conexao — {tipo}")

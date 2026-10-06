@@ -170,15 +170,37 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
         "financeiro_app NAO le usuario.senha_hash",
     )
 
-    # Fora da superficie. `log_auditoria` por RN14; o resto por nao ter motivo.
-    for tabela in ("log_auditoria", "organizacao", "eixo_atuacao", "limite_login"):
-        placar.marca(
-            not conn.execute(
-                text("SELECT has_table_privilege('financeiro_app','pessoas.'||:t,'SELECT')"),
-                {"t": tabela},
-            ).scalar(),
-            f"financeiro_app NAO le pessoas.{tabela}",
-        )
+    # LISTA DE PERMITIDOS sobre o catalogo, nao lista de proibidos.
+    #
+    # A versao anterior conferia quatro tabelas nominalmente
+    # (`log_auditoria`, `organizacao`, `eixo_atuacao`, `limite_login`). O
+    # problema: quando a spec 003 criar `crianca`, `familia` e
+    # `atendimento_conteudo`, um `GRANT SELECT ON ALL TABLES IN SCHEMA pessoas`
+    # — exatamente o "desbloquear rapido" que esta funcao existe para pegar —
+    # exporia dado de crianca e a suite continuaria verde, porque as tabelas
+    # novas nao estavam na lista.
+    #
+    # Invertido: SO estas podem ser legiveis, e qualquer outra que apareca no
+    # schema, hoje ou daqui a tres specs, reprova sozinha.
+    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel"}
+    excesso = conn.execute(
+        text(
+            """
+            SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+              SELECT relname, oid FROM pg_class
+              WHERE relnamespace = 'pessoas'::regnamespace AND relkind IN ('r','p')
+              OFFSET 0
+            ) t
+            WHERE has_any_column_privilege('financeiro_app', oid, 'SELECT')
+              AND relname <> ALL(:legiveis)
+            """
+        ),
+        {"legiveis": sorted(legiveis)},
+    ).scalar()
+    placar.marca(
+        excesso is None,
+        f"financeiro_app NAO le nada alem da superficie do contrato ({excesso or 'nada a mais'})",
+    )
 
     # Somente leitura, em tudo. Mesma barreira de otimizacao (OFFSET 0) do
     # teste da role de backup — sem ela a consulta estoura em outros relkinds.

@@ -37,6 +37,7 @@ nao e superusuario e `ALTER ROLE ... NOSUPERUSER` aborta a transacao — foi
 o que aconteceu na 0005.
 """
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0007"
@@ -61,6 +62,23 @@ TABELAS_DE_PAPEL = ("usuario_papel", "papel")
 
 
 def upgrade() -> None:
+    # O Postgres so executa `docker-entrypoint-initdb.d` na PRIMEIRA criacao
+    # do volume. Quem ja tinha o banco local antes de 2026-10-06 nao recebeu a
+    # role, e sem esta checagem o `alembic upgrade head` aborta com um
+    # "role does not exist" que nao diz o que fazer.
+    if not op.get_bind().execute(
+        sa.text(f"SELECT to_regrole('{ROLE}') IS NOT NULL")
+    ).scalar():
+        raise RuntimeError(
+            f"A role {ROLE} nao existe neste banco.\n"
+            "  Banco local: rode `infra/postgres-init/01-schemas.sql` nele "
+            "(e idempotente) — o Postgres so roda os scripts de init na "
+            "primeira criacao do volume, entao quem tinha o banco de antes "
+            "nao a tem. Com Docker: `docker compose down -v` tambem resolve, "
+            "apagando o volume.\n"
+            "  Supabase: ver financeiro/docs/DEPLOY.md secao 1."
+        )
+
     # Pre-requisito de tudo: sem USAGE, nenhum GRANT de tabela tem efeito.
     op.execute(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE}")
 

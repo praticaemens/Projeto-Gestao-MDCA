@@ -94,26 +94,35 @@ def ciclos_disponiveis(
     _: UsuarioLogado,
     db: Annotated[Session, Depends(get_db)],
     projeto_id: Annotated[int | None, Query()] = None,
+    pagina: Annotated[int, Query(ge=1)] = 1,
+    tamanho: Annotated[int, Query(ge=1, le=TAMANHO_MAXIMO)] = 20,
 ) -> Pagina[CicloDoContrato]:
     """Ciclos de um projeto, ou todos. O financeiro amarra verba ao ciclo, e a
     continuidade entre edicoes e `renovacao_de_ciclo_id`, nunca o `ano`
     (RN04 do modulo pessoas)."""
     filtro = "WHERE projeto_id = :p" if projeto_id is not None else ""
-    parametros = {"p": projeto_id} if projeto_id is not None else {}
+    parametros: dict[str, int] = {"p": projeto_id} if projeto_id is not None else {}
+    total = db.execute(
+        text(f"SELECT count(*) FROM pessoas.ciclo {filtro}"), parametros
+    ).scalar_one()
+    # Paginado como `projetos-disponiveis`. Sem isto, chamar sem `projeto_id`
+    # serializava a tabela inteira (cresce com projetos x anos), e o envelope
+    # devolvia `tamanho=0` quando nao havia ciclo — divisao por zero em
+    # qualquer cliente que calcule numero de paginas.
     linhas = db.execute(
         text(
             f"""
             SELECT id, projeto_id, ano, data_inicio::text, data_fim::text,
                    status, renovacao_de_ciclo_id
             FROM pessoas.ciclo {filtro}
-            ORDER BY ano DESC, id
+            ORDER BY ano DESC, id LIMIT :limite OFFSET :deslocamento
             """
         ),
-        parametros,
+        parametros | {"limite": tamanho, "deslocamento": (pagina - 1) * tamanho},
     ).all()
     return Pagina(
         itens=[CicloDoContrato.model_validate(linha._mapping) for linha in linhas],
-        total=len(linhas),
-        pagina=1,
-        tamanho=len(linhas),
+        total=total,
+        pagina=pagina,
+        tamanho=tamanho,
     )
