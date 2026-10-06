@@ -89,8 +89,22 @@ O padrão do Render para serviço novo é Python **3.14.3**, e as dependências 
 
 ```bash
 URL=https://mdca-financeiro.onrender.com
-curl -s "$URL/saude"    # {"status":"ok","ambiente":"staging","modulo":"financeiro"}
+curl -s "$URL/saude"          # {"status":"ok","ambiente":"staging","modulo":"financeiro"}
+curl -s "$URL/saude/banco"    # {"banco":"ok","usuario":"financeiro_app"}
 ```
+
+**`/saude` não toca o banco** (de propósito: se o Supabase piscar, derrubar o serviço junto só piora). Quem testa a conexão é o `/saude/banco`, e ele diz **com que role conectou** — fora de produção —, o que pega "configurei a credencial errada" de relance.
+
+### Quando tudo que toca o banco dá 500
+
+Foi o que aconteceu em 2026-10-06. O sintoma é específico: `/saude` responde, `/auth/eu` sem token dá 401, e qualquer coisa que leia o banco dá 500. Nessa ordem, as causas:
+
+| `/saude/banco` diz | Causa provável |
+|---|---|
+| `OperationalError` | `DATABASE_URL` errada. No pooler do Supabase o usuário é **`financeiro_app.<project-ref>`**, não `financeiro_app` — sem o sufixo, a autenticação falha. Senha errada dá o mesmo erro |
+| `OperationalError` com "Network is unreachable" no log | Está usando a **Direct connection** (`db.<ref>.supabase.co`), que só resolve em IPv6. Tem de ser o **Session pooler** |
+| `InsufficientPrivilege` | Falta `GRANT`. Rode `pessoas/backend/scripts/testa_privilegios.py` do lado de pessoas: ele confere a superfície do contrato pelo catálogo |
+| `banco: ok` mas com a role errada em `usuario` | A `DATABASE_URL` é de outro módulo. O `config.py` recusa role `pessoas_*`, mas não adivinha as outras |
 
 ## O serviço dorme
 

@@ -187,3 +187,39 @@ def test_config_recusa_credencial_do_modulo_pessoas():
     assert Settings(
         **base | {"database_url": "postgresql+psycopg://financeiro_app:x@127.0.0.1:54329/mdca"}
     ).database_url.startswith("postgresql")
+
+
+def test_saude_do_banco_responde_ok_e_diz_a_role(cliente):
+    """O endpoint que existe para diagnosticar sem log de produção."""
+    resposta = cliente.get("/saude/banco")
+    assert resposta.status_code == 200
+    assert resposta.json()["banco"] == "ok"
+    # Fora de produção ele diz com que role conectou — é o que pega
+    # "configurei a credencial errada" de relance.
+    assert resposta.json()["usuario"] == "financeiro_app"
+
+
+def test_saude_do_banco_nunca_devolve_a_mensagem_do_erro(monkeypatch):
+    """A mensagem de um erro do SQLAlchemy carrega os parâmetros do comando e
+    pedaços da URL de conexão. Só o tipo da exceção pode sair."""
+    from fastapi.testclient import TestClient as _TestClient
+
+    import app.core.db as modulo_db
+
+    class SessaoQueFalha:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, *_, **__):
+            raise RuntimeError("senha=super-secreta host=banco-interno.exemplo")
+
+    monkeypatch.setattr(modulo_db, "SessionLocal", lambda: SessaoQueFalha())
+    resposta = _TestClient(main.criar_app()).get("/saude/banco")
+
+    assert resposta.status_code == 503
+    assert resposta.json() == {"banco": "falhou", "tipo": "RuntimeError"}
+    assert "secreta" not in resposta.text
+    assert "banco-interno" not in resposta.text

@@ -77,6 +77,40 @@ def criar_app() -> FastAPI:
 
     app.include_router(contrato.router, prefix="/api/v1")
 
+    @app.get("/saude/banco", tags=["infra"])
+    def saude_do_banco() -> JSONResponse:
+        """Diz se a conexao com o banco funciona — e so isso.
+
+        Existe porque `/saude` NAO toca o banco de proposito (se o Supabase
+        piscar, derrubar o servico junto so piora), e porque sem log de
+        producao a mao nao havia como distinguir "credencial errada" de
+        "privilegio faltando" de "codigo quebrado": os tres viram 500.
+
+        **Devolve o TIPO da excecao, nunca a mensagem.** A mensagem de um erro
+        do SQLAlchemy carrega os parametros do comando e pedacos da URL de
+        conexao; o nome da classe (`OperationalError`, `InsufficientPrivilege`)
+        e o que importa para diagnosticar e nao vaza nada.
+        """
+        from sqlalchemy import text as _text
+
+        from app.core.db import SessionLocal
+
+        try:
+            with SessionLocal() as sessao:
+                sessao.execute(_text("SELECT 1"))
+                corpo: dict[str, str] = {"banco": "ok"}
+                if not settings.is_production:
+                    # Fora de producao, dizer com que role conectou — e o que
+                    # pega "conectei com a credencial errada" de relance.
+                    corpo["usuario"] = str(sessao.execute(_text("SELECT current_user")).scalar())
+            return JSONResponse(corpo)
+        except Exception as erro:  # noqa: BLE001
+            logger.exception("falha ao conectar no banco")
+            return JSONResponse(
+                {"banco": "falhou", "tipo": type(erro).__name__},
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
     @app.get("/saude", tags=["infra"])
     def saude() -> dict[str, str]:
         """Health check do Render. Nao toca no banco de proposito: diz que o
