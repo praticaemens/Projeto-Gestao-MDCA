@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, createContext, useContext, Children } from "react";
 import logoMdca from "./assets/logo.svg";
+import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
 import {
   Home, Receipt, FileText, FolderKanban, ClipboardList, Users, ShieldCheck,
@@ -950,11 +951,8 @@ function LoginScreen({ contas, onLogin, tema, onAlternarTema }) {
       </button>
       <div style={{ width: 380, maxWidth: "100%", display: "flex", flexDirection: "column", gap: sp.s5, alignItems: "center" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: sp.s3 }}>
-          <div style={{ width: 56, height: 56, borderRadius: radius.r3, background: col.g500, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <span style={{ ...type.t1, color: fx.branco, fontFamily: "'Instrument Sans'" }}>M</span>
-          </div>
+          <img src={logo2} alt="MDCA" width={140} height={140} style={{ display: "block", objectFit: "contain", borderRadius: radius.r3 }} />
           <div style={{ textAlign: "center" }}>
-            <div style={{ ...type.t2, color: col.n900 }}>MDCA</div>
             <div style={{ ...type.corpoCompacto, color: col.n500 }}>Cada portal exige a conta correspondente</div>
           </div>
         </div>
@@ -1093,7 +1091,7 @@ function LancamentosScreen({ lancamentos, projetos, onOpen, onNovo, onToast }) {
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title="Lançamentos">
         <Button variant="primario" icon={Plus} onClick={onNovo}>Novo lançamento</Button>
       </PageHeader>
       <DataTable
@@ -1108,7 +1106,7 @@ function LancamentosScreen({ lancamentos, projetos, onOpen, onNovo, onToast }) {
   );
 }
 
-function ProjetosScreen({ projetos, lancamentos, pessoas, onAbrir, onNovo, onToast, podeCriar }) {
+function ProjetosScreen({ titulo = "Projetos", projetos, lancamentos, pessoas, onAbrir, onNovo, onToast, podeCriar }) {
   const rows = projetos.map((p) => {
     const ls = lancamentos.filter((l) => l.projetoId === p.id);
     return {
@@ -1132,7 +1130,7 @@ function ProjetosScreen({ projetos, lancamentos, pessoas, onAbrir, onNovo, onToa
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title={titulo}>
         {podeCriar && <Button variant="primario" icon={Plus} onClick={onNovo}>Novo projeto</Button>}
       </PageHeader>
       <DataTable
@@ -1599,6 +1597,7 @@ function PrestacaoContasScreen({ lancamentos, permitido, onSolicitar, solicitado
   if (!permitido) {
     return (
       <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
+        <PageHeader title="Prestação de contas" />
         <Card>
           <RestrictedState texto="Este relatório é restrito à coordenação administrativa. Solicite acesso a quem administra o portal." onRequestAccess={onSolicitar} requested={solicitado} />
         </Card>
@@ -1613,7 +1612,8 @@ function PrestacaoContasScreen({ lancamentos, permitido, onSolicitar, solicitado
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-            <DataTable
+      <PageHeader title="Prestação de contas" />
+      <DataTable
         rows={porRubrica} loading={false} getId={(r) => r.rubrica}
         searchPlaceholder="Buscar rubrica" searchKeys={["rubrica"]}
         exportName="prestacao-de-contas.csv" onToast={onToast} footerLabel="rubricas"
@@ -1643,7 +1643,7 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
   const rows = pessoas.map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title="Pessoas">
         <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar pessoa</Button>
       </PageHeader>
       <DataTable
@@ -1680,7 +1680,7 @@ function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos,
     .map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title={titulo}>
         <Button variant="primario" icon={Plus} onClick={onNova}>{botao}</Button>
       </PageHeader>
       <DataTable
@@ -1714,7 +1714,7 @@ function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast }) {
   const rows = criancas.map((c) => ({ ...c, idade: idadeDe(c.nascimento) ?? c.idade, projetoNome: projetos.find((p) => p.id === c.projetoId)?.nome || "—" }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title="Crianças">
         <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar criança</Button>
       </PageHeader>
       <DataTable
@@ -1770,7 +1770,8 @@ function NovaCriancaModal({ projetos, crianca, projetoInicial, onCancel, onSave 
 function SolicitacoesScreen({ solicitacoes, onAprovar, onRecusar, onToast }) {
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-            <DataTable
+      <PageHeader title="Solicitações" />
+      <DataTable
         rows={solicitacoes} loading={false}
         searchPlaceholder="Buscar solicitante" searchKeys={["nome", "email", "acesso", "status"]}
         filtro={{ label: "Status", opcoes: ["Pendente", "Aprovado", "Recusado"], valor: (r) => r.status }}
@@ -1805,7 +1806,7 @@ function AtendimentosScreen({ atendimentos, projetos, onNovo, onToast }) {
   const rows = atendimentos.map((a) => ({ ...a, projeto: projetos.find((p) => p.id === a.projetoId)?.nome || "—" }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader>
+      <PageHeader title="Atendimentos">
         <Button variant="primario" icon={Plus} onClick={onNovo}>Registrar atendimento</Button>
       </PageHeader>
       <DataTable
@@ -1835,7 +1836,8 @@ function SolicitarAcessoScreen({ usuario, solicitacoes, onSolicitar }) {
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5, maxWidth: 720 }}>
-            <Card padding={sp.s5}>
+      <PageHeader title="Solicitar acesso" />
+      <Card padding={sp.s5}>
         <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
           <p style={{ ...type.corpo, color: col.n600, margin: 0, maxWidth: 520 }}>
             Seu perfil dá acesso ao portal de psicologia. Para ver o portal financeiro ou o administrativo, a coordenação precisa aprovar.
@@ -2207,6 +2209,7 @@ function FichasScreen({ fichas, criancas, pessoas, onSalvar, onToast }) {
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
+      <PageHeader title="Fichas" />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: sp.s4 }}>
         {FICHAS.map((m) => (
           <div key={m.key} style={{ background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, padding: sp.s4, display: "flex", flexDirection: "column", gap: sp.s3 }}>
@@ -2372,6 +2375,7 @@ function CalendarioScreen({ eventos, projetos, criancas, pessoas, ocultos, onMud
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
+      <PageHeader title="Calendário" />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: sp.s3 }}>
         <div style={{ display: "flex", alignItems: "center", gap: sp.s2 }}>
           <button className="mdca-focus" aria-label="Mês anterior" onClick={() => mover(-1)} style={setaStyle}><ChevronRight size={16} color={col.n700} style={{ transform: "rotate(180deg)" }} /></button>
@@ -2999,7 +3003,7 @@ export default function App() {
               <AtendimentosScreen atendimentos={atendimentos} projetos={projetos} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "meusprojetos" && (
-              <ProjetosScreen projetos={projetosDoUsuario} lancamentos={podeFinanceiro || ehAdm ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
+              <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro || ehAdm ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
             )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "acesso" && (
               <SolicitarAcessoScreen usuario={usuario} solicitacoes={solicitacoes} onSolicitar={solicitarAcesso} />
