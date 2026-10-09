@@ -129,9 +129,9 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 - [x] Envelope único de erro (`PADROES_TECNICOS.md` §2) em `app/main.py::registrar_tratadores_de_erro`, inclusive para 404/405 e erro inesperado. O handler de validação **não** devolve o campo `input` do Pydantic — no login isso seria a senha em texto puro (`tests/test_auth.py::test_erro_de_validacao_nunca_devolve_a_senha`).
 - [x] `GET /saude` para o health check do Render. Não toca no banco de propósito.
 - [x] `GET /api/v1/usuarios` (US-02, leitura) e `PATCH /api/v1/usuarios/{id}` (US-04, revogar/devolver acesso) — **feitos em 2026-09-30**. Leitura é `admin` + `coordenacao`; escrita é só `admin`, exatamente como a tabela de permissões desta spec. `UltimoAdminAtivo` vira **409** com código `ultimo_admin_ativo` (não 403: não é falta de permissão, é estado que não pode existir), e `OperacaoConcorrente` faz `rollback()` antes de responder, porque nessa altura a transação já está abortada.
-- [ ] `GET /api/v1/auditoria` (US-03) — ainda não existe.
-- [ ] Parâmetros da organização (US-01) — ainda não existem.
-- [ ] Criação de usuário e concessão/revogação de papel por rota (US-02, parte de escrita) — hoje só pelo `scripts/criar_admin.py` e pelo seed. O serviço já existe (`app/services/usuarios.py`), falta a rota.
+- [x] `GET /api/v1/auditoria` (US-03) — **feito em 2026-10-06**, `admin` + `coordenacao`, filtros `entidade`, `entidade_id`, `usuario_id`, `desde`, `ate`. Devolve `detalhes` com antes/depois e **sempre `null` para entidade confidencial**, mesmo que algo tenha sido gravado por fora do `registrar()`. Só `GET`: os outros verbos dão 405.
+- [x] Parâmetros da organização (US-01) — **feito em 2026-10-06**: `GET /api/v1/organizacao` (todos) e `PATCH /api/v1/organizacao` (só `admin`), com `eixoIds` substituindo o conjunto de eixos e uma auditoria só.
+- [x] Criação de usuário e concessão/revogação de papel por rota (US-02, parte de escrita) — **feito em 2026-10-06**: `POST /api/v1/usuarios` (usuário + papéis numa transação só), `POST /api/v1/usuarios/{id}/papeis` e `DELETE /api/v1/usuarios/{id}/papeis/{codigo}`, no contrato do `plano.md` §2.6.
 
 ### O restante da Fase 6
 

@@ -5,7 +5,9 @@ aqui chama commit(): quem chama faz um commit so, cobrindo a escrita de
 negocio e o registro de auditoria.
 
 Vocabulario de `acao` em uso (texto livre por decisao do plano, secao 2.7):
-criar, conceder_papel, revogar_papel, revogar_acesso, reativar_acesso.
+criar, atualizar, conceder_papel, revogar_papel, revogar_acesso,
+reativar_acesso, ativar, desativar, renovar (ciclo criado como renovacao de
+outro) e definir_grade (grade de dias, `entidade_id` = ciclo).
 """
 
 from typing import Any

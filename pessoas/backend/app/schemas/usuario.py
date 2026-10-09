@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.schemas.comum import ModeloDaApi
+from app.schemas.comum import EntradaDaApi, ModeloDaApi
 
 
 class UsuarioNaLista(ModeloDaApi):
@@ -24,3 +24,24 @@ class AtualizacaoDeUsuario(ModeloDaApi):
     (RN01/RN13) — por isso nao existe `DELETE` neste recurso."""
 
     ativo: bool = Field(description="false revoga o acesso; true devolve")
+
+
+class CriacaoDeUsuario(EntradaDaApi):
+    """US-02, so `admin`. A senha e a inicial, definida por quem cria; as
+    regras dela (12 caracteres a 72 bytes) sao do `validar_senha_nova`, nao
+    daqui, para nao existirem duas politicas de senha.
+
+    `papeis` e opcional: um usuario sem papel loga, mas nao ve nada alem do
+    proprio perfil — o RBAC e por papel."""
+
+    nome: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=254)
+    senha: str = Field(min_length=1, max_length=200)
+    papeis: list[str] = Field(default_factory=list, max_length=4)
+
+
+class ConcessaoDePapel(EntradaDaApi):
+    """Contrato fixado no plano.md 001 secao 2.6: um papel por vez, nunca
+    "substitua o conjunto" (que perde atualizacao concorrente)."""
+
+    codigo: str = Field(min_length=1, max_length=30)
