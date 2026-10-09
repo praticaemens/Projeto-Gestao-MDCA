@@ -20,6 +20,13 @@ export function useProjetos(parametros: ParametrosDePagina = {}) {
   });
 }
 
+export function useProjeto(id: number) {
+  return useQuery({
+    queryKey: ["projetos", "detalhe", id],
+    queryFn: () => requisitar<Projeto>(`/projetos/${id}`),
+  });
+}
+
 export function useCiclos(projetoId?: number) {
   return useQuery({
     queryKey: ["ciclos", projetoId],

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ATIVO_NA_TELA,
   Button,
@@ -25,7 +26,13 @@ export default function ProjetosPage() {
   const podeEditar = temPapel("admin", "coordenacao");
 
   const colunas: Coluna<Projeto>[] = [
-    { key: "nome", label: "Projeto" },
+    {
+      key: "nome",
+      label: "Projeto",
+      // Link, e não clique na linha: dá para chegar pelo teclado e abrir
+      // em outra aba.
+      render: (p) => <Link to={`/projetos/${p.id}`}>{p.nome}</Link>,
+    },
     {
       key: "tipo",
       label: "Tipo",

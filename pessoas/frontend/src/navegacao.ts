@@ -49,3 +49,14 @@ export const TITULO_DA_ROTA: Record<string, string> = {
   "/pessoas": "Pessoas e acessos",
   "/configuracoes": "Configurações",
 };
+
+/**
+ * Trilha da rota atual. Rota com parâmetro (`/projetos/12`) não está no
+ * mapa: herda o título da seção (`/projetos`) e ganha "Detalhe" no fim.
+ */
+export function trilhaDaRota(caminho: string): string[] {
+  const exato = TITULO_DA_ROTA[caminho];
+  if (exato) return [exato];
+  const secao = TITULO_DA_ROTA[`/${caminho.split("/")[1] ?? ""}`];
+  return secao ? [secao, "Detalhe"] : [];
+}
