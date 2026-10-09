@@ -153,6 +153,18 @@
   font-size: var(--font-size-caption);
 }
 
+/* Auditoria: campos alterados de um registro, um por linha. */
+.ds-lista-detalhes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-size-compact);
+  overflow-wrap: anywhere;
+}
+
 /* Celular: a barra lateral vira faixa de ícones (NFR: uso em campo). */
 @media (max-width: 720px) {
   .ds-dl {

@@ -38,6 +38,12 @@ export const NAVEGACAO: GrupoDeNavegacao[] = [
         icone: "users",
         papeis: ["admin", "coordenacao"],
       },
+      {
+        rota: "/auditoria",
+        label: "Auditoria",
+        icone: "shield-check",
+        papeis: ["admin", "coordenacao"],
+      },
     ],
   },
 ];
@@ -47,6 +53,7 @@ export const TITULO_DA_ROTA: Record<string, string> = {
   "/": "Painel",
   "/projetos": "Projetos",
   "/pessoas": "Pessoas e acessos",
+  "/auditoria": "Auditoria",
   "/configuracoes": "Configurações",
 };
 

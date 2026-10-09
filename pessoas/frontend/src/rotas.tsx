@@ -14,6 +14,7 @@ const PainelPage = lazy(() => import("@/pages/painel/PainelPage"));
 const ProjetosPage = lazy(() => import("@/pages/projetos/ProjetosPage"));
 const ProjetoDetalhePage = lazy(() => import("@/pages/projetos/ProjetoDetalhePage"));
 const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
+const AuditoriaPage = lazy(() => import("@/pages/auditoria/AuditoriaPage"));
 const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
 
 const rotas = createBrowserRouter([
@@ -32,7 +33,10 @@ const rotas = createBrowserRouter([
             // Esconde a navegação de quem não usaria. A autorização de
             // verdade é do backend, a cada requisição.
             element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
-            children: [{ path: "/pessoas", element: <PessoasPage /> }],
+            children: [
+              { path: "/pessoas", element: <PessoasPage /> },
+              { path: "/auditoria", element: <AuditoriaPage /> },
+            ],
           },
         ],
       },
