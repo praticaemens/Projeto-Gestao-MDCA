@@ -26,14 +26,6 @@ describe("ProjetosPage", () => {
     expect(screen.getByText("Projeto da casa")).toBeInTheDocument();
   });
 
-  it("o nome do projeto leva ao detalhe dele", async () => {
-    responderApi(200, pagina([REFORCO]));
-    renderizar(<ProjetosPage />, { papeis: ["coordenacao"] });
-
-    const link = await screen.findByRole("link", { name: "Reforço escolar — Mathias Velho" });
-    expect(link).toHaveAttribute("href", "/projetos/1");
-  });
-
   it("não traz dado nenhum quando a API não responde", async () => {
     responderApi(500, { erro: { codigo: "erro_interno", mensagem: "boom" } });
     renderizar(<ProjetosPage />, { papeis: ["coordenacao"] });

@@ -4,7 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { Toast, type Aviso } from "@/components/ui";
 import { useDensidade, useTema } from "@/hooks/useTema";
-import { trilhaDaRota } from "@/navegacao";
+import { TITULO_DA_ROTA } from "@/navegacao";
 import { AvisoContext } from "./avisoContext";
 
 /** Casca das telas autenticadas: barra lateral, topo, conteúdo e avisos. */
@@ -21,7 +21,8 @@ export function Layout() {
     return () => clearTimeout(t);
   }, [aviso]);
 
-  const trilha = ["MDCA Pessoas", ...trilhaDaRota(local.pathname)];
+  const titulo = TITULO_DA_ROTA[local.pathname];
+  const trilha = ["MDCA Pessoas", titulo ?? ""].filter(Boolean);
 
   return (
     <AvisoContext value={setAviso}>

@@ -55,18 +55,13 @@ export function renderizar(
   );
 }
 
-/**
- * Responde toda chamada de rede com este status e corpo. Um `Response` novo
- * por chamada: o corpo só pode ser lido uma vez, e reaproveitar o mesmo
- * objeto fazia a segunda chamada da tela (outra página, um refetch) falhar.
- */
+/** Responde a próxima chamada de rede com este status e corpo. */
 export function responderApi(status: number, corpo: unknown) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(
-    async () =>
-      new Response(JSON.stringify(corpo), {
-        status,
-        headers: { "Content-Type": "application/json" },
-      }),
+  return vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify(corpo), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    }),
   );
 }
 

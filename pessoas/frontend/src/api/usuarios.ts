@@ -4,8 +4,8 @@ import type { Pagina, ParametrosDePagina } from "@/types/api";
 import type { Usuario } from "@/types/usuario";
 
 /**
- * Recurso `usuarios` (spec 001). Leitura é `admin` e `coordenacao`;
- * escrita é só `admin` — o backend devolve 403 para os outros papéis.
+ * Recurso `usuarios` (spec 001). Ver a nota em `projetos.ts`: as rotas
+ * seguem o contrato, mas o backend ainda não as implementou.
  */
 
 export const chaveUsuarios = (parametros: ParametrosDePagina) => ["usuarios", parametros] as const;

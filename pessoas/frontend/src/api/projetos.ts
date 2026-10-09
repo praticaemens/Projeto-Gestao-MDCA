@@ -7,8 +7,9 @@ import type { Ciclo, EixoAtuacao, Projeto } from "@/types/projeto";
  * Recurso `projetos` (spec 002). As rotas seguem o contrato do
  * PADROES_TECNICOS §2 — plural, em português, sob /api/v1.
  *
- * Se a API falhar, a tela mostra o estado de erro, e é assim que deve ser:
- * nenhuma tela deste projeto inventa dado para parecer pronta.
+ * ATENÇÃO: o backend ainda não implementou estas rotas (Fase 3). Até lá a
+ * tela mostra o estado de erro, e é assim que deve ser: nenhuma tela deste
+ * projeto inventa dado para parecer pronta.
  */
 
 export const chaveProjetos = (parametros: ParametrosDePagina) => ["projetos", parametros] as const;
@@ -17,13 +18,6 @@ export function useProjetos(parametros: ParametrosDePagina = {}) {
   return useQuery({
     queryKey: chaveProjetos(parametros),
     queryFn: () => requisitar<Pagina<Projeto>>(`/projetos${query({ ...parametros })}`),
-  });
-}
-
-export function useProjeto(id: number) {
-  return useQuery({
-    queryKey: ["projetos", "detalhe", id],
-    queryFn: () => requisitar<Projeto>(`/projetos/${id}`),
   });
 }
 

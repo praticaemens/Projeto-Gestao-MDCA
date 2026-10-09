@@ -31,8 +31,8 @@ export default function PainelPage() {
 
       <Card pad>
         <p className="ds-body ds-text-secondary">
-          Os números vêm do banco, pela API. Se ela não responder, eles aparecem como “—” —
-          nenhuma tela deste módulo inventa dado para parecer pronta.
+          Os números vêm do banco, pela API. Enquanto as rotas do backend não existirem, eles
+          aparecem como “—” — nenhuma tela deste módulo inventa dado para parecer pronta.
         </p>
         <p className="ds-body">
           <Link to="/projetos">Ver projetos</Link>

@@ -26,10 +26,7 @@ function arquivosDeCodigo(pasta: string): string[] {
     if (statSync(caminho).isDirectory()) {
       saida.push(...arquivosDeCodigo(caminho));
     } else if (/\.(ts|tsx)$/.test(nome)) {
-      // Barra normal sempre: no Windows o `join` devolve `api\cliente.ts`, e
-      // as comparacoes abaixo (`/testes/`, `api/cliente.ts`) deixavam de
-      // casar — o teste acusava o proprio cliente de API.
-      saida.push(caminho.replaceAll("\\", "/"));
+      saida.push(caminho);
     }
   }
   return saida;
