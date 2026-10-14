@@ -4,8 +4,12 @@ import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
 import { PALETA_CLARA, PALETA_ESCURA, col, fx, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
 import { fmtBRL } from "./lib/formatacao.js";
-import { dataLocalISO, periodoInicial, intervaloPeriodo, resumoPeriodo, MESES, isoDe, isoDeDM, isoMaisDias, brDeIso, hoje } from "./lib/datas.js";
+import { dataLocalISO, periodoInicial, intervaloPeriodo, resumoPeriodo, MESES, isoDe, isoDeDM, brDeIso, hoje } from "./lib/datas.js";
 import { exportCSV } from "./lib/csv.js";
+import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/gestao.js";
+import { CONTAS_FINANCEIRAS_INICIAIS, contasDoProjeto, LANCAMENTOS_INICIAIS, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, RUBRICAS, FONTES_RECURSO, FORMAS_PAGAMENTO, STATUS_CADASTRO } from "./demo/financeiro.js";
+import { PROGRAMAS, TECNICOS, ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
+import { EVENTOS_INICIAIS } from "./demo/calendario.js";
 import "./financeiro-home.css";
 import "./financeiro-lancamento.css";
 import "./financeiro-filtros.css";
@@ -57,123 +61,13 @@ function SeletorPeriodo({ periodo, onChange, id, permitirTodos = false, permitir
 }
 
 /* =================================================================
-   DADOS INICIAIS
+   CONFIGURAÇÃO VISUAL E NAVEGAÇÃO
 ==================================================================*/
 const PERFIS = {
   financeiro: { label: "Financeiro", cor: col.g600 },
   administrativo: { label: "Administrativo", cor: col.info },
   psicologo: { label: "Psicólogo", cor: col.warning },
 };
-
-// Datas de nascimento de exemplo, calculadas a partir de hoje para os aniversários
-// sempre aparecerem perto da data atual no calendário (idade atual, dias até o aniversário).
-const nascimentoEm = (idadeAtual, diasAteAniversario) => {
-  const d = new Date();
-  d.setDate(d.getDate() + diasAteAniversario);
-  return `${d.getFullYear() - idadeAtual - 1}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-const CONTAS_INICIAIS = [
-  { id: 1, nome: "Camila Moraes", email: "financeiro@mdca.org.br", senha: "mdca", acessos: ["financeiro"], perfil: "financeiro", projetos: [1, 2], nascimento: nascimentoEm(34, 12) },
-  { id: 2, nome: "Rui Albuquerque", email: "adm@mdca.org.br", senha: "mdca", acessos: ["administrativo"], perfil: "administrativo", superior: true, projetos: [1, 2, 3], nascimento: nascimentoEm(41, 27) },
-  { id: 3, nome: "Marina Prado", email: "psicologia@mdca.org.br", senha: "mdca", acessos: ["psicologia"], perfil: "psicologo", projetos: [1, 3], nascimento: nascimentoEm(29, 1) },
-  { id: 4, nome: "Tiago Nunes", email: "tiago@mdca.org.br", senha: "mdca", acessos: ["psicologia"], perfil: "psicologo", projetos: [2], nascimento: nascimentoEm(37, 45) },
-];
-
-const PROJETOS_INICIAIS = [
-  { id: 1, nome: "Reforço escolar — Mathias Velho", coordenador: "Camila Moraes", status: "Em andamento", inicio: "02/02", tarefas: 12, anotacoes: 5, progresso: 65, atualizado: "Atualizado há 1 dia", capa: fx.g400 },
-  { id: 2, nome: "Oficina de música — Guajuviras", coordenador: "Rui Albuquerque", status: "Em andamento", inicio: "15/03", tarefas: 8, anotacoes: 3, progresso: 30, atualizado: "Atualizado há 3 dias", capa: fx.g500 },
-  { id: 3, nome: "Acolhimento psicossocial", coordenador: "Marina Prado", status: "Em andamento", inicio: "08/04", tarefas: 4, anotacoes: 1, progresso: 10, atualizado: "Atualizado hoje", capa: fx.g700 },
-];
-
-const CONTAS_FINANCEIRAS_INICIAIS = [
-  { id: 1, projetoId: 1, nome: "Conta corrente — Reforço escolar" },
-  { id: 2, projetoId: 1, nome: "Poupança — Reforço escolar" },
-  { id: 3, projetoId: 1, nome: "Caixa — Reforço escolar" },
-  { id: 4, projetoId: 2, nome: "Conta corrente — Oficina de música" },
-  { id: 5, projetoId: 2, nome: "Poupança — Oficina de música" },
-  { id: 6, projetoId: 2, nome: "Caixa — Oficina de música" },
-  { id: 7, projetoId: 3, nome: "Conta corrente — Acolhimento" },
-  { id: 8, projetoId: 3, nome: "Caixa — Acolhimento" },
-  { id: 9, projetoId: null, nome: "Conta corrente — Financeiro geral" },
-  { id: 10, projetoId: null, nome: "Caixa — Financeiro geral" },
-];
-const contasDoProjeto = (contas, projetoId) => contas.filter((conta) => conta.projetoId === (projetoId ? Number(projetoId) : null));
-
-const CRIANCAS_INICIAIS = [
-  { id: 1, nome: "Ana Clara Souza", idade: 9, nascimento: nascimentoEm(9, 5), responsavel: "Maria Souza", projetoId: 1 },
-  { id: 2, nome: "Bruno M. R.", idade: 11, nascimento: nascimentoEm(11, 20), responsavel: "José Ribeiro", projetoId: 1 },
-  { id: 3, nome: "Carla T. P.", idade: 8, nascimento: nascimentoEm(8, 34), responsavel: "Patrícia Pires", projetoId: 2 },
-  { id: 4, nome: "Diego A. L.", idade: 13, nascimento: nascimentoEm(13, 62), responsavel: "Ana Lima", projetoId: 3 },
-];
-
-// Listas fixas do banco de dados usadas nos campos "pílula" da Ficha de Evolução
-const PROGRAMAS = ["Reforço Escolar", "Oficina de Música", "Acolhimento Psicossocial", "Esporte e Lazer"];
-const TECNICOS = ["Luana Pacheco da Silva", "Marina Prado", "Tiago Nunes", "Rui Albuquerque"];
-
-const ANO_ATUAL_DEMO = new Date().getFullYear();
-const MES_ATUAL_DEMO = new Date().getMonth() + 1;
-const RUBRICAS_DESPESA_DEMO = ["Material didático", "Logística", "Atividades", "Manutenção", "Serviços"];
-const DESCRICOES_DESPESA_DEMO = ["Materiais para oficinas", "Transporte de participantes", "Atividades do projeto", "Manutenção do espaço", "Serviços de apoio"];
-// Lançamentos da própria lista alimentam os gráficos; cada mês tem datas, projetos e rubricas diferentes.
-const LANCAMENTOS_HISTORICOS_DEMO = [ANO_ATUAL_DEMO - 2, ANO_ATUAL_DEMO - 1, ANO_ATUAL_DEMO].flatMap((ano, indiceAno) =>
-  Array.from({ length: ano === ANO_ATUAL_DEMO ? MES_ATUAL_DEMO : 12 }, (_, indiceMes) => {
-    const mes = indiceMes + 1;
-    const mm = String(mes).padStart(2, "0");
-    const atual = ano === ANO_ATUAL_DEMO && mes === MES_ATUAL_DEMO;
-    const dias = atual ? [1, 2, 3, 5, 6, 7] : [2, 5, 8, 13, 21, 25];
-    const modelos = [
-      { descricao: "Doação mensal — Instituto Aurora", rubrica: "Doação PJ", valor: 5200 + indiceAno * 700 + indiceMes * 180, projetoId: 1 },
-      { descricao: DESCRICOES_DESPESA_DEMO[indiceMes % 5], rubrica: RUBRICAS_DESPESA_DEMO[indiceMes % 5], valor: -(1700 + indiceAno * 160 + indiceMes * 85), projetoId: 1 },
-      { descricao: "Doações da comunidade", rubrica: "Doação PF", valor: 2600 + indiceAno * 350 + ((indiceMes * 290) % 1500), projetoId: 2 },
-      { descricao: DESCRICOES_DESPESA_DEMO[(indiceMes + 1) % 5], rubrica: RUBRICAS_DESPESA_DEMO[(indiceMes + 1) % 5], valor: -(1200 + indiceAno * 130 + ((indiceMes * 175) % 950)), projetoId: 2 },
-      { descricao: "Apoio institucional ao projeto", rubrica: "Doação PJ", valor: 1900 + indiceAno * 260 + ((indiceMes * 235) % 1100), projetoId: 3 },
-      { descricao: DESCRICOES_DESPESA_DEMO[(indiceMes + 2) % 5], rubrica: RUBRICAS_DESPESA_DEMO[(indiceMes + 2) % 5], valor: -(900 + indiceAno * 110 + ((indiceMes * 145) % 800)), projetoId: 3 },
-    ];
-    return modelos.flatMap((modelo, indice) => {
-      if (atual && dias[indice] > new Date().getDate()) return [];
-      const dd = String(dias[indice]).padStart(2, "0");
-      return [{ ...modelo, id: 2000 + indiceAno * 1000 + mes * 10 + indice, data: `${dd}/${mm}`, dataISO: `${ano}-${mm}-${dd}`, status: modelo.valor > 0 ? "Recebido" : "Pago" }];
-    });
-  }).flat()
-);
-
-const PENDENCIAS_DEMO = [
-  { id: 1301, dias: 2, descricao: "Material para oficinas", rubrica: "Material didático", valor: -1450, projetoId: 1, status: "A pagar" },
-  { id: 1302, dias: 5, descricao: "Doação — campanha do mês", rubrica: "Doação PF", valor: 2800, projetoId: 2, status: "A receber" },
-  { id: 1303, dias: 9, descricao: "Transporte das atividades", rubrica: "Logística", valor: -690, projetoId: 3, status: "A pagar" },
-].map((p) => {
-  const vencimento = new Date();
-  vencimento.setDate(vencimento.getDate() + p.dias);
-  return { ...p, data: hoje(), dataISO: dataLocalISO(), vencimentoISO: dataLocalISO(vencimento) };
-});
-
-const LANCAMENTOS_INICIAIS = [
-  { id: 1, data: "03/07", dataISO: "2026-07-03", descricao: "Kit escolar — 120 unidades", rubrica: "Material didático", status: "Pago", valor: -4320, projetoId: 1 },
-  { id: 2, data: "08/07", dataISO: "2026-07-08", descricao: "Doação recorrente — Instituto Aurora", rubrica: "Doação PJ", status: "Recebido", valor: 12000, projetoId: 1 },
-  { id: 3, data: "15/07", dataISO: "2026-07-15", descricao: "Transporte — visita de campo", rubrica: "Logística", status: "Aguardando NF", valor: -860, projetoId: 3 },
-  { id: 4, data: "22/07", dataISO: "2026-07-22", descricao: "Reembolso — oficina de música", rubrica: "Atividades", status: "Vencido", valor: -1175.4, projetoId: 2 },
-  { id: 5, data: "25/07", dataISO: "2026-07-25", descricao: "Doação — campanha de inverno", rubrica: "Doação PF", status: "Recebido", valor: 3200, projetoId: 2 },
-  { id: 6, data: "27/07", dataISO: "2026-07-27", descricao: "Manutenção — sede administrativa", rubrica: "Manutenção", status: "Pago", valor: -980, projetoId: 2 },
-  { id: 7, data: "29/07", dataISO: "2026-07-29", descricao: "Kit de higiene — 80 unidades", rubrica: "Material didático", status: "Aguardando NF", valor: -1540, projetoId: 3 },
-  { id: 8, data: "31/07", dataISO: "2026-07-31", descricao: "Consultoria contábil", rubrica: "Serviços", status: "Pago", valor: -2100, projetoId: 1 },
-  ...LANCAMENTOS_HISTORICOS_DEMO,
-  ...PENDENCIAS_DEMO,
-].map((lancamento) => {
-  const contas = contasDoProjeto(CONTAS_FINANCEIRAS_INICIAIS, lancamento.projetoId);
-  return {
-    ...lancamento,
-    contaFinanceiraId: contas[lancamento.id % contas.length]?.id,
-    fonteRecurso: lancamento.valor > 0 ? "Doações" : "Recursos próprios",
-    formaPagamento: lancamento.valor > 0 ? "PIX" : "Transferência",
-  };
-});
-
-const ATENDIMENTOS_INICIAIS = [
-  { id: 1, data: "10/07", crianca: "Ana L. S.", psicologo: "Marina Prado", projetoId: 3, tipo: "Individual", status: "Concluído" },
-  { id: 2, data: "17/07", crianca: "Bruno M. R.", psicologo: "Marina Prado", projetoId: 1, tipo: "Familiar", status: "Concluído" },
-  { id: 3, data: "05/08", crianca: "Carla T. P.", psicologo: "Tiago Nunes", projetoId: 2, tipo: "Individual", status: "Agendado" },
-];
 
 const STATUS_META = {
   "Pago": { bg: col.successBg, text: col.success, border: col.successBorder },
@@ -190,15 +84,6 @@ const STATUS_META = {
   "Aprovado": { bg: col.successBg, text: col.success, border: col.successBorder },
   "Recusado": { bg: col.dangerBg, text: col.danger, border: col.dangerBorder },
 };
-const STATUS_GASTO = ["Pago", "A pagar", "Aguardando NF", "Vencido"];
-const STATUS_ENTRADA = ["Recebido", "A receber", "Vencido"];
-const STATUS_LANCAMENTO = [...new Set([...STATUS_GASTO, ...STATUS_ENTRADA])];
-const CATEGORIAS_SAIDA = ["Material didático", "Logística", "Atividades", "Manutenção", "Serviços"];
-const CATEGORIAS_ENTRADA = ["Doação PJ", "Doação PF", "Eventos", "Editais e convênios", "Outras entradas"];
-const RUBRICAS = [...CATEGORIAS_SAIDA, ...CATEGORIAS_ENTRADA];
-const FONTES_RECURSO = ["Doações", "Edital ou convênio", "Recursos próprios", "Outra fonte"];
-const FORMAS_PAGAMENTO = ["PIX", "Boleto", "Transferência", "Cartão de crédito", "Cartão de débito", "Dinheiro", "Cheque", "Outra"];
-const STATUS_CADASTRO = { saida: ["Pago", "A pagar"], entrada: ["Recebido", "A receber"] };
 const arquivoComprovanteValido = (arquivo) => ["application/pdf", "image/jpeg", "image/png"].includes(arquivo?.type) && arquivo.size <= 10 * 1024 * 1024;
 
 const NAV = {
@@ -2618,14 +2503,6 @@ function FichasScreen({ fichas, criancas, pessoas, onSalvar, onToast }) {
    CALENDÁRIO — eventos de todos os projetos do usuário
 ==================================================================*/
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-
-const EVENTOS_INICIAIS = [
-  { id: 5, data: isoMaisDias(0), titulo: "Reunião de alinhamento da equipe", projetoId: 1, tipo: "evento" },
-  { id: 1, data: isoMaisDias(2), titulo: "Reunião de equipe", projetoId: 1, tipo: "evento" },
-  { id: 2, data: isoMaisDias(6), titulo: "Oficina aberta às famílias", projetoId: 2, tipo: "evento" },
-  { id: 3, data: isoMaisDias(9), titulo: "Estudo de caso", projetoId: 3, tipo: "evento" },
-  { id: 4, data: isoMaisDias(15), titulo: "Planejamento mensal", projetoId: 1, tipo: "evento" },
-];
 
 const COR_EVENTO = {
   evento: { bg: col.g100, text: col.g800, label: "Evento" },
