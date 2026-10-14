@@ -1,0 +1,113 @@
+.financeiro-entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.financeiro-entry-intro {
+  color: var(--c-n600);
+  font-size: 14px;
+  line-height: 20px;
+  margin: 0;
+}
+
+.financeiro-entry-type,
+.financeiro-entry-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.financeiro-entry-type button,
+.financeiro-entry-status button {
+  align-items: center;
+  background: var(--c-n0);
+  border: 1px solid var(--c-n200);
+  border-radius: 8px;
+  color: var(--c-n700);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 14px;
+  gap: 8px;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 16px;
+}
+
+.financeiro-entry-type button {
+  flex: 1;
+}
+
+.financeiro-entry-type button.active,
+.financeiro-entry-status button.active {
+  background: var(--c-g50);
+  border-color: var(--c-g500);
+  color: var(--c-g700);
+  font-weight: 600;
+}
+
+.financeiro-entry-section {
+  border-top: 1px solid var(--c-n200);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 18px;
+}
+
+.financeiro-entry-section h4 {
+  color: var(--c-n800);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.financeiro-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.financeiro-entry-file {
+  background: var(--c-n0);
+  border: 1px dashed var(--c-n300);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
+  padding: 12px;
+}
+
+.financeiro-entry-help {
+  color: var(--c-n500);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.financeiro-entry-attachment {
+  background: var(--c-g50);
+  border: 1px solid var(--c-g100);
+  border-radius: 8px;
+  color: var(--c-g700);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.financeiro-entry-remove {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  color: var(--c-danger);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 0;
+}
+
+@media (max-width: 600px) {
+  .financeiro-entry-grid { grid-template-columns: 1fr; }
+}
