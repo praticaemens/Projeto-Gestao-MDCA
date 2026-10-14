@@ -1,5 +1,4 @@
-import { useState, useEffect, useMemo, useRef, createContext, useContext, Children } from "react";
-import logoMdca from "./assets/logo.svg";
+import { useState, useEffect, useMemo, useRef } from "react";
 import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
 import { PALETA_CLARA, PALETA_ESCURA, col, fx, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
@@ -10,19 +9,28 @@ import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/ge
 import { CONTAS_FINANCEIRAS_INICIAIS, contasDoProjeto, LANCAMENTOS_INICIAIS, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, RUBRICAS, FONTES_RECURSO, FORMAS_PAGAMENTO, STATUS_CADASTRO } from "./demo/financeiro.js";
 import { PROGRAMAS, TECNICOS, ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
 import { EVENTOS_INICIAIS } from "./demo/calendario.js";
+import { DensityContext } from "./components/DensityContext.js";
+import { usePopoverClose } from "./components/usePopoverClose.js";
+import { Button, Field, PageHeader, Avatar, Saudacao, Card } from "./components/ui.jsx";
+import { inputStyle } from "./components/inputStyle.js";
+import { PERFIS, Tag, PerfilTag } from "./components/status.jsx";
+import { EmptyState, RestrictedState, ErrorBanner, Toast } from "./components/feedback.jsx";
+import { Modal } from "./components/Modal.jsx";
+import { DataTable } from "./components/DataTable.jsx";
+import { MenuAdicionar } from "./components/MenuAdicionar.jsx";
+import { SelectBox, Toggle, SettingRow } from "./components/controls.jsx";
+import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
 import "./financeiro-home.css";
 import "./financeiro-lancamento.css";
 import "./financeiro-filtros.css";
 import {
-  Home, Receipt, FileText, FolderKanban, ClipboardList, Users, ShieldCheck,
-  Search, Bell, ChevronRight, ChevronUp, ChevronDown, X, Trash2, Filter, Download,
-  Plus, Lock, ArrowUpRight, ArrowDownRight, PanelLeftClose, PanelLeftOpen,
-  CheckCircle2, AlertCircle, Undo2, LogOut, User, Settings, KeyRound, HeartHandshake,
+  FileText, ClipboardList,
+  Search, ChevronRight, ChevronDown, X, Trash2, Filter,
+  Plus, ArrowUpRight, ArrowDownRight,
+  CheckCircle2, AlertCircle, Settings, KeyRound,
   Rows3, Rows2, Folder, Calendar, Info, ArrowLeft, Briefcase, Baby, ImagePlus,
   Moon, Sun, Camera, Cake,
 } from "lucide-react";
-
-const DensityContext = createContext({ density: "padrao" });
 
 /* =================================================================
    TEMA (claro / escuro) — a escolha fica salva no navegador
@@ -61,185 +69,9 @@ function SeletorPeriodo({ periodo, onChange, id, permitirTodos = false, permitir
 }
 
 /* =================================================================
-   CONFIGURAÇÃO VISUAL E NAVEGAÇÃO
+   VALIDAÇÃO DE COMPROVANTE
 ==================================================================*/
-const PERFIS = {
-  financeiro: { label: "Financeiro", cor: col.g600 },
-  administrativo: { label: "Administrativo", cor: col.info },
-  psicologo: { label: "Psicólogo", cor: col.warning },
-};
-
-const STATUS_META = {
-  "Pago": { bg: col.successBg, text: col.success, border: col.successBorder },
-  "Recebido": { bg: col.infoBg, text: col.info, border: col.infoBorder },
-  "Aguardando NF": { bg: col.warningBg, text: col.warning, border: col.warningBorder },
-  "Vencido": { bg: col.dangerBg, text: col.danger, border: col.dangerBorder },
-  "A pagar": { bg: col.warningBg, text: col.warning, border: col.warningBorder },
-  "A receber": { bg: col.infoBg, text: col.info, border: col.infoBorder },
-  "Em andamento": { bg: col.g50, text: col.g700, border: col.g100 },
-  "Encerrado": { bg: col.n50, text: col.n600, border: col.n200 },
-  "Concluído": { bg: col.successBg, text: col.success, border: col.successBorder },
-  "Agendado": { bg: col.infoBg, text: col.info, border: col.infoBorder },
-  "Pendente": { bg: col.warningBg, text: col.warning, border: col.warningBorder },
-  "Aprovado": { bg: col.successBg, text: col.success, border: col.successBorder },
-  "Recusado": { bg: col.dangerBg, text: col.danger, border: col.dangerBorder },
-};
 const arquivoComprovanteValido = (arquivo) => ["application/pdf", "image/jpeg", "image/png"].includes(arquivo?.type) && arquivo.size <= 10 * 1024 * 1024;
-
-const NAV = {
-  financeiro: {
-    label: "Financeiro", icon: Receipt,
-    items: [
-      { key: "painel", label: "Home", icon: Home },
-      { key: "lancamentos", label: "Lançamentos", icon: Receipt },
-      { key: "projetos", label: "Projetos", icon: FolderKanban },
-      { key: "prestacao", label: "Prestação de contas", icon: FileText },
-      { key: "calendario", label: "Calendário", icon: Calendar },
-    ],
-  },
-  administrativo: {
-    label: "Administrativo", icon: ShieldCheck,
-    items: [
-      { key: "painel", label: "Home", icon: Home },
-      { key: "pessoas", label: "Pessoas e acessos", icon: Users },
-      { key: "funcionarios", label: "Funcionários", icon: Briefcase },
-      { key: "psicologos", label: "Psicólogos", icon: HeartHandshake },
-      { key: "criancas", label: "Crianças", icon: Baby },
-      { key: "solicitacoes", label: "Solicitações de acesso", icon: KeyRound },
-      { key: "calendario", label: "Calendário", icon: Calendar },
-      { key: "fichas", label: "Fichas", icon: FileText },
-    ],
-  },
-  psicologia: {
-    label: "Psicologia", icon: HeartHandshake,
-    items: [
-      { key: "atendimentos", label: "Atendimentos", icon: ClipboardList },
-      { key: "meusprojetos", label: "Meus projetos", icon: FolderKanban },
-      { key: "calendario", label: "Calendário", icon: Calendar },
-      { key: "fichas", label: "Fichas", icon: FileText },
-      { key: "acesso", label: "Solicitar acesso", icon: KeyRound },
-    ],
-  },
-};
-
-/* =================================================================
-   HOOKS E PRIMITIVOS
-==================================================================*/
-function usePopoverClose(open, onClose) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open, onClose]);
-  return ref;
-}
-
-function Logo({ variant = "full" }) {
-  const mono = (
-    <div style={{ width: 32, height: 32, borderRadius: radius.r2, background: col.g500, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-      <span style={{ ...type.t3, color: fx.branco, fontFamily: "'Instrument Sans'" }}>M</span>
-    </div>
-  );
-  if (variant === "mono") return mono;
-  return <img src={logoMdca} alt="MDCA" width={137} height={50} style={{ display: "block" }} />;
-}
-
-function Tag({ label, tone }) {
-  const m = STATUS_META[label] || tone || { bg: col.n50, text: col.n600, border: col.n200 };
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", height: 20, padding: "0 10px", borderRadius: radius.pill, background: m.bg, color: m.text, border: `1px solid ${m.border}`, ...type.legenda, fontWeight: 500, whiteSpace: "nowrap" }}>
-      {label}
-    </span>
-  );
-}
-
-function PerfilTag({ perfil }) {
-  const map = {
-    financeiro: { bg: col.g50, text: col.g700, border: col.g100 },
-    administrativo: { bg: col.infoBg, text: col.info, border: col.infoBorder },
-    psicologo: { bg: col.warningBg, text: col.warning, border: col.warningBorder },
-    psicologia: { bg: col.warningBg, text: col.warning, border: col.warningBorder },
-  };
-  return <Tag label={PERFIS[perfil]?.label || perfil} tone={map[perfil]} />;
-}
-
-function Button({ variant = "primario", icon: Icon, children, onClick, disabled, type: tipoBotao = "button", full, small, aria }) {
-  const variants = {
-    primario: { background: col.g600, color: fx.branco },
-    secundario: { background: col.secSoft, color: col.n900, border: `1px solid ${col.n200}` },
-    terciario: { background: col.g50, color: col.g700 },
-    destrutivo: { background: col.dangerBg, color: col.danger, border: `1px solid ${col.dangerBorder}` },
-  };
-  return (
-    <button
-      type={tipoBotao} disabled={disabled} onClick={onClick} className="mdca-focus" {...aria}
-      style={{
-        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: sp.s2,
-        height: small ? 32 : 40, padding: small ? "0 12px" : "0 16px", borderRadius: radius.r2,
-        border: "1px solid transparent", cursor: disabled ? "not-allowed" : "pointer",
-        ...(small ? type.corpoCompacto : type.destaque), fontWeight: 500,
-        width: full ? "100%" : undefined, opacity: disabled ? 0.5 : 1, whiteSpace: "nowrap",
-        transition: "filter 140ms cubic-bezier(.4,0,.2,1)", ...variants[variant],
-      }}
-      onMouseDown={(e) => { if (!disabled) e.currentTarget.style.filter = "brightness(0.94)"; }}
-      onMouseUp={(e) => { e.currentTarget.style.filter = "none"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.filter = "none"; }}
-    >
-      {Icon && <Icon size={small ? 14 : 16} />}
-      {children}
-    </button>
-  );
-}
-
-function Field({ label, optional, error, children }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: sp.s1, flex: 1, minWidth: 0 }}>
-      <label style={{ ...type.destaque, color: col.n900 }}>
-        {label} {optional && <span style={{ color: col.n500, fontWeight: 400 }}>(opcional)</span>}
-      </label>
-      {children}
-      {error && (
-        <span style={{ ...type.legenda, color: col.danger, display: "flex", alignItems: "center", gap: 4 }}>
-          <AlertCircle size={13} /> {error}
-        </span>
-      )}
-    </div>
-  );
-}
-
-const inputStyle = (err) => ({
-  height: 40, borderRadius: radius.r2, border: `1px solid ${err ? col.danger : col.n200}`,
-  padding: "0 12px", ...type.corpo, color: col.n900, background: col.n0, outline: "none", width: "100%",
-});
-
-function PageHeader({ title, subtitle, children }) {
-  const temAcoes = Children.toArray(children).length > 0;
-  if (!title && !temAcoes) return null;
-  return (
-    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: sp.s3 }}>
-      {title && (
-        <div>
-          <h1 style={{ ...type.t1, color: col.n900, margin: 0 }}>{title}</h1>
-          {subtitle && <p style={{ ...type.corpoCompacto, color: col.n500, margin: "4px 0 0" }}>{subtitle}</p>}
-        </div>
-      )}
-      {temAcoes && <div style={{ display: "flex", gap: sp.s3, flexWrap: "wrap", marginLeft: "auto" }}>{children}</div>}
-    </div>
-  );
-}
-
-function Avatar({ nome, foto, size = 32, borda = 2 }) {
-  const iniciais = nome.split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
-  const base = { width: size, height: size, borderRadius: radius.pill, border: `${borda}px solid ${col.g400}`, flexShrink: 0, display: "block" };
-  if (foto) return <img src={foto} alt={`Foto de ${nome}`} style={{ ...base, objectFit: "cover" }} />;
-  return (
-    <div aria-hidden="true" style={{ ...base, background: col.g100, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <span style={{ ...type.legenda, fontSize: Math.max(11, Math.round(size * 0.36)), fontWeight: 600, color: col.g700 }}>{iniciais}</span>
-    </div>
-  );
-}
 
 // Recorta a foto no centro (quadrada) e reduz para 256 px, para não pesar na memória.
 function prepararFotoPerfil(arquivo) {
@@ -260,307 +92,6 @@ function prepararFotoPerfil(arquivo) {
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagem inválida")); };
     img.src = url;
   });
-}
-
-function Saudacao({ nome }) {
-  const primeiroNome = nome.trim().split(/\s+/)[0];
-  const data = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  return (
-    <div>
-      <h1 style={{ ...type.t1, color: col.n900, margin: 0 }}>Olá, {primeiroNome}</h1>
-      <p style={{ ...type.corpoCompacto, color: col.n500, margin: "4px 0 0" }}>{data.charAt(0).toUpperCase() + data.slice(1)}</p>
-    </div>
-  );
-}
-
-function Card({ children, padding = 0 }) {
-  return (
-    <div style={{ background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, boxShadow: shadow.s1, overflow: "hidden", padding }}>
-      {children}
-    </div>
-  );
-}
-
-function EmptyState({ title, action, onAction, tone = "primeiro" }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: sp.s4, padding: `${sp.s7}px ${sp.s5}px`, maxWidth: 440 }}>
-      <p style={{ ...type.corpo, color: col.n600, margin: 0 }}>{title}</p>
-      {action && (
-        <Button variant={tone === "filtro" ? "secundario" : "primario"} icon={tone === "filtro" ? Filter : Plus} onClick={onAction}>{action}</Button>
-      )}
-    </div>
-  );
-}
-
-function RestrictedState({ texto, onRequestAccess, requested }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: sp.s4, padding: `${sp.s7}px ${sp.s5}px`, maxWidth: 480 }}>
-      <div style={{ width: 40, height: 40, borderRadius: radius.r2, background: col.secSoft, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Lock size={18} color={col.n500} />
-      </div>
-      <p style={{ ...type.corpo, color: col.n600, margin: 0 }}>{texto}</p>
-      {onRequestAccess && (
-        <Button variant="secundario" onClick={onRequestAccess} disabled={requested}>
-          {requested ? "Solicitação enviada" : "Solicitar acesso"}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function ErrorBanner({ message, onRetry }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: sp.s3, background: col.dangerBg, border: `1px solid ${col.dangerBorder}`, borderRadius: radius.r2, padding: `${sp.s3}px ${sp.s4}px` }}>
-      <div style={{ display: "flex", alignItems: "center", gap: sp.s2 }}>
-        <AlertCircle size={16} color={col.danger} />
-        <span style={{ ...type.corpoCompacto, color: col.n900 }}>{message}</span>
-      </div>
-      <button className="mdca-focus" onClick={onRetry} style={{ ...type.destaque, color: col.danger, background: "none", border: "none", cursor: "pointer" }}>Tentar novamente</button>
-    </div>
-  );
-}
-
-function Toast({ toast, onUndo }) {
-  if (!toast) return null;
-  return (
-    <div className="mdca-toast-in" style={{ position: "fixed", right: 24, bottom: 24, background: col.n900, color: col.n0, borderRadius: radius.r2, padding: `${sp.s3}px ${sp.s4}px`, display: "flex", alignItems: "center", gap: sp.s4, boxShadow: shadow.s3, zIndex: 95 }}>
-      <CheckCircle2 size={16} color={col.g300} />
-      <span style={{ ...type.corpoCompacto }}>{toast.message}</span>
-      {toast.undo && (
-        <button className="mdca-focus" onClick={onUndo} style={{ background: "none", border: "none", color: col.g300, cursor: "pointer", display: "flex", alignItems: "center", gap: 4, ...type.destaque }}>
-          <Undo2 size={14} /> Desfazer
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Modal({ title, message, confirmLabel = "Confirmar", variant = "destrutivo", onCancel, onConfirm, confirmDisabled = false, children, width = 460, stickyActions = false, extraAction }) {
-  useEffect(() => {
-    const aoTeclar = (e) => { if (e.key === "Escape") onCancel(); };
-    document.addEventListener("keydown", aoTeclar);
-    return () => document.removeEventListener("keydown", aoTeclar);
-  }, [onCancel]);
-  return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(20,23,21,0.4)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: sp.s4 }} onClick={onCancel}>
-      <div className="mdca-modal-in" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} style={{ background: col.sec, borderRadius: radius.r3, boxShadow: shadow.s3, width, maxWidth: "100%", maxHeight: "90vh", overflowY: "auto", padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h3 style={{ ...type.t2, color: col.n900, margin: 0 }}>{title}</h3>
-          <button className="mdca-focus" aria-label="Fechar" onClick={onCancel} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}><X size={18} color={col.n500} /></button>
-        </div>
-        {message && <p style={{ ...type.corpo, color: col.n600, margin: 0 }}>{message}</p>}
-        {children}
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: sp.s3, marginTop: sp.s2, ...(stickyActions ? { position: "sticky", bottom: -sp.s5, background: col.sec, padding: "12px 0 0", zIndex: 1 } : {}) }}>
-          <Button variant="secundario" onClick={onCancel}>Cancelar</Button>
-          {extraAction && <Button variant="secundario" onClick={extraAction.onClick} disabled={extraAction.disabled}>{extraAction.label}</Button>}
-          <Button variant={variant} icon={variant === "destrutivo" ? Trash2 : undefined} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* =================================================================
-   TABELA DE DADOS — ordenação por qualquer coluna + busca + filtro
-==================================================================*/
-function FilterPopover({ opcoes, selecionados, onToggle, onLimpar, titulo }) {
-  return (
-    <div style={{ position: "absolute", top: 44, right: 0, width: 240, background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, boxShadow: shadow.s2, zIndex: 40, padding: sp.s3 }}>
-      <div style={{ ...type.rotulo, color: col.n500, padding: "4px 8px" }}>{titulo}</div>
-      <div style={{ maxHeight: 220, overflowY: "auto" }}>
-        {opcoes.map((o) => (
-          <label key={o} style={{ display: "flex", alignItems: "center", gap: sp.s2, padding: "6px 8px", cursor: "pointer", ...type.corpoCompacto, color: col.n700 }}>
-            <input type="checkbox" checked={selecionados.includes(o)} onChange={() => onToggle(o)} />
-            <span>{o}</span>
-          </label>
-        ))}
-      </div>
-      {selecionados.length > 0 && (
-        <button className="mdca-focus" onClick={onLimpar} style={{ width: "100%", background: "none", border: "none", color: col.g700, cursor: "pointer", ...type.legenda, fontWeight: 500, textAlign: "left", padding: "6px 8px" }}>Limpar filtro</button>
-      )}
-    </div>
-  );
-}
-
-function DataTable({
-  columns, rows, getId = (r) => r.id, onRowClick, selectable, loading,
-  searchPlaceholder = "Buscar", searchKeys, filtro, emptyPrimeiro, onEmptyAction, emptyActionLabel,
-  toolbarExtra, exportName, onExport, onToast, footerLabel = "registros", pageSize,
-}) {
-  const [sort, setSort] = useState({ key: null, dir: "asc" });
-  const [busca, setBusca] = useState("");
-  const [selecionados, setSelecionados] = useState([]);
-  const [filtroAberto, setFiltroAberto] = useState(false);
-  const [filtroValores, setFiltroValores] = useState([]);
-  const [pagina, setPagina] = useState(1);
-  const filtroRef = usePopoverClose(filtroAberto, () => setFiltroAberto(false));
-  const { density } = useContext(DensityContext);
-  const cellPad = density === "compacta" ? "6px 12px" : "10px 12px";
-
-  const filtradas = useMemo(() => {
-    let out = rows;
-    if (busca.trim()) {
-      const q = busca.toLowerCase();
-      out = out.filter((r) => (searchKeys || columns.map((c) => c.key)).some((k) => String(r[k] ?? "").toLowerCase().includes(q)));
-    }
-    if (filtro && filtroValores.length) out = out.filter((r) => filtroValores.includes(filtro.valor(r)));
-    if (sort.key) {
-      const cdef = columns.find((c) => c.key === sort.key);
-      out = [...out].sort((a, b) => {
-        const va = cdef.sortValue ? cdef.sortValue(a) : a[sort.key];
-        const vb = cdef.sortValue ? cdef.sortValue(b) : b[sort.key];
-        if (typeof va === "number" && typeof vb === "number") return sort.dir === "asc" ? va - vb : vb - va;
-        return sort.dir === "asc"
-          ? String(va).localeCompare(String(vb), "pt-BR")
-          : String(vb).localeCompare(String(va), "pt-BR");
-      });
-    }
-    return out;
-  }, [rows, busca, sort, filtroValores, columns, filtro, searchKeys]);
-
-  const temFiltro = busca || filtroValores.length > 0;
-  const paginas = pageSize ? Math.max(1, Math.ceil(filtradas.length / pageSize)) : 1;
-  const paginaAtual = Math.min(pagina, paginas);
-  const visiveis = pageSize ? filtradas.slice((paginaAtual - 1) * pageSize, paginaAtual * pageSize) : filtradas;
-
-  function ordenar(key) {
-    setPagina(1);
-    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
-  }
-  function toggleSel(id) {
-    setSelecionados((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: sp.s3 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: sp.s3, flexWrap: "wrap" }}>
-        <div style={{ position: "relative", width: 280, maxWidth: "100%" }}>
-          <Search size={15} color={col.n400} style={{ position: "absolute", left: 10, top: 10 }} />
-          <input className="mdca-focus" placeholder={searchPlaceholder} value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} style={{ ...inputStyle(false), paddingLeft: 32, height: 36 }} />
-        </div>
-        <div style={{ display: "flex", gap: sp.s3, alignItems: "center", flexWrap: "wrap" }}>
-          {filtro && (
-            <div ref={filtroRef} style={{ position: "relative" }}>
-              <Button variant={filtroValores.length ? "terciario" : "secundario"} icon={Filter} onClick={() => setFiltroAberto((o) => !o)}>
-                {filtro.label}{filtroValores.length ? ` (${filtroValores.length})` : ""}
-              </Button>
-              {filtroAberto && (
-                <FilterPopover
-                  titulo={filtro.label}
-                  opcoes={filtro.opcoes}
-                  selecionados={filtroValores}
-                  onToggle={(o) => { setFiltroValores((f) => (f.includes(o) ? f.filter((x) => x !== o) : [...f, o])); setPagina(1); }}
-                  onLimpar={() => { setFiltroValores([]); setFiltroAberto(false); setPagina(1); }}
-                />
-              )}
-            </div>
-          )}
-          {exportName && (
-            <Button variant="secundario" icon={Download} onClick={() => { if (onExport) onExport(); else { exportCSV(filtradas, columns.filter((c) => !c.acao), exportName); if (onToast) onToast("Exportação iniciada."); } }}>Exportar</Button>
-          )}
-          {toolbarExtra}
-        </div>
-      </div>
-
-      <Card>
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
-            <thead>
-              <tr style={{ borderBottom: `1px solid ${col.n100}` }}>
-                {selectable && <th style={{ width: 40, padding: "10px 12px" }}>
-                  <input type="checkbox" checked={visiveis.length > 0 && visiveis.every((r) => selecionados.includes(getId(r)))} onChange={() => setSelecionados((atual) => {
-                    const ids = visiveis.map(getId);
-                    return ids.every((id) => atual.includes(id)) ? atual.filter((id) => !ids.includes(id)) : [...new Set([...atual, ...ids])];
-                  })} />
-                </th>}
-                {columns.map((c) => (
-                  <th key={c.key} style={{ textAlign: c.align || "left", padding: "10px 12px" }}>
-                    {c.sortable === false ? (
-                      <span style={{ ...type.rotulo, color: col.n500 }}>{c.label}</span>
-                    ) : (
-                      <button
-                        className="mdca-focus" onClick={() => ordenar(c.key)}
-                        style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "inline-flex", alignItems: "center", gap: 4, ...type.rotulo, color: sort.key === c.key ? col.g700 : col.n500 }}
-                      >
-                        {c.label}
-                        {sort.key === c.key ? (sort.dir === "asc" ? <ChevronUp size={13} /> : <ChevronDown size={13} />) : <ChevronDown size={13} color={col.n300} />}
-                      </button>
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading
-                ? Array.from({ length: 5 }).map((_, r) => (
-                    <tr key={r} style={{ borderBottom: `1px solid ${col.n100}` }}>
-                      {Array.from({ length: columns.length + (selectable ? 1 : 0) }).map((__, i) => (
-                        <td key={i} style={{ padding: "10px 12px" }}>
-                          <div className="mdca-skeleton" style={{ height: 14, borderRadius: 4, width: "80%" }} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                : visiveis.map((r, i) => {
-                    const id = getId(r);
-                    const sel = selecionados.includes(id);
-                    const bg = sel ? col.g50 : i % 2 === 1 ? col.secSoft : col.sec;
-                    return (
-                      <tr
-                        key={id}
-                        onClick={onRowClick ? () => onRowClick(r) : undefined}
-                        style={{ borderBottom: `1px solid ${col.n100}`, background: bg, cursor: onRowClick ? "pointer" : "default" }}
-                        onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = col.n50; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = bg; }}
-                      >
-                        {selectable && (
-                          <td style={{ padding: cellPad }} onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" checked={sel} onChange={() => toggleSel(id)} />
-                          </td>
-                        )}
-                        {columns.map((c) => (
-                          <td key={c.key} style={{ padding: cellPad, textAlign: c.align || "left", ...(c.mono ? type.numerico : type.corpoCompacto), color: col.n900 }}
-                            onClick={c.acao ? (e) => e.stopPropagation() : undefined}>
-                            {c.render ? c.render(r) : r[c.key]}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-            </tbody>
-          </table>
-
-          {!loading && filtradas.length === 0 && (
-            temFiltro ? (
-              <EmptyState tone="filtro" title="Nada corresponde a estes filtros." action="Limpar filtros" onAction={() => { setBusca(""); setFiltroValores([]); setPagina(1); }} />
-            ) : (
-              <EmptyState title={emptyPrimeiro || "Nada por aqui ainda."} action={emptyActionLabel} onAction={onEmptyAction} />
-            )
-          )}
-        </div>
-
-        {!loading && filtradas.length > 0 && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: sp.s3, flexWrap: "wrap", padding: `${sp.s3}px ${sp.s5}px`, borderTop: `1px solid ${col.n100}` }}>
-            <span style={{ ...type.legenda, color: col.n500 }}>{pageSize ? (paginaAtual - 1) * pageSize + 1 : 1}–{pageSize ? Math.min(paginaAtual * pageSize, filtradas.length) : filtradas.length} de {filtradas.length} {footerLabel}</span>
-            {pageSize && paginas > 1 && <div style={{ display: "flex", gap: sp.s2, alignItems: "center" }}>
-              <Button small variant="secundario" disabled={paginaAtual === 1} onClick={() => setPagina(paginaAtual - 1)}>Anterior</Button>
-              <span style={{ ...type.legenda, color: col.n600 }}>{paginaAtual} de {paginas}</span>
-              <Button small variant="secundario" disabled={paginaAtual === paginas} onClick={() => setPagina(paginaAtual + 1)}>Próxima</Button>
-            </div>}
-            {sort.key && <span style={{ ...type.legenda, color: col.n400 }}>Ordenado por {columns.find((c) => c.key === sort.key)?.label.toLowerCase()} ({sort.dir === "asc" ? "crescente" : "decrescente"})</span>}
-          </div>
-        )}
-      </Card>
-
-      {selectable && selecionados.length > 0 && (
-        <div className="mdca-panel-in" style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", background: col.n900, color: col.n0, borderRadius: radius.r2, padding: `${sp.s3}px ${sp.s5}px`, display: "flex", alignItems: "center", gap: sp.s4, boxShadow: shadow.s3, zIndex: 60 }}>
-          <span style={{ ...type.corpoCompacto }}>{selecionados.length} selecionado{selecionados.length > 1 ? "s" : ""}</span>
-          <Button small variant="secundario" icon={Download} onClick={() => { exportCSV(rows.filter((r) => selecionados.includes(getId(r))), columns.filter((c) => !c.acao), exportName || "selecao.csv"); if (onToast) onToast("Exportação iniciada."); }}>Exportar</Button>
-          <Button small variant="secundario" onClick={() => setSelecionados([])}>Limpar seleção</Button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 /* =================================================================
@@ -1401,31 +932,6 @@ function ProjetosScreen({ titulo = "Projetos", projetos, lancamentos, pessoas, o
   );
 }
 
-function MenuAdicionar({ opcoes, discreto }) {
-  const [aberto, setAberto] = useState(false);
-  const ref = usePopoverClose(aberto, () => setAberto(false));
-  if (opcoes.length === 0) return null;
-  return (
-    <div ref={ref} style={{ position: "relative" }} onKeyDown={(e) => { if (e.key === "Escape") setAberto(false); }}>
-      <Button variant={discreto ? "secundario" : "primario"} icon={Plus} onClick={() => setAberto((o) => !o)} aria={{ "aria-haspopup": "menu", "aria-expanded": aberto }}>
-        Adicionar <ChevronDown size={14} />
-      </Button>
-      {aberto && (
-        <div role="menu" style={{ position: "absolute", top: 46, right: 0, minWidth: 280, background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, boxShadow: shadow.s2, zIndex: 50, padding: sp.s2 }}>
-          {opcoes.map(({ label, icon: Icon, onClick }) => (
-            <button
-              key={label} role="menuitem" className="mdca-focus mdca-option" onClick={() => { setAberto(false); onClick(); }}
-              style={{ display: "flex", alignItems: "center", gap: sp.s3, width: "100%", padding: "10px 12px", background: "none", border: "none", borderRadius: radius.r2, cursor: "pointer", textAlign: "left", ...type.corpoCompacto, color: col.n800 }}
-            >
-              <Icon size={16} color={col.n500} /> {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // Modal genérico: marcar um ou mais cadastros já existentes para vincular ao projeto (ou cadastrar um novo).
 function AdicionarAoProjetoModal({ titulo, mensagem, itens, vazio, rotuloCriar, onCriarNovo, onCancel, onConfirm }) {
   const [sel, setSel] = useState([]);
@@ -1649,20 +1155,6 @@ function ProjectCard({ titulo, resumo, progresso, rotuloProgresso, atualizado, c
         </div>
         <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{atualizado}</span>
       </div>
-    </div>
-  );
-}
-
-function SelectBox({ value, onChange, options, width }) {
-  return (
-    <div style={{ position: "relative", width }}>
-      <select
-        className="mdca-focus" value={value} onChange={(e) => onChange(e.target.value)}
-        style={{ appearance: "none", WebkitAppearance: "none", height: 38, width: "100%", padding: "0 36px 0 14px", borderRadius: radius.r2, border: `1px solid ${col.n100}`, background: col.n0, ...type.corpoCompacto, color: col.n900, cursor: "pointer" }}
-      >
-        {options.map((o) => <option key={o.value ?? o} value={o.value ?? o}>{o.label ?? o}</option>)}
-      </select>
-      <ChevronDown size={14} color={col.n600} style={{ position: "absolute", right: 14, top: 12, pointerEvents: "none" }} />
     </div>
   );
 }
@@ -2140,29 +1632,6 @@ function SolicitarAcessoScreen({ usuario, solicitacoes, onSolicitar }) {
 /* =================================================================
    CONFIGURAÇÕES
 ==================================================================*/
-function Toggle({ checked, onChange }) {
-  return (
-    <button
-      className="mdca-focus" role="switch" aria-checked={checked} onClick={onChange}
-      style={{ width: 40, height: 22, borderRadius: radius.pill, border: "none", cursor: "pointer", background: checked ? col.g500 : col.n200, position: "relative", transition: "background 140ms", flexShrink: 0 }}
-    >
-      <span style={{ position: "absolute", top: 2, left: checked ? 20 : 2, width: 18, height: 18, borderRadius: "50%", background: col.n0, transition: "left 140ms cubic-bezier(.2,0,0,1)", boxShadow: shadow.s1 }} />
-    </button>
-  );
-}
-
-function SettingRow({ title, description, children }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: sp.s5, padding: `${sp.s4}px ${sp.s5}px` }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, maxWidth: 420 }}>
-        <span style={{ ...type.destaque, color: col.n900 }}>{title}</span>
-        {description && <span style={{ ...type.legenda, color: col.n500 }}>{description}</span>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
 function ConfiguracoesScreen({ usuario, aba, onMudarAba, onSalvarPerfil, density, onMudarDensidade, tema, onMudarTema, onAlterarFoto, onRemoverFoto, notificacoes, onToggleNotificacoes, onTrocarSenha }) {
   const fotoInputRef = useRef(null);
   const [nome, setNome] = useState(usuario.nome);
@@ -2738,138 +2207,6 @@ function NovoEventoModal({ projetos, onCancel, onCreate }) {
         </div>
       </div>
     </Modal>
-  );
-}
-
-/* =================================================================
-   SHELL
-==================================================================*/
-function Sidebar({ collapsed, portais, portal, section, onNavigate, pendentes = 0, eventoHoje = false }) {
-  return (
-    <aside style={{ width: collapsed ? 64 : 248, flexShrink: 0, background: col.sec, borderRight: `1px solid ${col.n100}`, display: "flex", flexDirection: "column", transition: "width 200ms cubic-bezier(.2,0,0,1)", overflow: "hidden" }}>
-      <div style={{ padding: sp.s4, borderBottom: `1px solid ${col.n100}` }}>{collapsed ? <Logo variant="mono" /> : <Logo />}</div>
-      <nav style={{ padding: sp.s3, display: "flex", flexDirection: "column", gap: sp.s5, overflowY: "auto" }}>
-        {portais.map((key) => {
-          const group = NAV[key];
-          return (
-            <div key={key}>
-              {!collapsed && <div style={{ ...type.rotulo, color: col.n500, padding: "0 8px", marginBottom: sp.s2 }}>{group.label}</div>}
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {group.items.map((item) => {
-                  const active = portal === key && section === item.key;
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.key} title={collapsed ? item.label : undefined} onClick={() => onNavigate(key, item.key)} className="mdca-focus"
-                      style={{ display: "flex", alignItems: "center", gap: sp.s3, padding: "8px", borderRadius: radius.r2, border: "none", cursor: "pointer", textAlign: "left", background: active ? col.g50 : "transparent", color: active ? col.g700 : col.n600, ...type.destaque, fontWeight: active ? 500 : 400 }}
-                    >
-                      <span style={{ position: "relative", display: "flex" }}>
-                        <Icon size={18} color={active ? col.g600 : col.n500} fill={active ? col.g100 : "none"} />
-                        {collapsed && item.key === "solicitacoes" && pendentes > 0 && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: "50%", background: col.danger }} />}
-                        {collapsed && item.key === "calendario" && eventoHoje && <span aria-label="Há eventos hoje" style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: "50%", background: col.danger }} />}
-                      </span>
-                      {!collapsed && <span style={{ flex: 1 }}>{item.label}</span>}
-                      {!collapsed && item.key === "solicitacoes" && pendentes > 0 && (
-                        <span aria-label={`${pendentes} solicitações pendentes`} style={{ width: 10, height: 10, borderRadius: "50%", background: col.danger, flexShrink: 0 }} />
-                      )}
-                      {!collapsed && item.key === "calendario" && eventoHoje && (
-                        <span role="img" aria-label="Há eventos hoje" title="Há eventos hoje" style={{ width: 10, height: 10, borderRadius: "50%", background: col.danger, flexShrink: 0 }} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </nav>
-    </aside>
-  );
-}
-
-function Topbar({ crumbs, collapsed, onToggleCollapse, usuario, pendentes, onLogout, onVerSolicitacoes, onAbrirPerfil, onAbrirConfig, tema, onAlternarTema }) {
-  const [notif, setNotif] = useState(false);
-  const [acc, setAcc] = useState(false);
-  const notifRef = usePopoverClose(notif, () => setNotif(false));
-  const accRef = usePopoverClose(acc, () => setAcc(false));
-
-  return (
-    <header style={{ height: 64, borderBottom: `1px solid ${fx.g900}`, display: "flex", alignItems: "center", justifyContent: "space-between", padding: `0 ${sp.s5}px`, background: fx.g800, flexShrink: 0, gap: sp.s4 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: sp.s3, minWidth: 0 }}>
-        <button className="mdca-focus" onClick={onToggleCollapse} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, borderRadius: radius.r1 }}>
-          {collapsed ? <PanelLeftOpen size={18} color={fx.g100} /> : <PanelLeftClose size={18} color={fx.g100} />}
-        </button>
-        <nav aria-label="Caminho" style={{ display: "flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
-          {crumbs.map((c2, i) => {
-            const ultimo = i === crumbs.length - 1;
-            const estilo = { ...type.corpoCompacto, color: ultimo ? fx.branco : fx.g200 };
-            return (
-              <span key={i} style={{ display: "flex", alignItems: "center", gap: 2, whiteSpace: "nowrap" }}>
-                {i > 0 && <ChevronRight size={14} color={fx.g300} />}
-                {c2.onClick && !ultimo ? (
-                  <button className="mdca-focus mdca-crumb" onClick={c2.onClick} style={{ ...estilo, background: "none", border: "none", cursor: "pointer", padding: "2px 6px", borderRadius: radius.r1 }}>{c2.label}</button>
-                ) : (
-                  <span aria-current={ultimo ? "page" : undefined} style={{ ...estilo, padding: "2px 6px" }}>{c2.label}</span>
-                )}
-              </span>
-            );
-          })}
-        </nav>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: sp.s3 }}>
-        <PerfilTag perfil={usuario.perfil} />
-        <button
-          className="mdca-focus" onClick={onAlternarTema}
-          aria-label={tema === "dark" ? "Ativar modo claro" : "Ativar modo escuro"} title={tema === "dark" ? "Modo claro" : "Modo escuro"}
-          style={{ background: "none", border: "none", cursor: "pointer", padding: 8, borderRadius: radius.r2, display: "flex" }}
-        >
-          {tema === "dark" ? <Sun size={18} color={fx.g100} /> : <Moon size={18} color={fx.g100} />}
-        </button>
-        <div ref={notifRef} style={{ position: "relative" }}>
-          <button className="mdca-focus" onClick={() => setNotif((o) => !o)} style={{ position: "relative", background: notif ? fx.g700 : "none", border: "none", cursor: "pointer", padding: 8, borderRadius: radius.r2, display: "flex" }}>
-            <Bell size={18} color={fx.g100} />
-            {pendentes > 0 && <span style={{ position: "absolute", top: 6, right: 6, width: 7, height: 7, borderRadius: "50%", background: col.danger }} />}
-          </button>
-          {notif && (
-            <div style={{ position: "absolute", top: 44, right: 0, width: 300, background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, boxShadow: shadow.s2, zIndex: 50, overflow: "hidden" }}>
-              <div style={{ padding: sp.s4, borderBottom: `1px solid ${col.n100}`, ...type.destaque, color: col.n900 }}>Notificações</div>
-              <div style={{ padding: sp.s4, ...type.corpoCompacto, color: col.n600 }}>
-                {pendentes > 0
-                  ? `${pendentes} solicitação${pendentes > 1 ? "ões" : ""} de acesso aguardando revisão.`
-                  : "Nada pendente por aqui."}
-              </div>
-              {pendentes > 0 && onVerSolicitacoes && (
-                <button className="mdca-focus" onClick={() => { setNotif(false); onVerSolicitacoes(); }} style={{ width: "100%", padding: sp.s3, background: "none", border: "none", borderTop: `1px solid ${col.n100}`, cursor: "pointer", color: col.g700, ...type.legenda, fontWeight: 500 }}>
-                  Ver solicitações
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        <div ref={accRef} style={{ position: "relative" }}>
-          <button className="mdca-focus" aria-label="Menu da conta" onClick={() => setAcc((o) => !o)} style={{ padding: 0, background: "none", border: "none", borderRadius: radius.pill, display: "flex", cursor: "pointer" }}>
-            <Avatar nome={usuario.nome} foto={usuario.foto} size={32} />
-          </button>
-          {acc && (
-            <div style={{ position: "absolute", top: 44, right: 0, width: 240, background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, boxShadow: shadow.s2, zIndex: 50, padding: sp.s2 }}>
-              <div style={{ padding: "8px 12px", display: "flex", alignItems: "center", gap: sp.s3 }}>
-                <Avatar nome={usuario.nome} foto={usuario.foto} size={36} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ ...type.corpoCompacto, color: col.n900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{usuario.nome}</div>
-                  <div style={{ ...type.legenda, color: col.n500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{usuario.email}</div>
-                </div>
-              </div>
-              <div style={{ height: 1, background: col.n100, margin: "4px 0" }} />
-              <button className="mdca-focus" onClick={() => { setAcc(false); onAbrirPerfil(); }} style={{ display: "flex", alignItems: "center", gap: sp.s3, width: "100%", padding: "10px 12px", background: "none", border: "none", cursor: "pointer", ...type.corpoCompacto, color: col.n700 }}><User size={16} color={col.n500} /> Perfil</button>
-              <button className="mdca-focus" onClick={() => { setAcc(false); onAbrirConfig(); }} style={{ display: "flex", alignItems: "center", gap: sp.s3, width: "100%", padding: "10px 12px", background: "none", border: "none", cursor: "pointer", ...type.corpoCompacto, color: col.n700 }}><Settings size={16} color={col.n500} /> Configurações</button>
-              <div style={{ height: 1, background: col.n100, margin: "4px 0" }} />
-              <button className="mdca-focus" onClick={onLogout} style={{ display: "flex", alignItems: "center", gap: sp.s3, width: "100%", padding: "10px 12px", background: "none", border: "none", cursor: "pointer", ...type.corpoCompacto, color: col.danger }}><LogOut size={16} color={col.danger} /> Sair</button>
-            </div>
-          )}
-        </div>
-      </div>
-    </header>
   );
 }
 
