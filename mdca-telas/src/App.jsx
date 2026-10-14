@@ -2,6 +2,10 @@ import { useState, useEffect, useMemo, useRef, createContext, useContext, Childr
 import logoMdca from "./assets/logo.svg";
 import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
+import { PALETA_CLARA, PALETA_ESCURA, col, fx, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
+import { fmtBRL } from "./lib/formatacao.js";
+import { dataLocalISO, periodoInicial, intervaloPeriodo, resumoPeriodo, MESES, isoDe, isoDeDM, isoMaisDias, brDeIso, hoje } from "./lib/datas.js";
+import { exportCSV } from "./lib/csv.js";
 import "./financeiro-home.css";
 import "./financeiro-lancamento.css";
 import "./financeiro-filtros.css";
@@ -17,52 +21,6 @@ import {
 const DensityContext = createContext({ density: "padrao" });
 
 /* =================================================================
-   TOKENS — documento "Identidade visual e sistema de design" MDCA 1.0
-==================================================================*/
-/* Paletas — a interface usa variáveis CSS (var(--c-*)) para que o modo escuro
-   troque todas as cores sem mexer nos estilos inline de cada tela. */
-const PALETA_CLARA = {
-  g50: "#EAF5EC", g100: "#CDE8D3", g200: "#A3D5AE", g300: "#6FBC81",
-  g400: "#45A65D", g500: "#2E7D32", g600: "#256B2A", g700: "#1C5220",
-  g800: "#123816", g900: "#0A2210",
-  sec: "#F3E4CA", secSoft: "#FAF3E6",
-  n0: "#FFFFFF", n25: "#FAFAF9", n50: "#F4F5F4", n100: "#E8EAE9",
-  n200: "#D5D8D6", n300: "#B4B9B6", n400: "#8A918D", n500: "#6A716D",
-  n600: "#4F5551", n700: "#3A3F3C", n800: "#232725", n900: "#141715",
-  danger: "#C0271B", dangerBg: "#FDF0EF", dangerBorder: "#F7DBD8",
-  warning: "#B25E00", warningBg: "#FDF3D0", warningBorder: "#F0E0A8",
-  info: "#1257A5", infoBg: "#E8F1FC", infoBorder: "#CFE1F5",
-  success: "#256B2A", successBg: "#EAF5EC", successBorder: "#CDE8D3",
-  rosa: "#A0285F", rosaBg: "#FDEBF3", violeta: "#5B3DB0", violetaBg: "#EFEBFB",
-};
-
-// Tema escuro: neutros invertidos, verdes claros viram texto/realce e superfícies ficam levemente esverdeadas.
-const PALETA_ESCURA = {
-  g50: "#17301C", g100: "#1F4026", g200: "#2C5A35", g300: "#4C9A5F",
-  g400: "#5DBB74", g500: "#3A9442", g600: "#2E7D32", g700: "#8FD19D",
-  g800: "#BFE6C7", g900: "#0A2210",
-  sec: "#1D211F", secSoft: "#131614",
-  n0: "#1A1D1B", n25: "#171A18", n50: "#222624", n100: "#2C312E",
-  n200: "#3C423E", n300: "#59615C", n400: "#7C847F", n500: "#98A09B",
-  n600: "#B2B8B4", n700: "#C9CEC9", n800: "#E0E3E0", n900: "#F1F3F1",
-  danger: "#F07167", dangerBg: "#3A1816", dangerBorder: "#5A2622",
-  warning: "#E8A24C", warningBg: "#3A2C10", warningBorder: "#5A4418",
-  info: "#6AAAEE", infoBg: "#14263F", infoBorder: "#1F3C63",
-  success: "#6FBC81", successBg: "#17301C", successBorder: "#24472B",
-  rosa: "#F08CB8", rosaBg: "#3A1A2A", violeta: "#B6A2F2", violetaBg: "#231C3D",
-};
-
-const col = Object.fromEntries(Object.keys(PALETA_CLARA).map((k) => [k, `var(--c-${k})`]));
-
-// Cores que NÃO mudam com o tema: barra superior, capas de projeto e texto sobre fundo verde.
-const fx = {
-  g100: "#CDE8D3", g200: "#A3D5AE", g300: "#6FBC81", g400: "#45A65D", g500: "#2E7D32",
-  g700: "#1C5220", g800: "#123816", g900: "#0A2210", branco: "#FFFFFF",
-};
-
-const cssVars = (paleta) => Object.entries(paleta).map(([k, v]) => `--c-${k}: ${v};`).join(" ");
-
-/* =================================================================
    TEMA (claro / escuro) — a escolha fica salva no navegador
 ==================================================================*/
 const TEMA_KEY = "mdca-tema";
@@ -73,53 +31,6 @@ function temaInicial() {
   } catch { /* armazenamento indisponível: segue a preferência do sistema */ }
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
-
-const type = {
-  display: { fontFamily: "'Instrument Sans'", fontSize: 36, lineHeight: "40px", letterSpacing: "-0.025em", fontWeight: 600 },
-  t1: { fontFamily: "'Instrument Sans'", fontSize: 28, lineHeight: "34px", letterSpacing: "-0.02em", fontWeight: 600 },
-  t2: { fontFamily: "'Instrument Sans'", fontSize: 22, lineHeight: "28px", letterSpacing: "-0.01em", fontWeight: 600 },
-  t3: { fontFamily: "'IBM Plex Sans'", fontSize: 18, lineHeight: "24px", fontWeight: 600 },
-  destaque: { fontFamily: "'IBM Plex Sans'", fontSize: 16, lineHeight: "22px", fontWeight: 500 },
-  corpo: { fontFamily: "'IBM Plex Sans'", fontSize: 15, lineHeight: "22px", fontWeight: 400 },
-  corpoCompacto: { fontFamily: "'IBM Plex Sans'", fontSize: 14, lineHeight: "20px", fontWeight: 400 },
-  legenda: { fontFamily: "'IBM Plex Sans'", fontSize: 13, lineHeight: "18px", fontWeight: 400 },
-  rotulo: { fontFamily: "'IBM Plex Sans'", fontSize: 11, lineHeight: "14px", letterSpacing: "0.06em", fontWeight: 600, textTransform: "uppercase" },
-  numerico: { fontFamily: "'IBM Plex Mono'", fontSize: 14, lineHeight: "20px", fontWeight: 500, fontVariantNumeric: "tabular-nums" },
-};
-
-const sp = { s1: 4, s2: 8, s3: 12, s4: 16, s5: 24, s6: 32, s7: 48, s8: 64 };
-const radius = { r1: 4, r2: 8, r3: 12, pill: 999 };
-const shadow = {
-  s1: "0 1px 2px rgba(20,23,21,.06)",
-  s2: "0 4px 12px rgba(20,23,21,.10)",
-  s3: "0 16px 40px rgba(20,23,21,.16)",
-};
-
-const fmtBRL = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const dataLocalISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const periodoInicial = (tipo = "mes") => ({ tipo, dia: dataLocalISO(), mes: dataLocalISO().slice(0, 7), ano: new Date().getFullYear(), inicio: `${dataLocalISO().slice(0, 7)}-01`, fim: dataLocalISO() });
-const intervaloPeriodo = (periodo) => {
-  if (periodo.tipo === "dia") return [periodo.dia, periodo.dia];
-  if (periodo.tipo === "mes") {
-    const [ano, mes] = periodo.mes.split("-").map(Number);
-    return [`${periodo.mes}-01`, dataLocalISO(new Date(ano, mes, 0))];
-  }
-  if (periodo.tipo === "ano") return [`${periodo.ano}-01-01`, `${periodo.ano}-12-31`];
-  if (periodo.tipo === "personalizado") return [periodo.inicio, periodo.fim];
-  return ["", ""];
-};
-const dataBR = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
-const resumoPeriodo = (periodo) => {
-  const [inicio, fim] = intervaloPeriodo(periodo);
-  if (periodo.tipo === "todos") return "Todo o período";
-  if (periodo.tipo === "dia") return dataBR(inicio);
-  if (periodo.tipo === "mes") {
-    const [ano, mes] = periodo.mes.split("-").map(Number);
-    return `${MESES[mes - 1]} de ${ano}`;
-  }
-  if (periodo.tipo === "ano") return `Ano de ${periodo.ano}`;
-  return `${dataBR(inicio) || "início"} a ${dataBR(fim) || "hoje"}`;
-};
 
 function SeletorPeriodo({ periodo, onChange, id, permitirTodos = false, permitirPersonalizado = false }) {
   const opcoes = [
@@ -143,21 +54,6 @@ function SeletorPeriodo({ periodo, onChange, id, permitirTodos = false, permitir
       <label htmlFor={`${id}-fim`}>Até<input id={`${id}-fim`} type="date" value={periodo.fim} min={periodo.inicio || undefined} onChange={(e) => atualizar("fim", e.target.value)} /></label>
     </div>}
   </div>;
-}
-const hoje = () => {
-  const d = new Date();
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
-
-function exportCSV(rows, columns, filename) {
-  const head = columns.map((c) => c.label).join(";");
-  const body = rows.map((r) => columns.map((c) => `"${String(c.csv ? c.csv(r) : r[c.key] ?? "").replace(/"/g, '""')}"`).join(";"));
-  const blob = new Blob(["\uFEFF" + [head, ...body].join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 /* =================================================================
@@ -2721,13 +2617,7 @@ function FichasScreen({ fichas, criancas, pessoas, onSalvar, onToast }) {
 /* =================================================================
    CALENDÁRIO — eventos de todos os projetos do usuário
 ==================================================================*/
-const ANO_DADOS = 2026; // os dados de exemplo (dd/mm) não trazem ano
-const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const isoDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const isoDeDM = (dm) => { const [d, m] = dm.split("/"); return `${ANO_DADOS}-${m}-${d}`; };
-const isoMaisDias = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDe(d); };
-const brDeIso = (iso) => iso.split("-").reverse().join("/");
 
 const EVENTOS_INICIAIS = [
   { id: 5, data: isoMaisDias(0), titulo: "Reunião de alinhamento da equipe", projetoId: 1, tipo: "evento" },
