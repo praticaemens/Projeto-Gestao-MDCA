@@ -6,32 +6,28 @@ Não tem backend: todos os dados (lançamentos, projetos, pessoas, solicitaçõe
 
 ## Pré-requisitos
 
-- [Node.js](https://nodejs.org/) 18 ou mais recente (inclui o `npm`)
+- [Node.js](https://nodejs.org/) 20.19.x ou 22.12+ (inclui o `npm`)
 
 ## Como rodar
 
-1. Crie um projeto React com Vite:
+1. Entre na pasta do frontend e instale as dependências:
 
    ```bash
-   npm create vite@latest mdca-telas -- --template react
    cd mdca-telas
+   npm ci
    ```
 
-2. Instale a única dependência extra usada nas telas (ícones):
-
-   ```bash
-   npm install lucide-react
-   ```
-
-3. Substitua o conteúdo de `src/App.jsx` pelo conteúdo do arquivo `mdca-telas.jsx` deste projeto.
-
-4. Rode o servidor de desenvolvimento:
+2. Rode o servidor de desenvolvimento:
 
    ```bash
    npm run dev
    ```
 
-5. Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
+3. Abra o endereço mostrado no terminal (normalmente `http://localhost:5173`).
+
+## Testes automatizados
+
+Rode os testes com `npm test`. A suíte usa Jest e verifica datas, busca, filtro e ordenação da tabela, ações do modal e navegação. Rode também `npm run lint` e `npm run build` antes de enviar mudanças.
 
 ## Contas para teste
 
