@@ -2,31 +2,30 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
 import { PALETA_CLARA, PALETA_ESCURA, col, fx, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
-import { fmtBRL } from "./lib/formatacao.js";
 import { MESES, isoDe, isoDeDM, brDeIso, hoje } from "./lib/datas.js";
+import { idadeDe } from "./lib/idade.js";
 import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/gestao.js";
-import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS, STATUS_LANCAMENTO } from "./demo/financeiro.js";
+import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS } from "./demo/financeiro.js";
 import { PROGRAMAS, TECNICOS, ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
 import { EVENTOS_INICIAIS } from "./demo/calendario.js";
 import { DensityContext } from "./components/DensityContext.js";
 import { usePopoverClose } from "./components/usePopoverClose.js";
-import { Button, Field, PageHeader, Avatar, Saudacao, Card } from "./components/ui.jsx";
+import { Button, Field, PageHeader, Avatar, Card } from "./components/ui.jsx";
 import { inputStyle } from "./components/inputStyle.js";
 import { PERFIS, Tag, PerfilTag } from "./components/status.jsx";
-import { EmptyState, ErrorBanner, Toast } from "./components/feedback.jsx";
+import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
 import { DataTable } from "./components/DataTable.jsx";
-import { MenuAdicionar } from "./components/MenuAdicionar.jsx";
-import { IndicatorCard } from "./components/IndicatorCard.jsx";
 import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
-import { SelectBox, Toggle, SettingRow } from "./components/controls.jsx";
+import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
+import { Toggle, SettingRow } from "./components/controls.jsx";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
 import {
-  FileText, ClipboardList,
-  Search, ChevronRight, ChevronDown, X, Trash2,
+  FileText,
+  ChevronRight, ChevronDown, Trash2,
   Plus,
-  CheckCircle2, AlertCircle, Settings, KeyRound,
-  Rows3, Rows2, Folder, Calendar, Info, ArrowLeft, Briefcase, Baby, ImagePlus,
+  CheckCircle2, AlertCircle, KeyRound,
+  Rows3, Rows2, Calendar, Info, ArrowLeft,
   Moon, Sun, Camera, Cake,
 } from "lucide-react";
 
@@ -66,80 +65,8 @@ function prepararFotoPerfil(arquivo) {
 }
 
 /* =================================================================
-   MODAIS DE CRIAÇÃO
+   MODAL DE ATENDIMENTO
 ==================================================================*/
-
-function NovaPessoaModal({ projetos, pessoa, onCancel, onSave }) {
-  const [f, setF] = useState(pessoa || { nome: "", email: "", perfil: "psicologo", projetos: [] });
-  const [erro, setErro] = useState(false);
-
-  function submit() {
-    if (!f.nome.trim() || !f.email.trim()) { setErro(true); return; }
-    onSave({
-      ...f, id: f.id || Date.now(), nome: f.nome.trim(), email: f.email.trim(),
-      senha: f.senha || "mdca",
-      acessos: f.acessos || [f.perfil === "psicologo" ? "psicologia" : f.perfil],
-    });
-  }
-
-  return (
-    <Modal title={pessoa?.id ? "Editar pessoa" : "Cadastrar pessoa"} onCancel={onCancel} onConfirm={submit} confirmLabel={pessoa?.id ? "Salvar pessoa" : "Cadastrar pessoa"} variant="primario" width={520}>
-      <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-        <Field label="Nome" error={erro && !f.nome.trim() ? "Informe o nome." : undefined}>
-          <input className="mdca-focus" style={inputStyle(erro && !f.nome.trim())} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
-        </Field>
-        <Field label="E-mail" error={erro && !f.email.trim() ? "Informe o e-mail." : undefined}>
-          <input className="mdca-focus" style={inputStyle(erro && !f.email.trim())} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="pessoa@mdca.org.br" />
-        </Field>
-        <Field label="Data de nascimento" optional>
-          <input className="mdca-focus" type="date" max={isoDe(new Date())} style={inputStyle(false)} value={f.nascimento || ""} onChange={(e) => setF({ ...f, nascimento: e.target.value })} />
-        </Field>
-        <Field label="Perfil de acesso">
-          <select
-            className="mdca-focus" style={inputStyle(false)} value={f.perfil}
-            onChange={(e) => setF({ ...f, perfil: e.target.value, acessos: [e.target.value === "psicologo" ? "psicologia" : e.target.value] })}
-          >
-            <option value="financeiro">Financeiro</option>
-            <option value="administrativo">Administrativo</option>
-            <option value="psicologo">Psicólogo</option>
-          </select>
-        </Field>
-        <div style={{ display: "flex", flexDirection: "column", gap: sp.s1 }}>
-          <label style={{ ...type.destaque, color: col.n900 }}>Projetos relacionados <span style={{ color: col.n500, fontWeight: 400 }}>(opcional)</span></label>
-          <div style={{ border: `1px solid ${col.n200}`, borderRadius: radius.r2, padding: sp.s3, display: "flex", flexDirection: "column", gap: sp.s2 }}>
-            {projetos.map((p) => (
-              <label key={p.id} style={{ display: "flex", alignItems: "center", gap: sp.s2, cursor: "pointer", ...type.corpoCompacto, color: col.n700 }}>
-                <input
-                  type="checkbox" checked={f.projetos.includes(p.id)}
-                  onChange={() => setF({ ...f, projetos: f.projetos.includes(p.id) ? f.projetos.filter((x) => x !== p.id) : [...f.projetos, p.id] })}
-                />
-                {p.nome}
-              </label>
-            ))}
-          </div>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function NovoProjetoModal({ onCancel, onCreate }) {
-  const [nome, setNome] = useState("");
-  const [coordenador, setCoordenador] = useState("");
-  const [erro, setErro] = useState(false);
-  return (
-    <Modal title="Novo projeto" onCancel={onCancel} onConfirm={() => { if (!nome.trim()) { setErro(true); return; } onCreate({ id: Date.now(), nome: nome.trim(), coordenador: coordenador.trim() || "A definir", status: "Em andamento", inicio: hoje() }); }} confirmLabel="Criar projeto" variant="primario">
-      <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-        <Field label="Nome do projeto" error={erro && !nome.trim() ? "Informe o nome." : undefined}>
-          <input className="mdca-focus" autoFocus style={inputStyle(erro && !nome.trim())} value={nome} onChange={(e) => setNome(e.target.value)} />
-        </Field>
-        <Field label="Coordenação" optional>
-          <input className="mdca-focus" style={inputStyle(false)} value={coordenador} onChange={(e) => setCoordenador(e.target.value)} />
-        </Field>
-      </div>
-    </Modal>
-  );
-}
 
 function NovoAtendimentoModal({ projetos, usuario, onCancel, onCreate }) {
   const [f, setF] = useState({ crianca: "", projetoId: "", tipo: "Individual", status: "Agendado" });
@@ -175,61 +102,6 @@ function NovoAtendimentoModal({ projetos, usuario, onCancel, onCreate }) {
     </Modal>
   );
 }
-
-/* =================================================================
-   PAINEL LATERAL — detalhe do lançamento
-==================================================================*/
-function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
-  const [nome, setNome] = useState(projeto.nome);
-  const [coordenador, setCoordenador] = useState(projeto.coordenador || "");
-  const [status, setStatus] = useState(projeto.status || "Em andamento");
-  const [imagem, setImagem] = useState(projeto.imagem);
-  const [erro, setErro] = useState(false);
-  const inputRef = useRef(null);
-
-  function escolherImagem(arquivo) {
-    if (!arquivo.type.startsWith("image/")) { onToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
-    if (arquivo.size > 3 * 1024 * 1024) { onToast("A imagem deve ter no máximo 3 MB."); return; }
-    const leitor = new FileReader();
-    leitor.onload = () => setImagem(leitor.result);
-    leitor.onerror = () => onToast("Não foi possível ler a imagem.");
-    leitor.readAsDataURL(arquivo);
-  }
-  function submit() {
-    if (!nome.trim()) { setErro(true); return; }
-    onSave({ ...projeto, nome: nome.trim(), coordenador: coordenador.trim() || "A definir", status, imagem });
-  }
-
-  return (
-    <Modal title="Configurações do projeto" onCancel={onCancel} onConfirm={submit} confirmLabel="Salvar alterações" variant="primario" width={520}>
-      <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-        <Field label="Nome do projeto" error={erro && !nome.trim() ? "Informe o nome." : undefined}>
-          <input className="mdca-focus" style={inputStyle(erro && !nome.trim())} value={nome} onChange={(e) => setNome(e.target.value)} />
-        </Field>
-        <Field label="Coordenação" optional>
-          <input className="mdca-focus" style={inputStyle(false)} value={coordenador} onChange={(e) => setCoordenador(e.target.value)} />
-        </Field>
-        <Field label="Status">
-          <select className="mdca-focus" style={inputStyle(false)} value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option>Em andamento</option>
-            <option>Encerrado</option>
-          </select>
-        </Field>
-        <Field label="Imagem de capa" optional>
-          <div style={{ display: "flex", flexDirection: "column", gap: sp.s3 }}>
-            <div style={{ height: 120, borderRadius: radius.r2, background: imagem ? `${col.n800} center / cover no-repeat url("${imagem}")` : (projeto.capa ?? fx.g400) }} />
-            <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) escolherImagem(f); e.target.value = ""; }} />
-            <div style={{ display: "flex", gap: sp.s2 }}>
-              <Button small variant="secundario" icon={ImagePlus} onClick={() => inputRef.current?.click()}>{imagem ? "Trocar imagem" : "Adicionar imagem"}</Button>
-              {imagem && <Button small variant="secundario" icon={Trash2} onClick={() => setImagem(undefined)}>Remover imagem</Button>}
-            </div>
-          </div>
-        </Field>
-      </div>
-    </Modal>
-  );
-}
-
 
 /* =================================================================
    LOGIN
@@ -319,340 +191,9 @@ function LoginScreen({ contas, onLogin, tema, onAlternarTema }) {
   );
 }
 
-
-
-
-
-function ProjetosScreen({ titulo = "Projetos", projetos, lancamentos, pessoas, onAbrir, onNovo, onToast, podeCriar }) {
-  const rows = projetos.map((p) => {
-    const ls = lancamentos.filter((l) => l.projetoId === p.id);
-    return {
-      ...p,
-      ganhos: ls.filter((l) => l.valor > 0).reduce((s, l) => s + l.valor, 0),
-      gastos: Math.abs(ls.filter((l) => l.valor < 0).reduce((s, l) => s + l.valor, 0)),
-      saldo: ls.reduce((s, l) => s + l.valor, 0),
-      equipe: pessoas.filter((x) => x.projetos?.includes(p.id)).length,
-    };
-  });
-
-  const columns = [
-    { key: "nome", label: "Projeto" },
-    { key: "coordenador", label: "Coordenação" },
-    { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-    { key: "equipe", label: "Pessoas", align: "right", mono: true },
-    { key: "ganhos", label: "Ganhos", align: "right", mono: true, render: (r) => fmtBRL(r.ganhos), csv: (r) => r.ganhos.toFixed(2) },
-    { key: "gastos", label: "Gastos", align: "right", mono: true, render: (r) => <span style={{ color: col.danger }}>{fmtBRL(r.gastos)}</span>, csv: (r) => r.gastos.toFixed(2) },
-    { key: "saldo", label: "Saldo", align: "right", mono: true, render: (r) => <span style={{ color: r.saldo < 0 ? col.danger : col.n900 }}>{fmtBRL(r.saldo)}</span>, csv: (r) => r.saldo.toFixed(2) },
-  ];
-
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title={titulo}>
-        {podeCriar && <Button variant="primario" icon={Plus} onClick={onNovo}>Novo projeto</Button>}
-      </PageHeader>
-      <DataTable
-        columns={columns} rows={rows} onRowClick={onAbrir} loading={false}
-        searchPlaceholder="Buscar projeto" searchKeys={["nome", "coordenador", "status"]}
-        filtro={{ label: "Status", opcoes: ["Em andamento", "Encerrado"], valor: (r) => r.status }}
-        emptyPrimeiro="Nenhum projeto cadastrado ainda." emptyActionLabel={podeCriar ? "Criar projeto" : undefined} onEmptyAction={onNovo}
-        exportName="projetos.csv" onToast={onToast} footerLabel="projetos"
-      />
-    </div>
-  );
-}
-
-// Modal genérico: marcar um ou mais cadastros já existentes para vincular ao projeto (ou cadastrar um novo).
-function AdicionarAoProjetoModal({ titulo, mensagem, itens, vazio, rotuloCriar, onCriarNovo, onCancel, onConfirm }) {
-  const [sel, setSel] = useState([]);
-  const [busca, setBusca] = useState("");
-  const [erro, setErro] = useState(false);
-  const visiveis = itens.filter((i) => i.nome.toLowerCase().includes(busca.trim().toLowerCase()));
-  function confirmar() {
-    if (sel.length === 0) { setErro(true); return; }
-    onConfirm(sel);
-  }
-  return (
-    <Modal title={titulo} message={mensagem} onCancel={onCancel} onConfirm={confirmar} confirmLabel={sel.length > 1 ? `Adicionar ${sel.length}` : "Adicionar"} variant="primario" width={520}>
-      {itens.length > 0 ? (
-        <>
-          {itens.length > 6 && <input className="mdca-focus" aria-label="Buscar por nome" placeholder="Buscar por nome" style={inputStyle(false)} value={busca} onChange={(e) => setBusca(e.target.value)} />}
-          <div role="group" aria-label={titulo} style={{ display: "flex", flexDirection: "column", border: `1px solid ${erro ? col.danger : col.n100}`, borderRadius: radius.r2, maxHeight: 260, overflowY: "auto", background: col.n0 }}>
-            {visiveis.length === 0 && <div style={{ padding: sp.s4, ...type.corpoCompacto, color: col.n500 }}>Nenhum cadastro encontrado.</div>}
-            {visiveis.map((i, idx) => (
-              <label key={i.id} className="mdca-option" style={{ display: "flex", alignItems: "center", gap: sp.s3, padding: "10px 14px", cursor: "pointer", borderTop: idx ? `1px solid ${col.n100}` : "none", background: col.n0 }}>
-                <input type="checkbox" checked={sel.includes(i.id)} onChange={() => { setErro(false); setSel((l) => (l.includes(i.id) ? l.filter((x) => x !== i.id) : [...l, i.id])); }} style={{ accentColor: col.g600 }} />
-                <span style={{ ...type.corpoCompacto, color: col.n900 }}>{i.nome}</span>
-                {i.sub && <span style={{ ...type.legenda, color: col.n500, marginLeft: "auto", textAlign: "right" }}>{i.sub}</span>}
-              </label>
-            ))}
-          </div>
-          {erro && <span style={{ ...type.legenda, color: col.danger, display: "flex", alignItems: "center", gap: 4 }}><AlertCircle size={13} /> Selecione ao menos um cadastro.</span>}
-        </>
-      ) : (
-        <p style={{ ...type.corpoCompacto, color: col.n600, margin: 0 }}>{vazio}</p>
-      )}
-      <div><Button small variant="terciario" icon={Plus} onClick={onCriarNovo}>{rotuloCriar}</Button></div>
-    </Modal>
-  );
-}
-
-function ProjetoDetalhe({ projeto, lancamentos, contasFinanceiras, pessoas, atendimentos, criancas, eventos = [], onVoltar, onAbrirLancamento, onNovoLancamento, onNovaFicha, onConfigurar, onAdicionarCrianca, onAdicionarFuncionario, onAdicionarEvento, onRemoverCrianca, onRemoverFuncionario, onRemoverEvento, onToast, podeLancar }) {
-  const [aba, setAba] = useState("lancamentos");
-  const ls = lancamentos.filter((l) => l.projetoId === projeto.id);
-  const equipe = pessoas.filter((p) => p.projetos?.includes(projeto.id));
-  const ats = atendimentos.filter((a) => a.projetoId === projeto.id);
-  const kids = criancas ? criancas.filter((c) => c.projetoId === projeto.id) : null;
-  const evs = eventos.filter((e) => e.projetoId === projeto.id);
-  const ganhos = ls.filter((l) => l.valor > 0).reduce((s, l) => s + l.valor, 0);
-  const gastos = Math.abs(ls.filter((l) => l.valor < 0).reduce((s, l) => s + l.valor, 0));
-
-  const abas = [
-    { key: "lancamentos", label: `Lançamentos (${ls.length})` },
-    { key: "pessoas", label: `Pessoas envolvidas (${equipe.length})` },
-    ...(kids ? [{ key: "criancas", label: `Crianças (${kids.length})` }] : []),
-    { key: "eventos", label: `Eventos (${evs.length})` },
-    { key: "atendimentos", label: `Atendimentos (${ats.length})` },
-  ];
-  const opcoesAdicionar = [
-    ...(onAdicionarCrianca ? [{ label: "Adicionar criança ao projeto", icon: Baby, onClick: () => onAdicionarCrianca(projeto) }] : []),
-    ...(onAdicionarFuncionario ? [{ label: "Adicionar funcionário ao projeto", icon: Briefcase, onClick: () => onAdicionarFuncionario(projeto) }] : []),
-    ...(onAdicionarEvento ? [{ label: "Adicionar evento ao projeto", icon: Calendar, onClick: () => onAdicionarEvento(projeto) }] : []),
-  ];
-
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
-      <button className="mdca-focus" onClick={onVoltar} style={{ background: col.n0, border: `1px solid ${col.n200}`, borderRadius: radius.r2, cursor: "pointer", color: col.g700, ...type.corpoCompacto, alignSelf: "flex-start", padding: "8px 14px" }}>← Voltar para projetos</button>
-
-      <PageHeader title={projeto.nome} subtitle={`Coordenação: ${projeto.coordenador} · início em ${projeto.inicio}`}>
-        {onConfigurar && <Button variant="secundario" icon={Settings} onClick={() => onConfigurar(projeto)}>Configurações do projeto</Button>}
-        {onNovaFicha && <Button variant="secundario" icon={ClipboardList} onClick={() => onNovaFicha(projeto)}>Nova ficha de evolução</Button>}
-        {podeLancar && <Button variant="primario" icon={Plus} onClick={() => onNovoLancamento(projeto)}>Novo lançamento</Button>}
-        <MenuAdicionar opcoes={opcoesAdicionar} discreto={podeLancar} />
-      </PageHeader>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: sp.s4 }}>
-        <IndicatorCard label="Ganhos" value={fmtBRL(ganhos)} />
-        <IndicatorCard label="Gastos" value={fmtBRL(gastos)} />
-        <IndicatorCard label="Saldo" value={fmtBRL(ganhos - gastos)} />
-        <IndicatorCard label="Pessoas envolvidas" value={String(equipe.length)} />
-      </div>
-
-      <div style={{ display: "flex", gap: sp.s5, borderBottom: `1px solid ${col.n100}` }}>
-        {abas.map((a) => (
-          <button
-            key={a.key} className="mdca-focus" onClick={() => setAba(a.key)}
-            style={{ background: "none", border: "none", cursor: "pointer", padding: "8px 0", ...type.destaque, color: aba === a.key ? col.g700 : col.n500, borderBottom: `2px solid ${aba === a.key ? col.g500 : "transparent"}`, marginBottom: -1 }}
-          >
-            {a.label}
-          </button>
-        ))}
-      </div>
-
-      {aba === "lancamentos" && (
-        <DataTable
-          rows={ls.map((lancamento) => ({ ...lancamento, conta: contasFinanceiras.find((conta) => conta.id === Number(lancamento.contaFinanceiraId))?.nome || "—" }))} onRowClick={onAbrirLancamento} loading={false}
-          searchPlaceholder="Buscar lançamento do projeto" searchKeys={["descricao", "conta", "rubrica", "status"]}
-          filtro={{ label: "Status", opcoes: STATUS_LANCAMENTO, valor: (r) => r.status }}
-          emptyPrimeiro="Este projeto ainda não tem lançamentos." emptyActionLabel={podeLancar ? "Registrar lançamento" : undefined} onEmptyAction={() => onNovoLancamento(projeto)}
-          exportName={`lancamentos-projeto-${projeto.id}.csv`} onToast={onToast} footerLabel="lançamentos"
-          columns={[
-            { key: "data", label: "Data" },
-            { key: "descricao", label: "Descrição" },
-            { key: "conta", label: "Conta financeira" },
-            { key: "rubrica", label: "Categoria" },
-            { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-            { key: "valor", label: "Valor", align: "right", mono: true, render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{r.valor < 0 ? "−" : "+"}{fmtBRL(Math.abs(r.valor)).replace("R$", "R$ ")}</span>, csv: (r) => r.valor.toFixed(2) },
-          ]}
-        />
-      )}
-
-      {aba === "pessoas" && (
-        <DataTable
-          rows={equipe} loading={false}
-          searchPlaceholder="Buscar pessoa" searchKeys={["nome", "email"]}
-          filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
-          emptyPrimeiro="Nenhuma pessoa vinculada a este projeto ainda." emptyActionLabel={onAdicionarFuncionario ? "Adicionar funcionário" : undefined} onEmptyAction={() => onAdicionarFuncionario(projeto)}
-          exportName={`equipe-projeto-${projeto.id}.csv`} onToast={onToast} footerLabel="pessoas"
-          columns={[
-            { key: "nome", label: "Nome" },
-            { key: "email", label: "E-mail" },
-            { key: "perfil", label: "Perfil", render: (r) => <PerfilTag perfil={r.perfil} /> },
-            ...(onRemoverFuncionario ? [{
-              key: "acoes", label: "", sortable: false, align: "right", acao: true,
-              render: (r) => <Button small variant="secundario" icon={X} aria={{ "aria-label": `Remover ${r.nome} do projeto` }} onClick={() => onRemoverFuncionario(r, projeto)}>Remover</Button>,
-            },] : []),
-          ]}
-        />
-      )}
-
-      {aba === "criancas" && kids && (
-        <DataTable
-          rows={kids.map((c) => ({ ...c, idade: idadeDe(c.nascimento) ?? c.idade }))} loading={false}
-          searchPlaceholder="Buscar criança" searchKeys={["nome", "responsavel"]}
-          emptyPrimeiro="Nenhuma criança neste projeto ainda." emptyActionLabel={onAdicionarCrianca ? "Adicionar criança" : undefined} onEmptyAction={() => onAdicionarCrianca(projeto)}
-          exportName={`criancas-projeto-${projeto.id}.csv`} onToast={onToast} footerLabel="crianças"
-          columns={[
-            { key: "nome", label: "Nome" },
-            { key: "idade", label: "Idade", align: "right", mono: true },
-            { key: "responsavel", label: "Responsável" },
-            ...(onRemoverCrianca ? [{
-              key: "acoes", label: "", sortable: false, align: "right", acao: true,
-              render: (r) => <Button small variant="secundario" icon={X} aria={{ "aria-label": `Remover ${r.nome} do projeto` }} onClick={() => onRemoverCrianca(r, projeto)}>Remover</Button>,
-            },] : []),
-          ]}
-        />
-      )}
-
-      {aba === "eventos" && (
-        <DataTable
-          rows={evs} loading={false}
-          searchPlaceholder="Buscar evento" searchKeys={["titulo"]}
-          emptyPrimeiro="Nenhum evento neste projeto ainda." emptyActionLabel={onAdicionarEvento ? "Adicionar evento" : undefined} onEmptyAction={() => onAdicionarEvento(projeto)}
-          exportName={`eventos-projeto-${projeto.id}.csv`} onToast={onToast} footerLabel="eventos"
-          columns={[
-            { key: "data", label: "Data", mono: true, render: (r) => brDeIso(r.data), csv: (r) => brDeIso(r.data) },
-            { key: "titulo", label: "Evento" },
-            ...(onRemoverEvento ? [{
-              key: "acoes", label: "", sortable: false, align: "right", acao: true,
-              render: (r) => <Button small variant="secundario" icon={X} aria={{ "aria-label": `Remover ${r.titulo} do projeto` }} onClick={() => onRemoverEvento(r, projeto)}>Remover</Button>,
-            },] : []),
-          ]}
-        />
-      )}
-
-      {aba === "atendimentos" && (
-        <DataTable
-          rows={ats} loading={false}
-          searchPlaceholder="Buscar atendimento" searchKeys={["crianca", "psicologo", "tipo", "status"]}
-          filtro={{ label: "Status", opcoes: ["Agendado", "Concluído"], valor: (r) => r.status }}
-          emptyPrimeiro="Nenhum atendimento registrado neste projeto."
-          exportName={`atendimentos-projeto-${projeto.id}.csv`} onToast={onToast} footerLabel="atendimentos"
-          columns={[
-            { key: "data", label: "Data" },
-            { key: "crianca", label: "Criança ou adolescente" },
-            { key: "psicologo", label: "Psicólogo" },
-            { key: "tipo", label: "Tipo" },
-            { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-          ]}
-        />
-      )}
-    </div>
-  );
-}
-
 /* =================================================================
-   ADMINISTRATIVO — Painel de Projetos (cartões) e Ficha de Evolução
-   Baseado no Figma "MDCA — Painel de Projetos"
+   FICHA DE EVOLUÇÃO
 ==================================================================*/
-function ProjectCard({ titulo, resumo, progresso, rotuloProgresso, atualizado, capa, imagem, icon: Icon = Folder, onClick, onAlterarImagem }) {
-  const inputRef = useRef(null);
-  return (
-    <div
-      role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} className="mdca-focus mdca-card-hover"
-      onClick={onClick} onKeyDown={(e) => { if (onClick && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onClick(); } }}
-      style={{ background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, overflow: "hidden", cursor: onClick ? "pointer" : "default", display: "flex", flexDirection: "column" }}
-    >
-      <div style={{ height: 96, background: imagem ? `${col.n800} center / cover no-repeat url("${imagem}")` : capa, position: "relative" }}>
-        {!imagem && (
-          <>
-            <div style={{ position: "absolute", left: 16, top: 16, height: 36, width: 36, borderRadius: 10, background: "rgba(255,255,255,0.22)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <Icon size={18} color={fx.branco} />
-            </div>
-            {onAlterarImagem && (
-              <div style={{ position: "absolute", right: 12, top: 12 }} onClick={(e) => e.stopPropagation()}>
-                <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onAlterarImagem(f); e.target.value = ""; }} />
-                <button
-                  type="button" className="mdca-focus" title="Adicionar imagem de capa" aria-label={`Adicionar imagem de capa de ${titulo}`}
-                  onClick={() => inputRef.current?.click()}
-                  style={{ height: 32, width: 32, borderRadius: radius.r2, border: "none", background: "rgba(20,23,21,0.55)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                >
-                  <ImagePlus size={16} color={fx.branco} />
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      <div style={{ padding: sp.s4, display: "flex", flexDirection: "column", gap: 10 }}>
-        <span style={{ fontFamily: "'Instrument Sans'", fontWeight: 600, fontSize: 17, color: col.n900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titulo}</span>
-        <span style={{ ...type.legenda, color: col.n600 }}>{resumo}</span>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ height: 6, borderRadius: 3, background: col.n200, overflow: "hidden" }}>
-            <div style={{ height: 6, borderRadius: 3, background: col.g500, width: `${progresso}%` }} />
-          </div>
-          <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{rotuloProgresso ?? `${progresso}% concluído`}</span>
-        </div>
-        <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{atualizado}</span>
-      </div>
-    </div>
-  );
-}
-
-function PainelProjetosAdm({ projetos, saudacao, onAbrir, onNovo, onAlterarCapa }) {
-  const [status, setStatus] = useState("Em andamento");
-  const [busca, setBusca] = useState("");
-  const [ordem, setOrdem] = useState("nome");
-  const [visao, setVisao] = useState("cartao");
-
-  const lista = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    return projetos
-      .filter((p) => status === "Todos" || p.status === status)
-      .filter((p) => !q || p.nome.toLowerCase().includes(q) || p.coordenador.toLowerCase().includes(q))
-      .sort((a, b) => (ordem === "nome" ? a.nome.localeCompare(b.nome, "pt-BR") : (b.progresso ?? 0) - (a.progresso ?? 0)));
-  }, [projetos, status, busca, ordem]);
-
-  const resumo = (p) => `${p.tarefas ?? 0} ${p.tarefas === 1 ? "tarefa" : "tarefas"} · ${p.anotacoes ?? 0} ${p.anotacoes === 1 ? "anotação" : "anotações"}`;
-
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: sp.s3 }}>
-        {saudacao}
-        <Button variant="primario" icon={Plus} onClick={onNovo}>Novo Projeto</Button>
-      </div>
-
-      <div style={{ display: "flex", gap: sp.s3, flexWrap: "wrap", alignItems: "center" }}>
-        <SelectBox value={status} onChange={setStatus} options={["Em andamento", "Encerrado", "Todos"]} width={148} />
-        <label style={{ position: "relative", width: 220 }}>
-          <Search size={16} color={col.n600} style={{ position: "absolute", left: 14, top: 11 }} />
-          <input
-            className="mdca-focus" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar projeto" aria-label="Buscar projeto"
-            style={{ height: 38, width: "100%", padding: "0 14px 0 38px", borderRadius: radius.r2, border: `1px solid ${col.n100}`, background: col.n0, ...type.corpoCompacto, color: col.n900 }}
-          />
-        </label>
-        <SelectBox value={ordem} onChange={setOrdem} options={[{ value: "nome", label: "Ordenar por nome do projeto" }, { value: "progresso", label: "Ordenar por progresso" }]} width={235} />
-        <SelectBox value={visao} onChange={setVisao} options={[{ value: "cartao", label: "Cartão" }, { value: "lista", label: "Lista" }]} width={110} />
-      </div>
-
-      {visao === "cartao" ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 320px))", gap: 20 }}>
-          {lista.map((p) => (
-            <ProjectCard
-              key={p.id} titulo={p.nome} resumo={resumo(p)} progresso={p.progresso ?? 0}
-              atualizado={p.atualizado ?? "Atualizado agora"} capa={p.capa ?? fx.g400} imagem={p.imagem} onClick={() => onAbrir(p)}
-              onAlterarImagem={(arquivo) => onAlterarCapa(p, arquivo)}
-            />
-          ))}
-        </div>
-      ) : (
-        <Card>
-          {lista.map((p, i) => (
-            <button
-              key={p.id} className="mdca-focus" onClick={() => onAbrir(p)}
-              style={{ display: "grid", gridTemplateColumns: "1fr 180px 120px", gap: sp.s4, alignItems: "center", width: "100%", textAlign: "left", background: "none", border: "none", borderTop: i ? `1px solid ${col.n100}` : "none", padding: `${sp.s3}px ${sp.s4}px`, cursor: "pointer", ...type.corpoCompacto }}
-            >
-              <span style={{ fontWeight: 500, color: col.n900 }}>{p.nome}</span>
-              <span style={{ color: col.n600 }}>{resumo(p)}</span>
-              <span style={{ color: col.n600 }}>{p.progresso ?? 0}% concluído</span>
-            </button>
-          ))}
-        </Card>
-      )}
-
-      {lista.length === 0 && <p style={{ ...type.corpoCompacto, color: col.n500, margin: 0 }}>Nenhum projeto encontrado com esses filtros.</p>}
-    </div>
-  );
-}
 
 function FichaField({ label, children, width }) {
   return (
@@ -774,177 +315,6 @@ function FichaEvolucaoScreen({ projeto, onVoltarPainel, onVoltarProjeto, onSalva
 
 
 /* =================================================================
-   TELAS — ADMINISTRATIVO
-==================================================================*/
-function PainelAdm({ nome, projetos, onAbrirProjeto, onNovoProjeto, onAlterarCapa }) {
-  return (
-    <div>
-      <PainelProjetosAdm saudacao={<Saudacao nome={nome} />} projetos={projetos} onAbrir={onAbrirProjeto} onNovo={onNovoProjeto} onAlterarCapa={onAlterarCapa} />
-    </div>
-  );
-}
-
-function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast }) {
-  const rows = pessoas.map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title="Pessoas">
-        <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar pessoa</Button>
-      </PageHeader>
-      <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
-        searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
-        filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
-        emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel="Cadastrar pessoa" onEmptyAction={onNova}
-        exportName="pessoas.csv" onToast={onToast} footerLabel="pessoas"
-        columns={[
-          { key: "nome", label: "Nome" },
-          { key: "email", label: "E-mail" },
-          { key: "perfil", label: "Perfil de acesso", render: (r) => <PerfilTag perfil={r.perfil} /> },
-          { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
-          {
-            key: "acoes", label: "", sortable: false, align: "right", acao: true,
-            render: (r) => (
-              <div style={{ display: "flex", gap: sp.s2, justifyContent: "flex-end" }}>
-                <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button>
-                <button className="mdca-focus" onClick={() => onExcluir(r)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}>
-                  <Trash2 size={16} color={col.n400} />
-                </button>
-              </div>
-            ),
-          },
-        ]}
-      />
-    </div>
-  );
-}
-
-function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos, onNova, onEditar, onExcluir, onToast }) {
-  const rows = pessoas
-    .filter((p) => perfis.includes(p.perfil))
-    .map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title={titulo}>
-        <Button variant="primario" icon={Plus} onClick={onNova}>{botao}</Button>
-      </PageHeader>
-      <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
-        searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
-        emptyPrimeiro={`Nenhum registro em ${titulo.toLowerCase()} ainda.`} emptyActionLabel={botao} onEmptyAction={onNova}
-        exportName={`${titulo.toLowerCase()}.csv`} onToast={onToast} footerLabel={titulo.toLowerCase()}
-        columns={[
-          { key: "nome", label: "Nome" },
-          { key: "email", label: "E-mail" },
-          ...(mostrarPerfil ? [{ key: "perfil", label: "Área", render: (r) => <PerfilTag perfil={r.perfil} /> }] : []),
-          { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
-          {
-            key: "acoes", label: "", sortable: false, align: "right", acao: true,
-            render: (r) => (
-              <div style={{ display: "flex", gap: sp.s2, justifyContent: "flex-end" }}>
-                <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button>
-                <button className="mdca-focus" aria-label={`Remover ${r.nome}`} onClick={() => onExcluir(r)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}>
-                  <Trash2 size={16} color={col.n400} />
-                </button>
-              </div>
-            ),
-          },
-        ]}
-      />
-    </div>
-  );
-}
-
-function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast }) {
-  const rows = criancas.map((c) => ({ ...c, idade: idadeDe(c.nascimento) ?? c.idade, projetoNome: projetos.find((p) => p.id === c.projetoId)?.nome || "—" }));
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title="Crianças">
-        <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar criança</Button>
-      </PageHeader>
-      <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
-        searchPlaceholder="Buscar por nome, responsável ou projeto" searchKeys={["nome", "responsavel", "projetoNome"]}
-        emptyPrimeiro="Nenhuma criança cadastrada ainda." emptyActionLabel="Cadastrar criança" onEmptyAction={onNova}
-        exportName="criancas.csv" onToast={onToast} footerLabel="crianças"
-        columns={[
-          { key: "nome", label: "Nome" },
-          { key: "idade", label: "Idade", align: "right", mono: true },
-          { key: "responsavel", label: "Responsável" },
-          { key: "projetoNome", label: "Projeto", render: (r) => <span style={{ color: col.n600 }}>{r.projetoNome}</span> },
-          { key: "acoes", label: "", sortable: false, align: "right", acao: true, render: (r) => <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button> },
-        ]}
-      />
-    </div>
-  );
-}
-
-function NovaCriancaModal({ projetos, crianca, projetoInicial, onCancel, onSave }) {
-  const [f, setF] = useState(crianca ? { ...crianca, nascimento: crianca.nascimento || "", projetoId: crianca.projetoId != null ? String(crianca.projetoId) : "" } : { nome: "", nascimento: "", responsavel: "", projetoId: projetoInicial ? String(projetoInicial) : "" });
-  const [erro, setErro] = useState(false);
-  const nascimentoOk = !!f.nascimento && f.nascimento <= isoDe(new Date());
-  function submit() {
-    if (!f.nome.trim() || !f.responsavel.trim() || !nascimentoOk) { setErro(true); return; }
-    onSave({ id: f.id || Date.now(), nome: f.nome.trim(), nascimento: f.nascimento, idade: idadeDe(f.nascimento), responsavel: f.responsavel.trim(), projetoId: f.projetoId ? Number(f.projetoId) : null });
-  }
-  return (
-    <Modal title={crianca ? "Editar criança" : "Cadastrar criança"} onCancel={onCancel} onConfirm={submit} confirmLabel={crianca ? "Salvar criança" : "Cadastrar criança"} variant="primario" width={520}>
-      <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-        <Field label="Nome" error={erro && !f.nome.trim() ? "Informe o nome." : undefined}>
-          <input className="mdca-focus" style={inputStyle(erro && !f.nome.trim())} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
-        </Field>
-        <div style={{ display: "flex", gap: sp.s3 }}>
-          <Field label="Data de nascimento" error={erro && !nascimentoOk ? "Informe uma data de nascimento válida." : undefined}>
-            <input className="mdca-focus" type="date" max={isoDe(new Date())} style={inputStyle(erro && !nascimentoOk)} value={f.nascimento} onChange={(e) => setF({ ...f, nascimento: e.target.value })} />
-          </Field>
-          <Field label="Responsável" error={erro && !f.responsavel.trim() ? "Informe o responsável." : undefined}>
-            <input className="mdca-focus" style={inputStyle(erro && !f.responsavel.trim())} value={f.responsavel} onChange={(e) => setF({ ...f, responsavel: e.target.value })} />
-          </Field>
-        </div>
-        <Field label="Projeto" optional>
-          <select className="mdca-focus" style={inputStyle(false)} value={f.projetoId} onChange={(e) => setF({ ...f, projetoId: e.target.value })}>
-            <option value="">Sem projeto</option>
-            {projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-        </Field>
-      </div>
-    </Modal>
-  );
-}
-
-function SolicitacoesScreen({ solicitacoes, onAprovar, onRecusar, onToast }) {
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title="Solicitações" />
-      <DataTable
-        rows={solicitacoes} loading={false}
-        searchPlaceholder="Buscar solicitante" searchKeys={["nome", "email", "acesso", "status"]}
-        filtro={{ label: "Status", opcoes: ["Pendente", "Aprovado", "Recusado"], valor: (r) => r.status }}
-        emptyPrimeiro="Nenhuma solicitação de acesso até agora."
-        exportName="solicitacoes.csv" onToast={onToast} footerLabel="solicitações"
-        columns={[
-          { key: "data", label: "Data" },
-          { key: "nome", label: "Solicitante" },
-          { key: "email", label: "E-mail" },
-          { key: "acesso", label: "Acesso pedido", render: (r) => <PerfilTag perfil={r.acesso === "psicologia" ? "psicologo" : r.acesso} /> },
-          { key: "justificativa", label: "Justificativa", render: (r) => <span style={{ color: col.n600 }}>{r.justificativa || "—"}</span> },
-          { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-          {
-            key: "acoes", label: "", sortable: false, align: "right", acao: true,
-            render: (r) => r.status === "Pendente" ? (
-              <div style={{ display: "flex", gap: sp.s2, justifyContent: "flex-end" }}>
-                <Button small variant="primario" onClick={() => onAprovar(r)}>Aprovar</Button>
-                <Button small variant="destrutivo" onClick={() => onRecusar(r)}>Recusar</Button>
-              </div>
-            ) : <span style={{ ...type.legenda, color: col.n400 }}>Resolvido</span>,
-          },
-        ]}
-      />
-    </div>
-  );
-}
-
-/* =================================================================
    TELAS — PSICOLOGIA
 ==================================================================*/
 function AtendimentosScreen({ atendimentos, projetos, onNovo, onToast }) {
@@ -973,56 +343,7 @@ function AtendimentosScreen({ atendimentos, projetos, onNovo, onToast }) {
   );
 }
 
-function SolicitarAcessoScreen({ usuario, solicitacoes, onSolicitar }) {
-  const [acesso, setAcesso] = useState("financeiro");
-  const [justificativa, setJustificativa] = useState("");
-  const minhas = solicitacoes.filter((s) => s.email === usuario.email);
-  const pendente = minhas.some((s) => s.status === "Pendente");
 
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5, maxWidth: 720 }}>
-      <PageHeader title="Solicitar acesso" />
-      <Card padding={sp.s5}>
-        <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-          <p style={{ ...type.corpo, color: col.n600, margin: 0, maxWidth: 520 }}>
-            Seu perfil dá acesso ao portal de psicologia. Para ver o portal financeiro ou o administrativo, a coordenação precisa aprovar.
-          </p>
-          <Field label="Portal">
-            <select className="mdca-focus" style={inputStyle(false)} value={acesso} onChange={(e) => setAcesso(e.target.value)}>
-              <option value="financeiro">Financeiro</option>
-              <option value="administrativo">Administrativo</option>
-            </select>
-          </Field>
-          <Field label="Justificativa" optional>
-            <input className="mdca-focus" style={inputStyle(false)} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Ex.: preciso conferir gastos do projeto de acolhimento" />
-          </Field>
-          <div>
-            <Button variant="primario" icon={KeyRound} disabled={pendente} onClick={() => { onSolicitar(acesso, justificativa); setJustificativa(""); }}>
-              {pendente ? "Você já tem um pedido pendente" : "Enviar solicitação"}
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      <div>
-        <h3 style={{ ...type.t3, color: col.n900, margin: `0 0 ${sp.s3}px` }}>Meus pedidos</h3>
-        <Card>
-          {minhas.length === 0 ? (
-            <EmptyState title="Você ainda não pediu acesso a outro portal." />
-          ) : minhas.map((s, i) => (
-            <div key={s.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: `12px ${sp.s5}px`, borderTop: i === 0 ? "none" : `1px solid ${col.n100}` }}>
-              <div>
-                <div style={{ ...type.corpoCompacto, color: col.n900 }}>Acesso {PERFIS[s.acesso]?.label || s.acesso}</div>
-                <div style={{ ...type.legenda, color: col.n500 }}>Pedido em {s.data}{s.justificativa ? ` · ${s.justificativa}` : ""}</div>
-              </div>
-              <Tag label={s.status} />
-            </div>
-          ))}
-        </Card>
-      </div>
-    </div>
-  );
-}
 
 /* =================================================================
    CONFIGURAÇÕES
@@ -1386,12 +707,7 @@ function aniversarioNoAno(nascimentoIso, ano) {
   return `${ano}-${m}-${dia}`;
 }
 
-function idadeDe(nascimentoIso, ref = new Date()) {
-  if (!nascimentoIso) return null;
-  const [a, m, d] = nascimentoIso.split("-").map(Number);
-  const mesAtual = ref.getMonth() + 1;
-  return ref.getFullYear() - a - (mesAtual < m || (mesAtual === m && ref.getDate() < d) ? 1 : 0);
-}
+
 
 const textoAnos = (n) => `faz ${n} ${n === 1 ? "ano" : "anos"}`;
 
