@@ -10,8 +10,9 @@ Este documento registra o que já foi separado do protótipo React e como verifi
 | 2 | Dados de demonstração separados por área em `src/demo/`. | `69f4ad3` |
 | 3 | Tabela, modal, navegação e outros controles reutilizáveis extraídos para `src/components/`. | `3cb0f65` |
 | Testes iniciais | Jest e Testing Library configurados; testes para datas, tabela, modal e navegação. | `f21a823` |
+| 4 | Telas, formulários, filtros, cálculos e estilos financeiros extraídos para `src/features/financeiro/`. O cartão de indicadores compartilhado foi para `src/components/`. | Branch `codex/modularizar-mdca-04-financeiro` |
 
-As próximas etapas separam as telas e regras de cada área em `src/features/` e, ao final, reduzem `App.jsx` à composição da aplicação. Psicologia, calendário e fichas também fazem parte desse trabalho. A divisão futura em aplicações de gestão e financeiro deve ser decidida depois que essas fronteiras estiverem claras.
+As próximas etapas separam as telas de gestão, psicologia, calendário e fichas em `src/features/` e, ao final, reduzem `App.jsx` à composição da aplicação. A divisão futura em aplicações de gestão e financeiro deve ser decidida depois que essas fronteiras estiverem claras.
 
 ## Regra para cada mudança
 
@@ -44,6 +45,7 @@ Adicionar uma linha a cada etapa ou PR. Referenciar o commit ou PR e descrever o
 | Etapa / referência | Comportamento novo ou movido | Testes automatizados e resultado | Fluxos manuais e resultado | Pendências |
 | --- | --- | --- | --- | --- |
 | `f21a823` | Base inicial de testes após a extração de componentes. | Testes de datas, tabela, modal e navegação; lint e build aprovados na verificação da etapa. | Navegação pelos três portais verificada na etapa 3. | Ainda faltam testes dos fluxos completos de cada área. |
+| Etapa 4 | Painel, lançamentos, formulário de criação e edição, filtros e prestação de contas financeiros movidos. | 10 suítes e 17 testes passaram; lint e build passaram. Casos novos cobrem filtros, comprovante, criação, edição, permissões, totais e gráfico exibido. | No navegador: painel, lista, formulário, edição e restrição da prestação de contas no Financeiro; indicadores do projeto no Administrativo; Atendimentos em Psicologia. Todos abriram. | Exportação CSV, comparação do gráfico e exclusão com desfazer ainda não têm teste de fluxo. |
 
 Na próxima linha, preencher: referência da etapa; função ou tela e comportamento esperado; comandos, casos cobertos e resultado; caminho percorrido no navegador e resultado; lacunas ou defeitos conhecidos.
 

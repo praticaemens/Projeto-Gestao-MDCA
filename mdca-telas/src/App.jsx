@@ -3,10 +3,9 @@ import logo2 from "./assets/logo2.jpeg";
 import { FICHAS } from "./fichas.js";
 import { PALETA_CLARA, PALETA_ESCURA, col, fx, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
 import { fmtBRL } from "./lib/formatacao.js";
-import { dataLocalISO, periodoInicial, intervaloPeriodo, resumoPeriodo, MESES, isoDe, isoDeDM, brDeIso, hoje } from "./lib/datas.js";
-import { exportCSV } from "./lib/csv.js";
+import { MESES, isoDe, isoDeDM, brDeIso, hoje } from "./lib/datas.js";
 import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/gestao.js";
-import { CONTAS_FINANCEIRAS_INICIAIS, contasDoProjeto, LANCAMENTOS_INICIAIS, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, RUBRICAS, FONTES_RECURSO, FORMAS_PAGAMENTO, STATUS_CADASTRO } from "./demo/financeiro.js";
+import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS, STATUS_LANCAMENTO } from "./demo/financeiro.js";
 import { PROGRAMAS, TECNICOS, ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
 import { EVENTOS_INICIAIS } from "./demo/calendario.js";
 import { DensityContext } from "./components/DensityContext.js";
@@ -14,19 +13,18 @@ import { usePopoverClose } from "./components/usePopoverClose.js";
 import { Button, Field, PageHeader, Avatar, Saudacao, Card } from "./components/ui.jsx";
 import { inputStyle } from "./components/inputStyle.js";
 import { PERFIS, Tag, PerfilTag } from "./components/status.jsx";
-import { EmptyState, RestrictedState, ErrorBanner, Toast } from "./components/feedback.jsx";
+import { EmptyState, ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
 import { DataTable } from "./components/DataTable.jsx";
 import { MenuAdicionar } from "./components/MenuAdicionar.jsx";
+import { IndicatorCard } from "./components/IndicatorCard.jsx";
+import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
 import { SelectBox, Toggle, SettingRow } from "./components/controls.jsx";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
-import "./financeiro-home.css";
-import "./financeiro-lancamento.css";
-import "./financeiro-filtros.css";
 import {
   FileText, ClipboardList,
-  Search, ChevronRight, ChevronDown, X, Trash2, Filter,
-  Plus, ArrowUpRight, ArrowDownRight,
+  Search, ChevronRight, ChevronDown, X, Trash2,
+  Plus,
   CheckCircle2, AlertCircle, Settings, KeyRound,
   Rows3, Rows2, Folder, Calendar, Info, ArrowLeft, Briefcase, Baby, ImagePlus,
   Moon, Sun, Camera, Cake,
@@ -44,34 +42,7 @@ function temaInicial() {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function SeletorPeriodo({ periodo, onChange, id, permitirTodos = false, permitirPersonalizado = false }) {
-  const opcoes = [
-    ...(permitirTodos ? [["todos", "Todos"]] : []),
-    ["dia", "Dia"], ["mes", "Mês"], ["ano", "Ano"],
-    ...(permitirPersonalizado ? [["personalizado", "Intervalo"]] : []),
-  ];
-  const atualizar = (campo, valor) => {
-    if (["dia", "mes", "ano"].includes(campo) && !valor) return;
-    onChange({ ...periodo, [campo]: valor });
-  };
-  return <div className="financeiro-period-picker">
-    <div className="financeiro-period-modes" role="group" aria-label="Tipo de período">
-      {opcoes.map(([valor, rotulo]) => <button key={valor} type="button" className={periodo.tipo === valor ? "active" : ""} aria-pressed={periodo.tipo === valor} onClick={() => atualizar("tipo", valor)}>{rotulo}</button>)}
-    </div>
-    {periodo.tipo === "dia" && <label htmlFor={`${id}-dia`}>Escolha o dia<input id={`${id}-dia`} type="date" value={periodo.dia} onChange={(e) => atualizar("dia", e.target.value)} /></label>}
-    {periodo.tipo === "mes" && <label htmlFor={`${id}-mes`}>Escolha o mês<input id={`${id}-mes`} type="month" value={periodo.mes} onChange={(e) => atualizar("mes", e.target.value)} /></label>}
-    {periodo.tipo === "ano" && <label htmlFor={`${id}-ano`}>Ano<input id={`${id}-ano`} type="number" min="2000" max="2100" value={periodo.ano} onChange={(e) => atualizar("ano", Number(e.target.value))} /></label>}
-    {periodo.tipo === "personalizado" && <div className="financeiro-period-range">
-      <label htmlFor={`${id}-inicio`}>De<input id={`${id}-inicio`} type="date" value={periodo.inicio} max={periodo.fim || undefined} onChange={(e) => atualizar("inicio", e.target.value)} /></label>
-      <label htmlFor={`${id}-fim`}>Até<input id={`${id}-fim`} type="date" value={periodo.fim} min={periodo.inicio || undefined} onChange={(e) => atualizar("fim", e.target.value)} /></label>
-    </div>}
-  </div>;
-}
 
-/* =================================================================
-   VALIDAÇÃO DE COMPROVANTE
-==================================================================*/
-const arquivoComprovanteValido = (arquivo) => ["application/pdf", "image/jpeg", "image/png"].includes(arquivo?.type) && arquivo.size <= 10 * 1024 * 1024;
 
 // Recorta a foto no centro (quadrada) e reduz para 256 px, para não pesar na memória.
 function prepararFotoPerfil(arquivo) {
@@ -97,125 +68,6 @@ function prepararFotoPerfil(arquivo) {
 /* =================================================================
    MODAIS DE CRIAÇÃO
 ==================================================================*/
-function NovoLancamentoModal({ projetos, contasFinanceiras, projetoInicial, onCancel, onCreate }) {
-  const [f, setF] = useState({
-    tipo: "saida", status: "Pago", descricao: "", valor: "", rubrica: "",
-    dataISO: dataLocalISO(), vencimentoISO: "", projetoId: projetoInicial ? String(projetoInicial.id) : "",
-    fonteRecurso: "", contaFinanceiraId: "", contato: "", formaPagamento: "", observacoes: "", comprovante: null,
-  });
-  const [erro, setErro] = useState(false);
-  const [erroArquivo, setErroArquivo] = useState("");
-  const valorNum = Number(String(f.valor).replace(",", "."));
-  const pendente = ["A pagar", "A receber"].includes(f.status);
-  const categorias = f.tipo === "saida" ? CATEGORIAS_SAIDA : CATEGORIAS_ENTRADA;
-  const dataLancamento = pendente ? f.vencimentoISO : f.dataISO;
-  const contasDisponiveis = contasDoProjeto(contasFinanceiras, f.projetoId);
-  const contaValida = contasDisponiveis.some((conta) => String(conta.id) === String(f.contaFinanceiraId));
-  const rotuloForma = f.tipo === "saida" ? (pendente ? "Forma de pagamento prevista" : "Forma de pagamento") : (pendente ? "Forma de recebimento prevista" : "Forma de recebimento");
-
-  function submit() {
-    if (!Number.isFinite(valorNum) || valorNum <= 0 || !f.rubrica || !dataLancamento || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setErro(true); return; }
-    onCreate({
-      id: Date.now(), data: `${dataLancamento.slice(8, 10)}/${dataLancamento.slice(5, 7)}`,
-      dataISO: dataLancamento, descricao: f.descricao.trim() || `${f.tipo === "saida" ? "Despesa" : "Entrada"} — ${f.rubrica}`,
-      rubrica: f.rubrica, status: f.status, valor: f.tipo === "saida" ? -valorNum : valorNum,
-      projetoId: f.projetoId ? Number(f.projetoId) : null,
-      vencimentoISO: pendente ? f.vencimentoISO : undefined,
-      fonteRecurso: f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato.trim(),
-      formaPagamento: f.formaPagamento,
-      observacoes: f.observacoes.trim(), comprovante: f.comprovante,
-    });
-  }
-  const set = (k) => (e) => { const value = e.target.value; setF((atual) => ({ ...atual, [k]: value })); };
-  const mudarTipo = (tipo) => setF((atual) => ({ ...atual, tipo, status: tipo === "saida" ? "Pago" : "Recebido", rubrica: "", vencimentoISO: "", formaPagamento: "" }));
-
-  return (
-    <Modal title="Novo lançamento financeiro" onCancel={onCancel} onConfirm={submit} confirmLabel="Registrar lançamento" variant="primario" width={700}>
-      <div className="financeiro-entry-form">
-        <p className="financeiro-entry-intro">Registre uma movimentação realizada ou uma conta prevista para acompanhar o financeiro do MDCA.</p>
-        <div className="financeiro-entry-type" role="group" aria-label="Tipo de lançamento">
-          <button type="button" className={f.tipo === "saida" ? "active" : ""} aria-pressed={f.tipo === "saida"} onClick={() => mudarTipo("saida")}><ArrowUpRight size={17} /> Saída</button>
-          <button type="button" className={f.tipo === "entrada" ? "active" : ""} aria-pressed={f.tipo === "entrada"} onClick={() => mudarTipo("entrada")}><ArrowDownRight size={17} /> Entrada</button>
-        </div>
-
-        <section className="financeiro-entry-section">
-          <h4>Dados do lançamento</h4>
-          <div className="financeiro-entry-grid">
-            <Field label="Descrição" optional>
-              <input className="mdca-focus" aria-label="Descrição do lançamento" style={inputStyle(false)} value={f.descricao} onChange={set("descricao")} placeholder={f.tipo === "saida" ? "Ex.: Materiais para oficina" : "Ex.: Doação para o projeto"} />
-            </Field>
-            <Field label="Valor (R$)" error={erro && !(valorNum > 0) ? "Informe um valor maior que zero." : undefined}>
-              <input className="mdca-focus" aria-label="Valor do lançamento" inputMode="decimal" style={{ ...inputStyle(erro && !(valorNum > 0)), ...type.numerico }} value={f.valor} onChange={(e) => setF((atual) => ({ ...atual, valor: e.target.value.replace(/[^0-9,]/g, "") }))} placeholder="0,00" />
-            </Field>
-            <Field label="Categoria" error={erro && !f.rubrica ? "Selecione uma categoria." : undefined}>
-              <select className="mdca-focus" aria-label="Categoria do lançamento" style={inputStyle(erro && !f.rubrica)} value={f.rubrica} onChange={set("rubrica")}>
-                <option value="">Selecione a categoria</option>
-                {categorias.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}
-              </select>
-            </Field>
-            <Field label="Projeto" optional>
-              <select className="mdca-focus" aria-label="Projeto do lançamento" style={inputStyle(false)} value={f.projetoId} onChange={(e) => { const projetoId = e.target.value; setF((atual) => ({ ...atual, projetoId, contaFinanceiraId: "" })); }}>
-                <option value="">Financeiro geral (sem projeto)</option>
-                {projetos.map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}
-              </select>
-            </Field>
-          </div>
-        </section>
-
-        <section className="financeiro-entry-section">
-          <h4>Situação e datas</h4>
-          <div className="financeiro-entry-status" role="group" aria-label="Situação do lançamento">
-            {STATUS_CADASTRO[f.tipo].map((status) => <button key={status} type="button" className={f.status === status ? "active" : ""} aria-pressed={f.status === status} onClick={() => setF((atual) => ({ ...atual, status }))}>{status}</button>)}
-          </div>
-          <div className="financeiro-entry-grid">
-            <Field label={pendente ? (f.tipo === "saida" ? "Data de vencimento" : "Data prevista de recebimento") : (f.tipo === "saida" ? "Data do pagamento" : "Data do recebimento")} error={erro && !dataLancamento ? "Informe a data." : undefined}>
-              <input className="mdca-focus" aria-label={pendente ? "Data prevista do lançamento" : "Data efetiva do lançamento"} type="date" style={inputStyle(erro && !dataLancamento)} value={dataLancamento} onChange={set(pendente ? "vencimentoISO" : "dataISO")} onInput={set(pendente ? "vencimentoISO" : "dataISO")} />
-            </Field>
-            <Field label="Fonte de recursos" error={erro && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
-              <select className="mdca-focus" aria-label="Fonte de recursos" style={inputStyle(erro && !f.fonteRecurso)} value={f.fonteRecurso} onChange={set("fonteRecurso")}>
-                <option value="">Selecione a fonte</option>
-                {FONTES_RECURSO.map((fonte) => <option key={fonte} value={fonte}>{fonte}</option>)}
-              </select>
-            </Field>
-            <Field label={f.tipo === "saida" ? "Conta de saída" : "Conta de entrada"} error={erro && !contaValida ? "Selecione uma conta vinculada ao projeto." : undefined}>
-              <select className="mdca-focus" aria-label="Conta financeira do lançamento" style={inputStyle(erro && !contaValida)} value={f.contaFinanceiraId} onChange={set("contaFinanceiraId")}>
-                <option value="">Selecione a conta</option>
-                {contasDisponiveis.map((conta) => <option key={conta.id} value={conta.id}>{conta.nome}</option>)}
-              </select>
-            </Field>
-            <Field label={rotuloForma} error={erro && !f.formaPagamento ? "Selecione a forma de pagamento ou recebimento." : undefined}>
-              <select className="mdca-focus" aria-label="Forma de pagamento ou recebimento" style={inputStyle(erro && !f.formaPagamento)} value={f.formaPagamento} onChange={set("formaPagamento")}>
-                <option value="">Selecione a forma</option>
-                {FORMAS_PAGAMENTO.map((forma) => <option key={forma} value={forma}>{forma}</option>)}
-              </select>
-            </Field>
-          </div>
-        </section>
-
-        <section className="financeiro-entry-section">
-          <h4>Informações complementares</h4>
-          <div className="financeiro-entry-grid">
-            <Field label={f.tipo === "saida" ? "Fornecedor ou favorecido" : "Doador ou origem"} optional>
-              <input className="mdca-focus" aria-label="Contato do lançamento" style={inputStyle(false)} value={f.contato} onChange={set("contato")} placeholder={f.tipo === "saida" ? "Nome de quem recebeu" : "Nome de quem contribuiu"} />
-            </Field>
-          </div>
-          <Field label="Observações" optional>
-            <textarea className="mdca-focus" aria-label="Observações do lançamento" rows={3} style={{ ...inputStyle(false), height: "auto", padding: "10px 12px", resize: "vertical" }} value={f.observacoes} onChange={set("observacoes")} placeholder="Detalhes úteis para a prestação de contas" />
-          </Field>
-          <Field label="Comprovante" optional error={erroArquivo}>
-            <input className="mdca-focus financeiro-entry-file" aria-label="Comprovante do lançamento" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => {
-              const arquivo = e.target.files?.[0];
-              if (!arquivo) return;
-              if (!arquivoComprovanteValido(arquivo)) { setErroArquivo("Escolha PDF, JPG ou PNG de até 10 MB."); setF((atual) => ({ ...atual, comprovante: null })); e.target.value = ""; return; }
-              setErroArquivo(""); setF((atual) => ({ ...atual, comprovante: arquivo }));
-            }} />
-            <span className="financeiro-entry-help">PDF, JPG ou PNG, até 10 MB. O arquivo fica disponível nesta sessão.</span>
-          </Field>
-        </section>
-      </div>
-    </Modal>
-  );
-}
 
 function NovaPessoaModal({ projetos, pessoa, onCancel, onSave }) {
   const [f, setF] = useState(pessoa || { nome: "", email: "", perfil: "psicologo", projetos: [] });
@@ -378,111 +230,6 @@ function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
   );
 }
 
-function SidePanelLancamento({ record, projetos, contasFinanceiras, podeEditar, onClose, onSave, onRequestDelete }) {
-  const [f, setF] = useState({ ...record, valorTexto: String(Math.abs(record.valor)).replace(".", ",") });
-  const [error, setError] = useState(false);
-  const [erroArquivo, setErroArquivo] = useState("");
-  const precisaVencimento = ["A pagar", "A receber"].includes(f.status);
-  const contasDisponiveis = contasDoProjeto(contasFinanceiras, f.projetoId);
-  const contaValida = contasDisponiveis.some((conta) => String(conta.id) === String(f.contaFinanceiraId));
-  const rotuloForma = record.valor < 0 ? (precisaVencimento ? "Forma de pagamento prevista" : "Forma de pagamento") : (precisaVencimento ? "Forma de recebimento prevista" : "Forma de recebimento");
-  const atualizarData = (e) => { const valor = e.target.value; setF((atual) => ({ ...atual, [precisaVencimento ? "vencimentoISO" : "dataISO"]: valor })); };
-
-  function salvar() {
-    const n = Number(String(f.valorTexto).replace(",", "."));
-    const dataISO = precisaVencimento ? f.vencimentoISO : f.dataISO;
-    if (!Number.isFinite(n) || n <= 0 || !dataISO || !f.rubrica || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setError(true); return; }
-    setError(false);
-    onSave({ ...record, descricao: f.descricao.trim() || `${record.valor < 0 ? "Despesa" : "Entrada"} — ${f.rubrica}`,
-      dataISO, data: `${dataISO.slice(8, 10)}/${dataISO.slice(5, 7)}`, rubrica: f.rubrica, status: f.status,
-      projetoId: f.projetoId ? Number(f.projetoId) : null, vencimentoISO: precisaVencimento ? f.vencimentoISO : undefined,
-      fonteRecurso: f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato?.trim() || "", formaPagamento: f.formaPagamento,
-      observacoes: f.observacoes?.trim() || "", comprovante: f.comprovante || null,
-      valor: record.valor < 0 ? -Math.abs(n) : Math.abs(n) });
-  }
-
-  return (
-    <div className="mdca-panel-in" style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: 440, maxWidth: "94vw", background: col.sec, boxShadow: shadow.s3, zIndex: 70, display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: sp.s5, borderBottom: `1px solid ${col.n100}` }}>
-        <h3 style={{ ...type.t2, color: col.n900, margin: 0 }}>Lançamento</h3>
-        <button className="mdca-focus" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}><X size={18} color={col.n500} /></button>
-      </div>
-
-      <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4, overflowY: "auto" }}>
-        <Field label={precisaVencimento ? "Data prevista" : "Data efetiva"} error={error && !(precisaVencimento ? f.vencimentoISO : f.dataISO) ? "Informe a data." : undefined}>
-          <input className="mdca-focus" aria-label="Data do lançamento" type="date" disabled={!podeEditar} style={{ ...inputStyle(error && !(precisaVencimento ? f.vencimentoISO : f.dataISO)), background: podeEditar ? col.n0 : col.n50 }} value={(precisaVencimento ? f.vencimentoISO : f.dataISO) || ""} onChange={atualizarData} onInput={atualizarData} />
-        </Field>
-        <Field label="Projeto" optional>
-          <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.projetoId ?? ""} onChange={(e) => setF({ ...f, projetoId: e.target.value, contaFinanceiraId: "" })}>
-            <option value="">Financeiro geral (sem projeto)</option>
-            {projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-        </Field>
-        <Field label="Descrição" optional>
-          <input className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
-        </Field>
-        <Field label="Categoria" error={error && !f.rubrica ? "Selecione uma categoria." : undefined}>
-          <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.rubrica} onChange={(e) => setF({ ...f, rubrica: e.target.value })}>
-            {[...new Set([...(record.valor < 0 ? CATEGORIAS_SAIDA : CATEGORIAS_ENTRADA), f.rubrica])].map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </Field>
-        <Field label="Status">
-          <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-            {(record.valor < 0 ? STATUS_GASTO : STATUS_ENTRADA).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </Field>
-        <Field label="Valor (R$)" error={error && !(Number(String(f.valorTexto).replace(",", ".")) > 0) ? "Informe um valor maior que zero." : undefined}>
-          <input className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(error && !(Number(String(f.valorTexto).replace(",", ".")) > 0)), ...type.numerico, textAlign: "right", background: podeEditar ? col.n0 : col.n50 }} value={f.valorTexto} onChange={(e) => setF({ ...f, valorTexto: e.target.value.replace(/[^0-9,]/g, "") })} />
-        </Field>
-        <Field label="Fonte de recursos" error={error && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
-          <select className="mdca-focus" aria-label="Fonte de recursos" disabled={!podeEditar} style={{ ...inputStyle(error && !f.fonteRecurso), background: podeEditar ? col.n0 : col.n50 }} value={f.fonteRecurso || ""} onChange={(e) => setF({ ...f, fonteRecurso: e.target.value })}>
-            <option value="">Selecione a fonte</option>
-            {FONTES_RECURSO.map((fonte) => <option key={fonte}>{fonte}</option>)}
-          </select>
-        </Field>
-        <Field label={record.valor < 0 ? "Conta de saída" : "Conta de entrada"} error={error && !contaValida ? "Selecione uma conta vinculada ao projeto." : undefined}>
-          <select className="mdca-focus" aria-label="Conta financeira do lançamento" disabled={!podeEditar} style={{ ...inputStyle(error && !contaValida), background: podeEditar ? col.n0 : col.n50 }} value={f.contaFinanceiraId || ""} onChange={(e) => setF({ ...f, contaFinanceiraId: e.target.value })}>
-            <option value="">Selecione a conta</option>
-            {contasDisponiveis.map((conta) => <option key={conta.id} value={conta.id}>{conta.nome}</option>)}
-          </select>
-        </Field>
-        <Field label={record.valor < 0 ? "Fornecedor ou favorecido" : "Doador ou origem"} optional>
-          <input className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.contato || ""} onChange={(e) => setF({ ...f, contato: e.target.value })} />
-        </Field>
-        <Field label={rotuloForma} error={error && !f.formaPagamento ? "Selecione a forma de pagamento ou recebimento." : undefined}>
-          <select className="mdca-focus" aria-label="Forma de pagamento ou recebimento" disabled={!podeEditar} style={{ ...inputStyle(error && !f.formaPagamento), background: podeEditar ? col.n0 : col.n50 }} value={f.formaPagamento || ""} onChange={(e) => setF({ ...f, formaPagamento: e.target.value })}>
-            <option value="">Selecione a forma</option>
-            {FORMAS_PAGAMENTO.map((forma) => <option key={forma}>{forma}</option>)}
-          </select>
-        </Field>
-        <Field label="Observações" optional>
-          <textarea className="mdca-focus" disabled={!podeEditar} rows={3} style={{ ...inputStyle(false), height: "auto", padding: "10px 12px", resize: "vertical", background: podeEditar ? col.n0 : col.n50 }} value={f.observacoes || ""} onChange={(e) => setF({ ...f, observacoes: e.target.value })} />
-        </Field>
-        <Field label="Comprovante" optional error={erroArquivo}>
-          {f.comprovante && <button type="button" className="financeiro-entry-attachment" onClick={() => {
-            const url = URL.createObjectURL(f.comprovante);
-            const link = document.createElement("a"); link.href = url; link.download = f.comprovante.name; link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}>{f.comprovante.name} · baixar</button>}
-          {podeEditar && f.comprovante && <button type="button" className="financeiro-entry-remove" onClick={() => setF({ ...f, comprovante: null })}>Remover comprovante</button>}
-          {podeEditar && <input className="mdca-focus financeiro-entry-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => {
-            const arquivo = e.target.files?.[0];
-            if (!arquivo) return;
-            if (!arquivoComprovanteValido(arquivo)) { setErroArquivo("Escolha PDF, JPG ou PNG de até 10 MB."); e.target.value = ""; return; }
-            setErroArquivo(""); setF({ ...f, comprovante: arquivo });
-          }} />}
-        </Field>
-      </div>
-
-      {podeEditar && (
-        <div style={{ padding: sp.s5, borderTop: `1px solid ${col.n100}`, display: "flex", justifyContent: "space-between", gap: sp.s3 }}>
-          <Button variant="destrutivo" icon={Trash2} onClick={() => onRequestDelete(record)}>Excluir</Button>
-          <Button variant="primario" onClick={salvar}>Salvar alteração</Button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /* =================================================================
    LOGIN
@@ -572,327 +319,9 @@ function LoginScreen({ contas, onLogin, tema, onAlternarTema }) {
   );
 }
 
-/* =================================================================
-   TELAS — FINANCEIRO
-==================================================================*/
-function IndicatorCard({ label, value, delta, positive, hint, valueColor }) {
-  return (
-    <div style={{ background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, padding: sp.s4, display: "flex", flexDirection: "column", gap: sp.s2, boxShadow: shadow.s1 }}>
-      <span style={{ ...type.rotulo, color: col.n500 }}>{label}</span>
-      <span style={{ ...type.display, fontSize: 26, lineHeight: "32px", color: valueColor || col.n900 }}>{value}</span>
-      {delta && (
-        <span style={{ display: "flex", alignItems: "center", gap: 4, ...type.legenda, color: positive ? col.success : col.danger }}>
-          {positive ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />} {delta}
-        </span>
-      )}
-      {hint && <span style={{ ...type.legenda, color: col.n500 }}>{hint}</span>}
-    </div>
-  );
-}
 
-const MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-const LANCAMENTO_CONCLUIDO = new Set(["Pago", "Recebido"]);
-const dataFinanceira = (l) => l.dataISO || isoDeDM(l.data);
-const filtrarLancamentosPorCampos = (registros, filtros) => {
-  const [inicio, fim] = intervaloPeriodo(filtros.periodo);
-  return registros
-    .filter((l) => filtros.projeto === "todos" || String(l.projetoId ?? "geral") === filtros.projeto)
-    .filter((l) => filtros.conta === "todas" || String(l.contaFinanceiraId) === filtros.conta)
-    .filter((l) => filtros.tipo === "todos" || (filtros.tipo === "entrada" ? l.valor > 0 : l.valor < 0))
-    .filter((l) => filtros.status === "todos" || l.status === filtros.status)
-    .filter((l) => filtros.categoria === "todas" || l.rubrica === filtros.categoria)
-    .filter((l) => filtros.fonte === "todas" || l.fonteRecurso === filtros.fonte)
-    .filter((l) => filtros.pagamento === "todas" || l.formaPagamento === filtros.pagamento)
-    .filter((l) => !inicio || dataFinanceira(l) >= inicio)
-    .filter((l) => !fim || dataFinanceira(l) <= fim);
-};
-const eixoBRL = (valor) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 0 }).format(valor);
 
-function PainelFinanceiro({ nome, lancamentos, projetos, onVerLancamentos, onAbrirLancamento }) {
-  const hojeData = new Date();
-  const anoAtual = hojeData.getFullYear();
-  const [projetoSelecionado, setProjetoSelecionado] = useState("todos");
-  const [periodo, setPeriodo] = useState(() => periodoInicial());
-  const [rascunhoHome, setRascunhoHome] = useState(() => ({ projeto: "todos", periodo: periodoInicial() }));
-  const [filtrosHomeAbertos, setFiltrosHomeAbertos] = useState(false);
-  const [granularidade, setGranularidade] = useState("mensal");
-  const [compararCom, setCompararCom] = useState(String(anoAtual - 1));
-  const pad = (n) => String(n).padStart(2, "0");
-  const [inicioPeriodo, fimPeriodo] = intervaloPeriodo(periodo);
-  const dataAncora = periodo.tipo === "dia" ? periodo.dia : periodo.tipo === "mes" ? `${periodo.mes}-01` : periodo.tipo === "personalizado" ? periodo.inicio || periodo.fim : `${periodo.ano}-01-01`;
-  const anoSelecionado = Number(dataAncora.slice(0, 4));
-  const mesSelecionado = Number(dataAncora.slice(5, 7));
-  const periodoResumo = resumoPeriodo(periodo);
-  const destaqueDia = (indice) => {
-    const data = `${anoSelecionado}-${pad(mesSelecionado)}-${pad(indice + 1)}`;
-    return periodo.tipo === "dia" && data >= inicioPeriodo && data <= fimPeriodo;
-  };
-  const registrosProjeto = projetoSelecionado === "todos" ? lancamentos : lancamentos.filter((l) => l.projetoId === Number(projetoSelecionado));
-  const concluidos = registrosProjeto.filter((l) => LANCAMENTO_CONCLUIDO.has(l.status));
-  const concluidosPeriodo = concluidos.filter((l) => dataFinanceira(l) >= inicioPeriodo && dataFinanceira(l) <= fimPeriodo);
-  const saldo = concluidos.filter((l) => dataFinanceira(l) <= fimPeriodo).reduce((s, l) => s + l.valor, 0);
-  const entradasPeriodo = concluidosPeriodo.filter((l) => l.valor > 0).reduce((s, l) => s + l.valor, 0);
-  const saidasPeriodo = Math.abs(concluidosPeriodo.filter((l) => l.valor < 0).reduce((s, l) => s + l.valor, 0));
-  const pendencias = registrosProjeto
-    .filter((l) => l.vencimentoISO >= inicioPeriodo && l.vencimentoISO <= fimPeriodo && !LANCAMENTO_CONCLUIDO.has(l.status))
-    .sort((a, b) => a.vencimentoISO.localeCompare(b.vencimentoISO));
 
-  const anos = [...new Set([anoAtual, ...lancamentos.map((l) => Number(dataFinanceira(l).slice(0, 4)))])].sort((a, b) => b - a);
-  const mesAnterior = new Date(anoSelecionado, mesSelecionado - 2, 1);
-  const opcoesComparacao = granularidade === "mensal"
-    ? anos.filter((ano) => ano !== anoSelecionado).map((ano) => ({ value: String(ano), label: `Ano ${ano}` }))
-    : [
-        { value: "mes-anterior", label: `${MESES[mesAnterior.getMonth()]} de ${mesAnterior.getFullYear()}` },
-        ...anos.filter((ano) => ano !== anoSelecionado).map((ano) => ({ value: `ano:${ano}`, label: `${MESES[mesSelecionado - 1]} de ${ano}` })),
-      ];
-  const comparacaoAtiva = opcoesComparacao.find((opcao) => opcao.value === compararCom);
-  const anoComparado = granularidade === "mensal" ? Number(compararCom) : compararCom === "mes-anterior" ? mesAnterior.getFullYear() : Number(compararCom.slice(4));
-  const mesComparado = granularidade === "diaria" ? compararCom === "mes-anterior" ? mesAnterior.getMonth() + 1 : mesSelecionado : undefined;
-  const serie = (ano, mes) => Array.from({ length: mes ? new Date(ano, mes, 0).getDate() : 12 }, (_, indice) => {
-    const prefixo = mes ? `${ano}-${pad(mes)}-${pad(indice + 1)}` : `${ano}-${pad(indice + 1)}`;
-    const registros = concluidos.filter((l) => dataFinanceira(l).startsWith(prefixo));
-    return {
-      entradas: registros.filter((l) => l.valor > 0).reduce((s, l) => s + l.valor, 0),
-      saidas: Math.abs(registros.filter((l) => l.valor < 0).reduce((s, l) => s + l.valor, 0)),
-    };
-  });
-  const serieAtual = serie(anoSelecionado, granularidade === "diaria" ? mesSelecionado : undefined);
-  const serieComparada = comparacaoAtiva ? serie(anoComparado, mesComparado) : [];
-  const serieComparadaVisivel = serieComparada.slice(0, serieAtual.length);
-  const maxGrafico = Math.max(1, ...serieAtual.flatMap((ponto) => [ponto.entradas, ponto.saidas]), ...serieComparadaVisivel.flatMap((ponto) => [ponto.entradas, ponto.saidas]));
-  const temGrafico = [...serieAtual, ...serieComparadaVisivel].some((ponto) => ponto.entradas || ponto.saidas);
-
-  const gastosCategoria = concluidos
-    .filter((l) => l.valor < 0 && dataFinanceira(l) >= inicioPeriodo && dataFinanceira(l) <= fimPeriodo)
-    .reduce((mapa, l) => {
-      mapa.set(l.rubrica, (mapa.get(l.rubrica) || 0) + Math.abs(l.valor));
-      return mapa;
-    }, new Map());
-  const categorias = [...gastosCategoria].map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
-  const totalCategoria = categorias.reduce((s, c) => s + c.valor, 0);
-  const maxCategoria = categorias[0]?.valor || 1;
-  const projetoResumo = projetoSelecionado === "todos" ? "Todos os projetos" : projetos.find((projeto) => String(projeto.id) === projetoSelecionado)?.nome || "Projeto";
-  const rotuloMovimento = periodo.tipo === "dia" ? "do dia" : periodo.tipo === "ano" ? "do ano" : periodo.tipo === "personalizado" ? "do intervalo" : "do mês";
-  const intervaloHomeInvalido = rascunhoHome.periodo.tipo === "personalizado" && (!rascunhoHome.periodo.inicio || !rascunhoHome.periodo.fim || rascunhoHome.periodo.inicio > rascunhoHome.periodo.fim);
-  const aplicarFiltrosHome = () => {
-    const proximo = rascunhoHome.periodo;
-    if (proximo.tipo !== periodo.tipo) {
-      const visao = proximo.tipo === "dia" ? "diaria" : "mensal";
-      const anoNovo = Number((proximo.tipo === "dia" ? proximo.dia : proximo.tipo === "mes" ? proximo.mes : proximo.tipo === "personalizado" ? proximo.inicio : String(proximo.ano)).slice(0, 4));
-      setGranularidade(visao);
-      setCompararCom(visao === "diaria" ? "mes-anterior" : String(anos.find((ano) => ano !== anoNovo) || "nenhum"));
-    }
-    setProjetoSelecionado(rascunhoHome.projeto);
-    setPeriodo(proximo);
-    setFiltrosHomeAbertos(false);
-  };
-
-  return (
-    <div className="financeiro-home" style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5, maxWidth: 1200, margin: "0 auto" }}>
-      <Saudacao nome={nome} />
-      <PageHeader title="Visão financeira" subtitle="Resumo dos lançamentos concluídos e dos próximos vencimentos">
-        <Button variant="secundario" onClick={onVerLancamentos}>Ver lançamentos</Button>
-      </PageHeader>
-      <p className="financeiro-home-note">Dados demonstrativos · os valores são calculados a partir dos lançamentos desta sessão.</p>
-      <div className="financeiro-filter-summary">
-        <span><Calendar size={15} aria-hidden="true" /><span>{projetoResumo} · {periodoResumo}</span></span>
-        <button type="button" className="mdca-focus" onClick={() => { setRascunhoHome({ projeto: projetoSelecionado, periodo: { ...periodo } }); setFiltrosHomeAbertos(true); }}><Filter size={14} /> Alterar filtros</button>
-      </div>
-
-      <div className="financeiro-home-cards">
-        <IndicatorCard label={periodo.tipo === "mes" && periodo.mes === dataLocalISO(hojeData).slice(0, 7) ? "Saldo atual" : "Saldo até o período"} value={fmtBRL(saldo)} valueColor={saldo < 0 ? col.danger : col.g700} hint={`Estimativa até ${periodoResumo}`} />
-        <IndicatorCard label={`Entradas ${rotuloMovimento}`} value={fmtBRL(entradasPeriodo)} hint={periodoResumo} />
-        <IndicatorCard label={`Saídas ${rotuloMovimento}`} value={fmtBRL(saidasPeriodo)} hint={periodoResumo} />
-        <IndicatorCard label="Vencimentos no período" value={String(pendencias.length)} hint={`${pendencias.filter((l) => l.valor < 0).length} a pagar · ${pendencias.filter((l) => l.valor > 0).length} a receber`} />
-      </div>
-
-      <Card padding={sp.s5}>
-        <div className="financeiro-home-section-head">
-          <div>
-            <h2>Entradas e saídas por {granularidade === "mensal" ? "mês" : "dia"}</h2>
-            <p>{granularidade === "mensal" ? `Movimentações de ${anoSelecionado}${periodo.tipo === "ano" ? "." : `, com ${MESES[mesSelecionado - 1]} em destaque.`}` : `Movimentações de ${MESES[mesSelecionado - 1]} de ${anoSelecionado}.`}</p>
-          </div>
-          <div className="financeiro-home-controls">
-            <label><span>Visão</span>
-              <select value={granularidade} onChange={(e) => { const valor = e.target.value; setGranularidade(valor); setCompararCom(valor === "diaria" ? "mes-anterior" : String(anos.find((ano) => ano !== anoSelecionado) || "nenhum")); }} aria-label="Visualização do gráfico financeiro">
-                <option value="mensal">Por mês</option><option value="diaria">Por dia</option>
-              </select>
-            </label>
-            <label><span>Comparar com</span>
-              <select value={comparacaoAtiva ? compararCom : "nenhum"} onChange={(e) => setCompararCom(e.target.value)} aria-label="Período de comparação do gráfico">
-                <option value="nenhum">Sem comparação</option>
-                {opcoesComparacao.map((opcao) => <option key={opcao.value} value={opcao.value}>{opcao.label}</option>)}
-              </select>
-            </label>
-          </div>
-        </div>
-        <div className="financeiro-home-legend">
-          <span><i className="financeiro-legend-dot financeiro-legend-entry" /> Entradas</span>
-          <span><i className="financeiro-legend-dot financeiro-legend-expense" /> Saídas</span>
-          {comparacaoAtiva && <span><i className="financeiro-legend-dot financeiro-legend-previous" /> Comparação: {comparacaoAtiva.label}</span>}
-        </div>
-        {temGrafico ? (
-          <div className="financeiro-monthly-scroll">
-            <div className={`financeiro-monthly-chart ${granularidade === "diaria" ? "daily" : ""}`} role="group" aria-label={`Entradas e saídas por ${granularidade === "mensal" ? "mês" : "dia"} de ${anoSelecionado}${comparacaoAtiva ? `, comparação com ${comparacaoAtiva.label}` : ""}`}>
-              <div className="financeiro-monthly-axis"><span>{eixoBRL(maxGrafico)}</span><span>{eixoBRL(maxGrafico / 2)}</span><span>R$ 0</span></div>
-              <div className="financeiro-monthly-main">
-                <div className="financeiro-monthly-plot" style={{ gridTemplateColumns: `repeat(${serieAtual.length}, minmax(0, 1fr))` }}>
-                  {serieAtual.map((ponto, indice) => {
-                    const comparado = serieComparadaVisivel[indice];
-                    const rotulo = granularidade === "mensal" ? `${MESES[indice]} de ${anoSelecionado}` : `${pad(indice + 1)}/${pad(mesSelecionado)}/${anoSelecionado}`;
-                    const rotuloComparado = comparado ? granularidade === "mensal" ? `${MESES[indice]} de ${anoComparado}` : `${pad(indice + 1)}/${pad(mesComparado)}/${anoComparado}` : "";
-                    const destaque = granularidade === "mensal" ? periodo.tipo !== "ano" && indice + 1 === mesSelecionado : destaqueDia(indice);
-                    const barras = [
-                      ...(comparacaoAtiva && comparado ? [{ valor: comparado.entradas, kind: "entry previous", periodo: rotuloComparado, nome: "Entradas" }, { valor: comparado.saidas, kind: "expense previous", periodo: rotuloComparado, nome: "Saídas" }] : []),
-                      { valor: ponto.entradas, kind: "entry", periodo: rotulo, nome: "Entradas" },
-                      { valor: ponto.saidas, kind: "expense", periodo: rotulo, nome: "Saídas" },
-                    ];
-                    return <div className={`financeiro-month-group ${destaque ? "selected" : ""}`} key={indice}>
-                      {barras.map((barra) => <div key={`${barra.kind}-${barra.nome}`} className={`financeiro-month-bar ${barra.kind}`} tabIndex={barra.valor ? 0 : -1} role="img" aria-label={`${barra.nome} em ${barra.periodo}: ${fmtBRL(barra.valor)}`} title={`${barra.nome} · ${barra.periodo}: ${fmtBRL(barra.valor)}`} style={{ height: barra.valor ? `${Math.max(2, (barra.valor / maxGrafico) * 100)}%` : 0 }} />)}
-                    </div>;
-                  })}
-                </div>
-                <div className="financeiro-monthly-labels" style={{ gridTemplateColumns: `repeat(${serieAtual.length}, minmax(0, 1fr))` }}>
-                  {serieAtual.map((_, indice) => <span key={indice} className={(granularidade === "mensal" && periodo.tipo !== "ano" && indice + 1 === mesSelecionado) || (granularidade === "diaria" && destaqueDia(indice)) ? "selected" : ""}>{granularidade === "mensal" ? MESES_CURTOS[indice] : indice === 0 || (indice + 1) % 5 === 0 ? pad(indice + 1) : ""}</span>)}
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : <p className="financeiro-home-empty">Ainda não há lançamentos concluídos para este projeto e período.</p>}
-      </Card>
-
-      <div className="financeiro-home-lower">
-        <Card padding={sp.s5}>
-          <div className="financeiro-home-section-head">
-            <div><h2>Gastos por categoria</h2><p>Participação de cada categoria no período selecionado.</p></div>
-          </div>
-          {categorias.length ? <div className="financeiro-category-list">
-            {categorias.map((categoria) => <div className="financeiro-category-row" key={categoria.nome}>
-              <div className="financeiro-category-line"><span>{categoria.nome}</span><strong>{fmtBRL(categoria.valor)} <small>· {Math.round((categoria.valor / totalCategoria) * 100)}%</small></strong></div>
-              <div className="financeiro-category-track"><div style={{ width: `${(categoria.valor / maxCategoria) * 100}%` }} /></div>
-            </div>)}
-            <div className="financeiro-category-total"><span>Total no período</span><strong>{fmtBRL(totalCategoria)}</strong></div>
-          </div> : <p className="financeiro-home-empty">Nenhum gasto concluído neste período.</p>}
-        </Card>
-
-        <Card padding={sp.s5}>
-          <div className="financeiro-home-section-head">
-            <div><h2>Vencimentos no período</h2><p>Contas a pagar e valores a receber em {periodoResumo.toLowerCase()}.</p></div>
-          </div>
-          {pendencias.length ? <div className="financeiro-due-list">
-            {pendencias.slice(0, 4).map((l) => {
-              const projeto = projetos.find((p) => p.id === l.projetoId)?.nome || "Sem projeto";
-              const venceu = l.vencimentoISO < dataLocalISO(hojeData);
-              return <button key={l.id} className="financeiro-due-row mdca-focus" onClick={() => onAbrirLancamento(l)}>
-                <span className={`financeiro-due-date ${venceu ? "overdue" : ""}`}>{l.vencimentoISO.slice(8, 10)}<small>{MESES_CURTOS[Number(l.vencimentoISO.slice(5, 7)) - 1]}</small></span>
-                <span className="financeiro-due-copy"><strong>{l.descricao}</strong><small>{projeto} · {venceu ? "Vencido" : l.valor < 0 ? "A pagar" : "A receber"}</small></span>
-                <strong className={l.valor < 0 ? "financeiro-due-out" : "financeiro-due-in"}>{fmtBRL(Math.abs(l.valor))}</strong>
-              </button>;
-            })}
-          </div> : <p className="financeiro-home-empty">Nenhum vencimento neste período.</p>}
-          <button className="financeiro-home-link mdca-focus" onClick={onVerLancamentos}>Ver todos os lançamentos <ChevronRight size={16} /></button>
-        </Card>
-      </div>
-      {filtrosHomeAbertos && <Modal title="Filtrar visão financeira" message="Escolha o projeto e o período para atualizar os indicadores, gastos e vencimentos." width={580} variant="primario" confirmLabel="Aplicar filtros" confirmDisabled={intervaloHomeInvalido} onCancel={() => setFiltrosHomeAbertos(false)} onConfirm={aplicarFiltrosHome}>
-        <div className="financeiro-filter-form">
-          <div className="financeiro-filter-grid single">
-            <label>Projeto<select value={rascunhoHome.projeto} onChange={(e) => setRascunhoHome((atual) => ({ ...atual, projeto: e.target.value }))}><option value="todos">Todos os projetos</option>{projetos.map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}</select></label>
-          </div>
-          <div className="financeiro-filter-dates"><strong>Período</strong><SeletorPeriodo id="home-periodo" periodo={rascunhoHome.periodo} permitirPersonalizado onChange={(valor) => setRascunhoHome((atual) => ({ ...atual, periodo: valor }))} /></div>
-          {intervaloHomeInvalido && <p className="financeiro-filter-error" role="alert">Selecione as duas datas em ordem cronológica.</p>}
-        </div>
-      </Modal>}
-    </div>
-  );
-}
-
-function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, onOpen, onNovo, onToast }) {
-  const [loading, setLoading] = useState(true);
-  useEffect(() => { const t = setTimeout(() => setLoading(false), 700); return () => clearTimeout(t); }, []);
-  const filtrosIniciais = () => ({ projeto: "todos", conta: "todas", tipo: "todos", status: "todos", categoria: "todas", fonte: "todas", pagamento: "todas", periodo: periodoInicial("todos") });
-  const [filtros, setFiltros] = useState(filtrosIniciais);
-  const [rascunho, setRascunho] = useState(filtrosIniciais);
-  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const [origemFiltros, setOrigemFiltros] = useState("lista");
-  const atualizarRascunho = (campo, valor) => setRascunho((atual) => ({ ...atual, [campo]: valor }));
-  const quantidadeFiltros = [filtros.projeto !== "todos", filtros.conta !== "todas", filtros.tipo !== "todos", filtros.status !== "todos", filtros.categoria !== "todas", filtros.fonte !== "todas", filtros.pagamento !== "todas", filtros.periodo.tipo !== "todos"].filter(Boolean).length;
-  const contasDisponiveis = contasFinanceiras.filter((conta) => rascunho.projeto === "todos" || String(conta.projetoId ?? "geral") === rascunho.projeto);
-  const categoriasDisponiveis = rascunho.tipo === "entrada" ? CATEGORIAS_ENTRADA : rascunho.tipo === "saida" ? CATEGORIAS_SAIDA : RUBRICAS;
-  const statusDisponiveis = rascunho.tipo === "entrada" ? STATUS_ENTRADA : rascunho.tipo === "saida" ? STATUS_GASTO : STATUS_LANCAMENTO;
-  const nomeProjeto = (id) => projetos.find((p) => p.id === id)?.nome || "—";
-  const nomeConta = (id) => contasFinanceiras.find((conta) => conta.id === Number(id))?.nome || "—";
-  const montarLinhas = (selecionados) => filtrarLancamentosPorCampos(lancamentos, selecionados)
-    .sort((a, b) => dataFinanceira(b).localeCompare(dataFinanceira(a)))
-    .map((l) => ({ ...l, projeto: nomeProjeto(l.projetoId), conta: nomeConta(l.contaFinanceiraId) }));
-  const rows = montarLinhas(filtros);
-  const rowsExportacao = montarLinhas(rascunho);
-  const projetoResumoLista = filtros.projeto === "todos" ? "Todos os projetos" : filtros.projeto === "geral" ? "Sem projeto / financeiro geral" : projetos.find((projeto) => String(projeto.id) === filtros.projeto)?.nome || "Projeto";
-  const abrirFiltros = (origem) => {
-    setOrigemFiltros(origem);
-    setRascunho({ ...filtros, periodo: { ...filtros.periodo } });
-    setFiltrosAbertos(true);
-  };
-  const aplicarRascunho = () => { setFiltros(rascunho); setFiltrosAbertos(false); };
-
-  const columns = [
-    { key: "data", label: "Data" },
-    { key: "descricao", label: "Descrição" },
-    { key: "projeto", label: "Projeto", render: (r) => <span style={{ color: col.n600 }}>{r.projeto}</span> },
-    { key: "conta", label: "Conta financeira" },
-    { key: "rubrica", label: "Categoria" },
-    { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-    {
-      key: "valor", label: "Valor", align: "right", mono: true,
-      render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{r.valor < 0 ? "−" : "+"}{fmtBRL(Math.abs(r.valor)).replace("R$", "R$ ")}</span>,
-      csv: (r) => r.valor.toFixed(2).replace(".", ","),
-    },
-  ];
-  const exportarRascunho = () => {
-    if (!rowsExportacao.length) return;
-    exportCSV(rowsExportacao, columns.filter((coluna) => !coluna.acao), "lancamentos.csv");
-    aplicarRascunho();
-    onToast?.(`${rowsExportacao.length} lançamento${rowsExportacao.length === 1 ? "" : "s"} exportado${rowsExportacao.length === 1 ? "" : "s"}.`);
-  };
-
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title="Lançamentos">
-        <Button variant="primario" icon={Plus} onClick={onNovo}>Novo lançamento</Button>
-      </PageHeader>
-      <div className="financeiro-filter-summary">
-        <span><Calendar size={15} aria-hidden="true" /><span>{projetoResumoLista} · {resumoPeriodo(filtros.periodo)}{quantidadeFiltros > 0 ? ` · ${quantidadeFiltros} filtro${quantidadeFiltros === 1 ? "" : "s"} · ${rows.length} lançamento${rows.length === 1 ? "" : "s"}` : ""}</span></span>
-        <div className="financeiro-filter-summary-actions">
-          <button type="button" className="mdca-focus" onClick={() => abrirFiltros("lista")}><Filter size={14} /> Alterar filtros</button>
-          {quantidadeFiltros > 0 && <button type="button" className="mdca-focus" onClick={() => setFiltros(filtrosIniciais())}>Limpar filtros</button>}
-        </div>
-      </div>
-      <DataTable
-        columns={columns} rows={rows} onRowClick={onOpen} selectable loading={loading}
-        searchPlaceholder="Buscar por descrição, projeto, conta ou categoria"
-        searchKeys={["descricao", "projeto", "conta", "rubrica", "status"]}
-        pageSize={10}
-        emptyPrimeiro={quantidadeFiltros ? "Nenhum lançamento corresponde aos filtros." : "Nenhum lançamento registrado ainda."} emptyActionLabel={quantidadeFiltros ? "Limpar filtros" : "Registrar o primeiro"} onEmptyAction={quantidadeFiltros ? () => setFiltros(filtrosIniciais()) : onNovo}
-        exportName="lancamentos.csv" onExport={() => abrirFiltros("exportar")} onToast={onToast} footerLabel="lançamentos"
-      />
-      {filtrosAbertos && <Modal title={origemFiltros === "lista" ? "Filtrar lançamentos" : "Filtrar e exportar lançamentos"} message={origemFiltros === "lista" ? "Combine os campos para encontrar os registros desejados." : "Escolha os filtros para o arquivo ou aplique-os à lista."} width={680} variant="primario" stickyActions confirmLabel={origemFiltros === "lista" ? "Aplicar filtros" : "Exportar CSV"} confirmDisabled={origemFiltros === "exportar" && rowsExportacao.length === 0} extraAction={origemFiltros === "lista" ? { label: "Exportar CSV", onClick: exportarRascunho, disabled: rowsExportacao.length === 0 } : { label: "Aplicar à lista", onClick: aplicarRascunho }} onCancel={() => setFiltrosAbertos(false)} onConfirm={origemFiltros === "lista" ? aplicarRascunho : exportarRascunho}>
-        <div className="financeiro-filter-form">
-          <div className="financeiro-filter-grid">
-            <label>Projeto<select value={rascunho.projeto} onChange={(e) => setRascunho((atual) => ({ ...atual, projeto: e.target.value, conta: "todas" }))}><option value="todos">Todos os projetos</option>{projetos.map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}<option value="geral">Sem projeto / financeiro geral</option></select></label>
-            <label>Conta financeira<select value={rascunho.conta} onChange={(e) => atualizarRascunho("conta", e.target.value)}><option value="todas">Todas as contas</option>{contasDisponiveis.map((conta) => <option key={conta.id} value={conta.id}>{conta.nome}</option>)}</select></label>
-            <label>Tipo<select value={rascunho.tipo} onChange={(e) => setRascunho((atual) => ({ ...atual, tipo: e.target.value, status: "todos", categoria: "todas" }))}><option value="todos">Entradas e saídas</option><option value="entrada">Entradas</option><option value="saida">Saídas</option></select></label>
-            <label>Status<select value={rascunho.status} onChange={(e) => atualizarRascunho("status", e.target.value)}><option value="todos">Todos os status</option>{statusDisponiveis.map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
-            <label>Categoria<select value={rascunho.categoria} onChange={(e) => atualizarRascunho("categoria", e.target.value)}><option value="todas">Todas as categorias</option>{categoriasDisponiveis.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}</select></label>
-            <label>Fonte do recurso<select value={rascunho.fonte} onChange={(e) => atualizarRascunho("fonte", e.target.value)}><option value="todas">Todas as fontes</option>{FONTES_RECURSO.map((fonte) => <option key={fonte} value={fonte}>{fonte}</option>)}</select></label>
-            <label>Forma de pagamento<select value={rascunho.pagamento} onChange={(e) => atualizarRascunho("pagamento", e.target.value)}><option value="todas">Todas as formas</option>{FORMAS_PAGAMENTO.map((forma) => <option key={forma} value={forma}>{forma}</option>)}</select></label>
-          </div>
-          <div className="financeiro-filter-dates"><strong>Data do lançamento</strong><SeletorPeriodo id="lancamentos-periodo" periodo={rascunho.periodo} permitirTodos permitirPersonalizado onChange={(valor) => atualizarRascunho("periodo", valor)} /></div>
-          <p className="financeiro-export-count">{rowsExportacao.length} lançamento{rowsExportacao.length === 1 ? "" : "s"} com os filtros escolhidos.</p>
-          <button type="button" className="financeiro-filter-clear" onClick={() => setRascunho(filtrosIniciais())}>Limpar campos</button>
-        </div>
-      </Modal>}
-    </div>
-  );
-}
 
 function ProjetosScreen({ titulo = "Projetos", projetos, lancamentos, pessoas, onAbrir, onNovo, onToast, podeCriar }) {
   const rows = projetos.map((p) => {
@@ -1343,40 +772,6 @@ function FichaEvolucaoScreen({ projeto, onVoltarPainel, onVoltarProjeto, onSalva
   );
 }
 
-function PrestacaoContasScreen({ lancamentos, permitido, onSolicitar, solicitado, onToast }) {
-  if (!permitido) {
-    return (
-      <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
-        <PageHeader title="Prestação de contas" />
-        <Card>
-          <RestrictedState texto="Este relatório é restrito à coordenação administrativa. Solicite acesso a quem administra o portal." onRequestAccess={onSolicitar} requested={solicitado} />
-        </Card>
-      </div>
-    );
-  }
-  const porRubrica = RUBRICAS.map((r) => ({
-    rubrica: r,
-    total: lancamentos.filter((l) => l.rubrica === r).reduce((s, l) => s + l.valor, 0),
-    registros: lancamentos.filter((l) => l.rubrica === r).length,
-  })).filter((r) => r.registros > 0);
-
-  return (
-    <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
-      <PageHeader title="Prestação de contas" />
-      <DataTable
-        rows={porRubrica} loading={false} getId={(r) => r.rubrica}
-        searchPlaceholder="Buscar rubrica" searchKeys={["rubrica"]}
-        exportName="prestacao-de-contas.csv" onToast={onToast} footerLabel="rubricas"
-        emptyPrimeiro="Nenhuma rubrica movimentada no período."
-        columns={[
-          { key: "rubrica", label: "Rubrica" },
-          { key: "registros", label: "Registros", align: "right", mono: true },
-          { key: "total", label: "Total", align: "right", mono: true, render: (r) => <span style={{ color: r.total < 0 ? col.danger : col.n900 }}>{fmtBRL(r.total)}</span>, csv: (r) => r.total.toFixed(2) },
-        ]}
-      />
-    </div>
-  );
-}
 
 /* =================================================================
    TELAS — ADMINISTRATIVO
