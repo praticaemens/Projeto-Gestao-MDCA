@@ -1,0 +1,202 @@
+================================================================================
+PANORAMA DE TAREFAS — PLATAFORMA MDCA (PESSOAS + FINANCEIRO)
+Baseado na análise do repositório completo e documentos de financeiro/docs/
+================================================================================
+
+--------------------------------------------------------------------------------
+1. TAREFAS CONCLUÍDAS (JÁ FEITAS)
+--------------------------------------------------------------------------------
+
+[Governança e Especificação]
+• Fonte da Verdade e Constituição (US 1.1):
+  Documentação base consolidada (CONTEXTO_MDCA.md, 000-constituicao.md),
+  contrato formal de fronteira entre os módulos (CONTRATO-PROJETO-CICLO.md)
+  e padrões técnicos definidos para ambos os times (PADROES_TECNICOS.md).
+
+• Personas e Critérios de Aceite Base (US 1.2):
+  Mapeamento completo das personas do módulo Pessoas (Coordenação, Educador,
+  Psicólogo, Admin) e do módulo Financeiro (Marisa/Tesoureira, Rafael/Coordenador
+  de Projetos, Beatriz/Diretora, Camila/Admin), além das User Stories da E1.
+
+[Fundação de Engenharia e Arquitetura]
+• Repositório, Ambiente Local e Git Hooks (US 2.1):
+  Monorepo estruturado com Docker Compose (Postgres 17 compartilhado em dois
+  schemas: `pessoas` e `financeiro`), script de banco local sem Docker para WSL,
+  hook `pre-commit` que bloqueia vazamento de credenciais e script varredor de
+  segredos (`infra/varre-segredos.sh`).
+
+• Arquitetura Monolítica Modular em FastAPI (US 2.2):
+  Stack fechada em Python 3.12 + FastAPI + SQLAlchemy 2.x + Pydantic v2 nos dois
+  backends. Esqueletos completos no ar com envelope único de erros, paginação
+  padronizada, conversão automática para camelCase, ocultação de `/docs` em
+  produção e middleware `UmSaltoDeProxy` contra falsificação de IP.
+
+[Identidade, Acesso e Integração entre Módulos]
+• Autenticação JWT e Rotas Protegidas (US 3.1):
+  Fluxo de login único emitido pelo módulo Pessoas (`POST /api/v1/auth/login`),
+  proteção contra timing attack (`HASH_DUMMY`), rate limit atômico no Postgres
+  por IP e e-mail (`limite_login`) e validação local do JWT no módulo Financeiro
+  com revogação imediata a cada requisição (`usuario.ativo`).
+
+• Motor da API Financeira e Rotas do Contrato (US 5.0):
+  Backend financeiro configurado com proteção contra uso acidental da role do
+  módulo Pessoas, health checks (`/saude` e `/saude/banco`), e rotas de leitura
+  da superfície do contrato (`GET /api/v1/auth/eu`, `GET /api/v1/projetos-disponiveis`
+  e `GET /api/v1/ciclos-disponiveis`) com 25 testes automatizados passando.
+
+• Testes de Contrato e Fronteira de Privilégios no Banco (US 10.1):
+  Migration `0007` aplicada concedendo à role `financeiro_app` leitura estrita
+  sobre `pessoas.projeto`, `pessoas.ciclo` e colunas públicas de `usuario`/`papel`
+  (deixando `senha_hash` e dados de crianças de fora). Verificado por suíte de
+  regressão de catálogo (`testa_privilegios.py`).
+
+
+--------------------------------------------------------------------------------
+2. TAREFAS EM ANDAMENTO (SENDO FEITAS)
+--------------------------------------------------------------------------------
+
+[Planejamento e Banco de Dados]
+• Planejamento Técnico e Specs de Domínio (US 1.3):
+  Specs 001 (Acesso/Auditoria) e 002 (Projetos/Ciclos) concluídas em Pessoas.
+  Falta escrever as specs de domínio do módulo Financeiro (lançamentos, rubricas,
+  patrimônio) e as specs das Fases 2 e 3 de Pessoas (Crianças/Famílias, Fila de
+  Espera, Matrículas, Frequência e Psicossocial).
+
+• PostgreSQL, Supabase e Migrations Multi-Schema (US 2.3):
+  Schema `pessoas` já conta com 7 migrations aplicadas (tabelas de organização,
+  usuários, papéis, auditoria, projetos, ciclos e dias de atividade). O Alembic
+  do `financeiro` já está configurado e isolado no schema `financeiro`, mas
+  aguarda a criação das primeiras tabelas de domínio financeiro (0 migrations).
+
+[Frontend e Interface]
+• Casca de UI em React + Vite e Telas Iniciais (US 2.4 / US 4.4):
+  Frontend em React 19 + TypeScript + Vite publicado no Cloudflare Pages, com
+  Design System MDCA portado, tema claro/escuro, cliente HTTP e 4 telas prontas
+  (Login, Painel, Projetos, Pessoas/Acessos e Perfil). Falta construir a tela de
+  detalhe do projeto (ciclos encadeados), passar o pente fino de acessibilidade
+  e desenvolver todas as telas do portal Financeiro.
+
+[Segurança, Papéis, Auditoria e Operação]
+• Controle de Acesso Baseado em Papéis — RBAC (US 3.2 / US 8.1 / E1: US 19):
+  A dependência `exige_papeis` já protege os dois backends usando os papéis de
+  Pessoas (`admin`, `coordenacao`, `educador`, `psicologo`). Em Pessoas, falta
+  expor as rotas HTTP de criação de usuário e concessão/revogação de papel (que
+  hoje só existem na camada de serviço/CLI). No Financeiro, falta criar a tabela
+  e o mapeamento para os papéis próprios do módulo (Diretoria, Tesouraria,
+  Coordenador de Projeto e Admin).
+
+• Motor e Telas de Trilha de Auditoria (US 3.3 / US 8.3 / E1: US 20):
+  No módulo Pessoas, a tabela `log_auditoria` imutável (RN14) e o serviço
+  `registrar()` já gravam todas as operações, mas falta criar o endpoint
+  `GET /api/v1/auditoria` e a tela de visualização. No módulo Financeiro, falta
+  criar a tabela de auditoria financeira e a respectiva tela de consulta de
+  alterações de CRUD para a administradora (Camila).
+
+• Projetos e Ciclos de Atividade (US 4.2):
+  Tabelas, listagem (`GET /projetos`, `GET /ciclos`) e ativação/desativação
+  (`PATCH /projetos/{id}`) já funcionam em produção. Falta implementar as rotas
+  de criação e edição de projetos, abertura/edição de ciclos e gravação da grade
+  de dias de atividade (`POST` e `PATCH`/`PUT`).
+
+• Hardening de Segurança e Varredura de Segredos (US 10.2):
+  Hooks de segredos, rate limit e privilégios por coluna estão prontos e testados.
+  Falta concluir os testes locais de restauração de dump do banco (`pg_dump`) e
+  automatizar a verificação contínua.
+
+• Deploy em Staging e Dados Fictícios (US 11.1):
+  Frontend no Cloudflare Pages, backend de Pessoas no Render (com seed de 24
+  projetos e 8 usuários no Supabase) e esqueleto do Financeiro no Render já estão
+  no ar. Falta configurar a variável `JWT_SECRET` e validar a conexão da role
+  `financeiro_app` no painel do Render do serviço financeiro, além de criar o
+  seed de dados fictícios financeiros.
+
+
+--------------------------------------------------------------------------------
+3. TAREFAS PENDENTES (A FAZER)
+--------------------------------------------------------------------------------
+
+[Infraestrutura e Automação]
+• Pipelines de CI no GitHub Actions (US 2.5):
+  Criar os workflows automatizados de integração contínua para os dois módulos
+  rodando lint (`ruff` / `eslint`), migrations em banco Postgres 17 efêmero,
+  `alembic check`, suíte `pytest`/`vitest` e validação de privilégios a cada PR.
+
+[Módulo Pessoas — Domínio Finalístico]
+• Cadastro de Crianças, Famílias e Fila de Espera (US 4.1):
+  Modelar e implementar a fila de espera enxuta, o cadastro completo de crianças
+  e responsáveis legais, registro de consentimento, matrículas nos ciclos,
+  registro de chamadas/presenças e entrega de benefícios.
+
+• Prontuário Confidencial da Psicologia (US 4.3):
+  Implementar `atendimento_psicossocial` (metadado visível à coordenação) e
+  `atendimento_conteudo` (restrito exclusivamente ao papel `psicologo`, com
+  proteção na trilha de auditoria conforme RN08).
+
+[Módulo Financeiro — Gastos e Orçamentos (E1: US 1 a US 5)]
+• Lançamento de Gastos (US 5.1 / E1: US 1):
+  Criar tabela, endpoints e tela para cadastrar gastos contendo valor (> 0),
+  data, categoria e descrição opcional, exibindo confirmação e atualizando o
+  saldo consolidado imediatamente.
+
+• Edição, Exclusão e Auditoria de Gastos (US 5.2 / E1: US 2):
+  Permitir editar ou excluir gastos lançados incorretamente (restrito a
+  Tesouraria/Admin), com modal de confirmação e gravação automática de log de
+  auditoria contendo ID do usuário, data/hora, valores antigos e valores novos.
+
+• Vínculo de Gastos a Projetos e Controle de Orçamento (US 5.3 / E1: US 3 e US 4):
+  Permitir vincular gastos aos projetos da ONG (restringindo Coordenadores apenas
+  aos projetos sob sua responsabilidade), filtrar gastos por projeto, exibir o
+  "Orçamento Disponível" na tela de lançamento e emitir alerta/bloqueio caso o
+  gasto ultrapasse o orçamento restante do projeto.
+
+• Categorização e Agrupamento de Gastos (US 5.4 / US 8.2 / E1: US 5 e US 21):
+  Criar o CRUD de categorias de gasto/item para a administradora (adicionar,
+  editar, impedir nomes duplicados case-insensitive e aplicar soft-delete como
+  "Inativa" quando houver vínculo) e permitir agrupar subtotais por categoria.
+
+[Módulo Financeiro — Inventário e Patrimônio (E1: US 7 a US 9, 11 e 12)]
+• Catálogo, Aquisição e Listagem de Itens (US 6.1 / E1: US 7 e US 8):
+  Cadastrar itens adquiridos (nome, quantidade > 0, data de compra, valor
+  unitário opcional, projeto vinculado e cálculo automático do valor total) e
+  listar o inventário paginado com filtros combináveis por categoria, projeto,
+  status e busca textual.
+
+• Baixa de Itens do Inventário (US 6.2 / E1: US 9):
+  Implementar a ação "Dar baixa" (descartado, doado ou perdido) exigindo motivo
+  obrigatório em modal, mantendo o histórico e retirando o item do patrimônio ativo.
+
+• Cálculo Automático de Patrimônio e Depreciação (US 6.4 / US 6.5 / E1: US 11 e US 12):
+  Calcular em tempo real o Patrimônio Total (Saldo das contas financeiras + Valor
+  dos itens ativos) e permitir cadastrar bens patrimoniais com valor de aquisição
+  e taxa de depreciação anual (%) para exibir o valor contábil atualizado.
+
+[Módulo Financeiro — Doações e Transparência (E1: US 14 e US 15)]
+• Registro e Conciliação de Doações (US 7.1 / E1: US 14):
+  Criar razão de entradas/doações recebidas com filtros por período, doador,
+  faixa de valor e forma de pagamento (PIX, Boleto, Cartão, Espécie), exibindo o
+  totalizador dinâmico conforme os filtros aplicados.
+
+• Painel Público de Transparência (US 7.2 / E1: US 15):
+  Publicar página acessível via URL pública (sem necessidade de login) exibindo
+  dados financeiros agrupados (Total Arrecadado e Despesas por Categoria)
+  sincronizados automaticamente, sem expor dados sensíveis ou pessoais.
+
+[Módulo Financeiro — Relatórios e Dashboards (E1: US 6, 13, 16, 17 e 18)]
+• Dashboards Executivos e Gráficos Comparativos (US 9.2 / E1: US 6, US 16 e US 18):
+  Construir o painel com cards de Saldo Atual, Entradas do Mês e Saídas do Mês
+  (indicador visual verde para superávit e vermelho para déficit), gráfico de
+  gastos por categoria/período (pizza ou barras com valores absolutos, percentuais
+  e tooltip no hover) e gráfico comparativo de receitas vs. despesas entre meses
+  e anos.
+
+• Exportação de Relatórios e DRE Mensal (US 9.1 / E1: US 13 e US 17):
+  Gerar o relatório financeiro mensal consolidado (DRE simples com Entradas,
+  Saídas por categoria e Resultado Final, com layout otimizado para impressão
+  Ctrl+P) e exportar o relatório de patrimônio detalhado em formatos PDF e Excel.
+
+[Entrega Final]
+• Lançamento em Produção e Handoff para a MDCA (US 11.2):
+  Trocar `ENVIRONMENT=production` nos serviços, testar a exportação completa de
+  dados, transferir a titularidade das contas de serviço para o e-mail
+  institucional da MDCA e realizar a demonstração final aos stakeholders.
+================================================================================
