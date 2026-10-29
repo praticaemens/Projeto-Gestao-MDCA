@@ -34,6 +34,8 @@ COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
     "limite_login.contador",  # UPSERT do rate limit (plano.md 001, 2.8)
     "projeto.ativo",  # desativar projeto e um UPDATE (spec 002; projeto nunca e excluido)
     "ciclo.status",  # planejado -> em_execucao -> encerrado (spec 002)
+    "crianca.ativo",  # US-15: desativar/reativar e UPDATE (RN01; nunca excluida)
+    "responsavel.ativo",  # US-12: quem deixa de responder e desativado (spec 004)
 )
 
 # Unicas tabelas em que a aplicacao apaga linha (PADROES_TECNICOS.md secao 1).

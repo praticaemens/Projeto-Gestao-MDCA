@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import get_settings
-from app.routers import auth, organizacao, projetos, usuarios
+from app.routers import auth, criancas, organizacao, projetos, usuarios
 
 settings = get_settings()
 logger = logging.getLogger("mdca.pessoas")
@@ -79,14 +79,21 @@ def criar_app() -> FastAPI:
             allow_origins=settings.cors_origins_list,
             allow_credentials=False,  # o token vai no header, nao em cookie
             # PUT: grade de dias do ciclo. DELETE: so o de papel de usuario —
-            # nenhum recurso de pessoa ou projeto tem rota de exclusao.
+            # nenhum recurso de pessoa (crianca, familia, responsavel, usuario)
+            # ou projeto tem rota de exclusao.
             allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
 
     registrar_tratadores_de_erro(app)
 
-    for router in (auth.router, usuarios.router, projetos.router, organizacao.router):
+    for router in (
+        auth.router,
+        usuarios.router,
+        projetos.router,
+        organizacao.router,
+        criancas.router,
+    ):
         app.include_router(router, prefix="/api/v1")
 
     @app.get("/saude", tags=["infra"])

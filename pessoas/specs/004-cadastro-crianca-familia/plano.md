@@ -1,6 +1,6 @@
 # 004 — Plano técnico: Cadastro de Crianças, Famílias e Responsáveis
 
-> Como `spec.md` vira schema e rota. **Rascunho junto com a spec** — só vale depois que ela for aprovada. As decisões gerais (chave `BIGINT` identity, `VARCHAR` + `CHECK` no lugar de `ENUM`, `TIMESTAMPTZ` em UTC, `atualizado_em` por trigger, privilégio por coluna, auditoria na mesma transação) estão em `../001-cadastro-usuario-acesso/plano.md` §1 e `../002-projetos-e-ciclos/plano.md` §1 e valem aqui sem repetição.
+> Como `spec.md` vira schema e rota. **Rascunho junto com a spec** — só vale depois que ela for aprovada. Implementado na branch `feat/pessoas/004-criancas-familias` em 2026-10-29; os ajustes que a implementação trouxe estão marcados com **(implementação)**. As decisões gerais (chave `BIGINT` identity, `VARCHAR` + `CHECK` no lugar de `ENUM`, `TIMESTAMPTZ` em UTC, `atualizado_em` por trigger, privilégio por coluna, auditoria na mesma transação) estão em `../001-cadastro-usuario-acesso/plano.md` §1 e `../002-projetos-e-ciclos/plano.md` §1 e valem aqui sem repetição.
 
 ## 1. O que é próprio desta spec
 
@@ -44,16 +44,21 @@ CREATE TABLE pessoas.responsavel (
     motivo_desativacao  VARCHAR(500),
     criado_em           TIMESTAMPTZ  NOT NULL DEFAULT now(),
     atualizado_em       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT ck_responsavel_nome     CHECK (length(btrim(nome)) > 0),
     CONSTRAINT ck_responsavel_contato  CHECK (telefone IS NOT NULL OR email IS NOT NULL),
     CONSTRAINT ck_responsavel_situacao CHECK (
         (ativo AND desativado_em IS NULL AND motivo_desativacao IS NULL)
-        OR (NOT ativo AND desativado_em IS NOT NULL AND length(btrim(motivo_desativacao)) > 0)
+        OR (NOT ativo AND desativado_em IS NOT NULL
+            AND motivo_desativacao IS NOT NULL AND length(btrim(motivo_desativacao)) > 0)
     )
 );
 ```
 
 - `ck_responsavel_contato` é o "forma de contato" da US-12 no banco, não só na API.
 - `ck_responsavel_situacao` impede os estados sem sentido (inativo sem motivo, ativo com data de desativação). É o mesmo desenho da `crianca` abaixo.
+- **(implementação)** O `motivo_desativacao IS NOT NULL` explícito não é redundante: `length(btrim(NULL)) > 0` dá `NULL`, e `CHECK` que dá `NULL` **passa**. Sem ele, inativo sem motivo entrava — o teste de constraint pegou.
+- **(implementação)** `ck_responsavel_nome` acrescentado, igual ao de `crianca`.
+- **(implementação)** Telefone validado na API: só dígitos, espaço e `+ ( ) . -`, com 8 a 15 dígitos. Texto como "ligar depois" não conta como forma de contato.
 - `parentesco` texto livre — pergunta em aberto #3.
 - `email` validado no serviço com `app.core.security.normalizar_email` (a mesma regra de `usuario.email`): uma regra de e-mail no sistema, não duas. Sem `UNIQUE`: dois irmãos adultos responsáveis podem dividir um e-mail.
 
@@ -73,13 +78,14 @@ CREATE TABLE pessoas.crianca (
     CONSTRAINT ck_crianca_nome     CHECK (length(btrim(nome)) > 0),
     CONSTRAINT ck_crianca_situacao CHECK (
         (ativo AND desativado_em IS NULL AND motivo_desativacao IS NULL)
-        OR (NOT ativo AND desativado_em IS NOT NULL AND length(btrim(motivo_desativacao)) > 0)
+        OR (NOT ativo AND desativado_em IS NOT NULL
+            AND motivo_desativacao IS NOT NULL AND length(btrim(motivo_desativacao)) > 0)
     )
 );
 ```
 
 - **Reativar limpa `desativado_em` e `motivo_desativacao`** (o `CHECK` exige). O histórico de cada desativação não se perde: está em `log_auditoria`, com antes/depois — que é exatamente o "quem fez o quê, quando" da RN09. Se a MDCA quiser ver "todas as vezes que esta criança saiu e voltou" como tela, a consulta é na auditoria filtrada por `entidade='crianca'`.
-- **"Data no futuro" fica no serviço**, não num `CHECK` com `CURRENT_DATE` — o Postgres trata `CHECK` como imutável, e uma linha válida hoje não pode virar inválida amanhã.
+- **"Data no futuro" fica no serviço**, não num `CHECK` com `CURRENT_DATE` — o Postgres trata `CHECK` como imutável, e uma linha válida hoje não pode virar inválida amanhã. **(implementação)** A mesma checagem vale para `data_nascimento`, como sanidade de digitação. O servidor roda em UTC, que está à frente do horário de Brasília: o "hoje" do servidor nunca é anterior ao da coordenação, então nada legítimo é recusado.
 - `familia_id` `NOT NULL`: a US-13 exige a família no cadastro. Sem ela, o "contato único e confiável" da US-12 não existe.
 
 ### 2.4 Índices
@@ -133,7 +139,7 @@ Nenhuma das três entidades é confidencial no sentido da RN08 — o conteúdo p
 |---|---|
 | `GET /familias?busca=&pagina=&tamanho=` | Lista paginada; `busca` no nome de referência |
 | `POST /familias` | Cria |
-| `GET /familias/{id}` | Família + responsáveis ativos + crianças (ativas e inativas) |
+| `GET /familias/{id}` | Família + responsáveis (ativos e inativos, ativos primeiro — **(implementação)**: a tela precisa achar o inativo para reativá-lo) + crianças (ativas e inativas) |
 | `PATCH /familias/{id}` | Edita nome de referência e endereço |
 | `POST /familias/{id}/responsaveis` | Cria responsável na família |
 | `PATCH /responsaveis/{id}` | Edita; `ativo: false` exige `desativadoEm` e `motivoDesativacao` |
@@ -143,6 +149,13 @@ Nenhuma das três entidades é confidencial no sentido da RN08 — o conteúdo p
 | `PATCH /criancas/{id}` | Edita dados; `ativo: false` exige `desativadoEm` e `motivoDesativacao`; `ativo: true` reativa |
 
 Nenhum `DELETE`. Corpo de entrada com `extra="forbid"` (`EntradaDaApi`), como as rotas da spec 002.
+
+**(implementação)** Detalhes do contrato que o plano não fixava:
+- `POST /criancas` e `PATCH /criancas/{id}` respondem com o detalhe da criança (família + responsáveis ativos), igual ao `GET`.
+- `busca` é substring sem diferença de caixa (`ILIKE`), com `%` e `_` tratados como texto. Acento ainda conta na busca (sem `unaccent`); na duplicidade, não.
+- Códigos de erro: `familia_nao_encontrada`, `responsavel_nao_encontrado`, `crianca_nao_encontrada` (404); `possivel_duplicidade` (409, `detalhes: [{"criancaId"}]`); `familia_inexistente` (`familiaId` do corpo), `contato_obrigatorio`, `situacao_invalida`, `data_invalida`, `email_invalido` (422).
+- Desativar e reativar são o mesmo `PATCH`. `desativadoEm`/`motivoDesativacao` sem `ativo: false` num cadastro ativo é 422; num cadastro já inativo, corrige data ou motivo (auditado como `atualizar`).
+- A auditoria de criação confirmada como duplicata guarda `duplicidade_confirmada: [ids]` — quais cadastros a coordenação viu e mesmo assim gravou.
 
 ## 7. Migration
 

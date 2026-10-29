@@ -140,3 +140,72 @@ DIAS_DE_ATIVIDADE: tuple[tuple[str, int, int, str, str], ...] = (
     ("Apoio à primeira infância", 2026, 4, "09:00", "11:00"),
     ("Oficina de teatro — Restinga", 2026, 6, "14:00", "16:30"),
 )
+
+# ---------------------------------------------------------------- spec 004
+# Familias, responsaveis e criancas. TUDO INVENTADO, como o resto do arquivo:
+# nenhum nome, data ou telefone e de crianca ou familia real. Telefones na
+# faixa 9 0000-xxxx, que nao e distribuida; e-mails no dominio reservado.
+#
+# O cenario cobre o que a spec 004 pede para a tela mostrar (US-40): irmaos
+# na mesma familia, uma familia com dois responsaveis e um deles desativado,
+# criancas desativadas com data e motivo, e um par de possiveis duplicados
+# (mesmo nome sem acento, mesma data, familias diferentes) — gravado com a
+# duplicidade confirmada, como a coordenacao faria com dois homonimos.
+
+# (nome_referencia, endereco)
+FAMILIAS: tuple[tuple[str, str | None], ...] = (
+    ("Família Ficticia Andrade", "Rua das Acácias Inventada, 120 — Mathias Velho"),
+    ("Família Ficticia Barbosa", "Travessa Imaginária, 45 — Guajuviras"),
+    ("Família Ficticia Cardoso", "Rua Exemplo, 980 — Restinga"),
+    ("Família Ficticia Duarte", None),
+    ("Família Ficticia Esteves", "Avenida de Teste, 12 — Mathias Velho"),
+    ("Família Ficticia Fonseca", "Rua Sem Saída Fictícia, 7 — Guajuviras"),
+    ("Família Ficticia Gomes", "Beco do Seed, 3 — Restinga"),
+)
+
+# (familia, nome, parentesco, telefone, conta_do_email ou None,
+#  ativo, desativado_em, motivo)
+RESPONSAVEIS: tuple[
+    tuple[str, str, str, str | None, str | None, bool, str | None, str | None], ...
+] = (
+    ("Família Ficticia Andrade", "Rosana Andrade Ficticia", "mãe",
+     "(51) 90000-0101", None, True, None, None),
+    ("Família Ficticia Andrade", "Paulo Andrade Ficticio", "pai",
+     None, "paulo.andrade", True, None, None),
+    ("Família Ficticia Barbosa", "Cleusa Barbosa Ficticia", "avó",
+     "(51) 90000-0202", None, True, None, None),
+    ("Família Ficticia Barbosa", "Marcos Barbosa Ficticio", "pai",
+     "(51) 90000-0203", None, False, "2026-05-20", "Perdeu a guarda por decisão judicial"),
+    ("Família Ficticia Cardoso", "Sandra Cardoso Ficticia", "mãe",
+     "(51) 90000-0301", "sandra.cardoso", True, None, None),
+    ("Família Ficticia Duarte", "Joana Duarte Ficticia", "tia",
+     "(51) 90000-0401", None, True, None, None),
+    ("Família Ficticia Esteves", "Lúcia Esteves Ficticia", "mãe",
+     "(51) 90000-0501", None, True, None, None),
+    ("Família Ficticia Fonseca", "Ivone Fonseca Ficticia", "responsável judicial",
+     None, "ivone.fonseca", True, None, None),
+    ("Família Ficticia Gomes", "Renato Gomes Ficticio", "pai",
+     "(51) 90000-0701", None, True, None, None),
+)
+
+# (familia, nome, data_nascimento, ativo, desativado_em, motivo)
+CRIANCAS: tuple[tuple[str, str, str, bool, str | None, str | None], ...] = (
+    # Tres irmaos na mesma familia.
+    ("Família Ficticia Andrade", "Lucas Andrade Ficticio", "2014-03-12", True, None, None),
+    ("Família Ficticia Andrade", "Larissa Andrade Ficticia", "2016-07-25", True, None, None),
+    ("Família Ficticia Andrade", "Léo Andrade Ficticio", "2019-01-08", True, None, None),
+    ("Família Ficticia Barbosa", "Gabriel Barbosa Ficticio", "2013-11-30", True, None, None),
+    ("Família Ficticia Barbosa", "Yasmin Barbosa Ficticia", "2015-09-02", True, None, None),
+    # Desativada: parou de frequentar (US-15) — a tela mostra o estado.
+    ("Família Ficticia Cardoso", "Thiago Cardoso Ficticio", "2012-04-17", False,
+     "2026-06-30", "Parou de frequentar; família mudou de bairro"),
+    ("Família Ficticia Cardoso", "Bianca Cardoso Ficticia", "2017-12-05", True, None, None),
+    ("Família Ficticia Duarte", "Enzo Duarte Ficticio", "2018-06-14", True, None, None),
+    # Par de possiveis duplicados: mesmo nome sem acento e mesma data, em
+    # familias diferentes. O segundo entra com a duplicidade confirmada.
+    ("Família Ficticia Esteves", "Maria Eduarda Silva Ficticia", "2015-02-20", True, None, None),
+    ("Família Ficticia Fonseca", "Maria Eduarda Sílva Fictícia", "2015-02-20", True, None, None),
+    ("Família Ficticia Fonseca", "Davi Fonseca Ficticio", "2011-08-09", False,
+     "2026-02-10", "Completou a idade máxima atendida pelos projetos"),
+    ("Família Ficticia Gomes", "Alice Gomes Ficticia", "2020-10-01", True, None, None),
+)

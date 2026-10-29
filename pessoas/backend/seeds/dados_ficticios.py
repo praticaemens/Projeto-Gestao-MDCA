@@ -33,8 +33,10 @@ Decisoes que valem a leitura:
   seria barulho no ambiente dos dois times. As duas travas valem para quem
   escreve: `--conferir` so faz `SELECT count(*)` e roda em qualquer banco.
 
-Quando as tabelas de crianca, familia, matricula e presenca existirem, os
-dados delas entram aqui tambem — mesmo arquivo, mesmas regras.
+Familias, responsaveis e criancas (spec 004) ja entram aqui, pelo servico.
+Quando matricula e presenca existirem, os dados delas entram tambem — mesmo
+arquivo, mesmas regras. `--desativar` nao mexe em crianca: desativar exige
+data e motivo do fato (RN07), e "limpar o ambiente" nao e um fato.
 """
 
 import argparse
@@ -267,6 +269,98 @@ def _semear_dias(
         )
 
 
+def _situacao(ativo: bool, data: str | None, motivo: str | None) -> dict:
+    if ativo:
+        return {"ativo": True}
+    return {
+        "ativo": False,
+        "desativado_em": date.fromisoformat(data),
+        "motivo_desativacao": motivo,
+    }
+
+
+def _semear_criancas(db: Session, autor_id: int | None, relato: dict[str, int]) -> None:
+    """Familias, responsaveis e criancas (spec 004). Tudo pelo servico, e nao
+    por INSERT direto: as regras (contato obrigatorio, situacao coerente,
+    duplicidade) e a auditoria valem para o seed como para a tela.
+
+    Procura antes de inserir — familia pelo nome de referencia, responsavel
+    pelo nome dentro da familia, crianca por nome + nascimento dentro da
+    familia — e declara a situacao: se o catalogo diz inativo e o banco diz
+    ativo (ou o contrario), corrige pelo servico, que audita."""
+    from app.services import criancas
+
+    familias: dict[str, int] = {}
+    for nome_referencia, endereco in dados.FAMILIAS:
+        existente = db.scalar(
+            select(_Familia.id).where(_Familia.nome_referencia == nome_referencia)
+        )
+        if existente is None:
+            existente = criancas.criar_familia(
+                db, autor_id=autor_id, nome_referencia=nome_referencia, endereco=endereco
+            ).id
+            relato["familias_criadas"] += 1
+        familias[nome_referencia] = existente
+
+    for familia, nome, parentesco, telefone, conta, ativo, data, motivo in dados.RESPONSAVEIS:
+        familia_id = familias[familia]
+        responsavel = db.scalar(
+            select(_Responsavel).where(
+                _Responsavel.familia_id == familia_id, _Responsavel.nome == nome
+            )
+        )
+        if responsavel is None:
+            responsavel = criancas.criar_responsavel(
+                db,
+                autor_id=autor_id,
+                familia_id=familia_id,
+                nome=nome,
+                parentesco=parentesco,
+                telefone=telefone,
+                email=f"{conta}@{dados.DOMINIO}" if conta else None,
+            )
+            relato["responsaveis_criados"] += 1
+        if responsavel.ativo != ativo:
+            criancas.atualizar_responsavel(
+                db,
+                autor_id=autor_id,
+                responsavel_id=responsavel.id,
+                mudancas=_situacao(ativo, data, motivo),
+            )
+            relato["responsaveis_desativados" if not ativo else "responsaveis_reativados"] += 1
+
+    for familia, nome, nascimento, ativo, data, motivo in dados.CRIANCAS:
+        familia_id = familias[familia]
+        data_nascimento = date.fromisoformat(nascimento)
+        crianca = db.scalar(
+            select(_Crianca).where(
+                _Crianca.familia_id == familia_id,
+                _Crianca.nome == nome,
+                _Crianca.data_nascimento == data_nascimento,
+            )
+        )
+        if crianca is None:
+            # Confirmado de proposito: o par de possiveis duplicados do
+            # catalogo e intencional, e a auditoria registra que foi visto.
+            crianca = criancas.criar_crianca(
+                db,
+                autor_id=autor_id,
+                familia_id=familia_id,
+                nome=nome,
+                data_nascimento=data_nascimento,
+                confirmar_duplicidade=True,
+            )
+            relato["criancas_criadas"] += 1
+        if crianca.ativo != ativo:
+            criancas.atualizar_crianca(
+                db,
+                autor_id=autor_id,
+                crianca_id=crianca.id,
+                mudancas=_situacao(ativo, data, motivo),
+            )
+            relato["criancas_desativadas" if not ativo else "criancas_reativadas"] += 1
+
+
 # ------------------------------------------------------------------ modos
 def _conferir(db: Session) -> None:
     from app.models.log_auditoria import LogAuditoria
@@ -283,6 +377,11 @@ def _conferir(db: Session) -> None:
         ("  ...em execucao", select(func.count()).select_from(_Ciclo).where(
             _Ciclo.status == "em_execucao")),
         ("dias de atividade", select(func.count()).select_from(_DiaAtividade)),
+        ("familias", select(func.count()).select_from(_Familia)),
+        ("responsaveis", select(func.count()).select_from(_Responsavel)),
+        ("criancas", select(func.count()).select_from(_Crianca)),
+        ("  ...ativas", select(func.count()).select_from(_Crianca).where(
+            _Crianca.ativo.is_(True))),
         ("entradas de auditoria", select(func.count()).select_from(LogAuditoria)),
     )
     for rotulo, consulta in linhas:
@@ -371,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.core.db import SessionLocal
     from app.core.security import EmailInvalido, SenhaInvalida
-    from app.services import usuarios
+    from app.services import criancas, usuarios
 
     print(f"Banco: {_hosp(settings.database_url)}  (ENVIRONMENT={settings.environment})")
 
@@ -387,6 +486,9 @@ def main(argv: list[str] | None = None) -> int:
                 "projetos_criados", "projetos_existentes", "projetos_desativados",
                 "projetos_reativados", "ciclos_criados", "ciclos_existentes",
                 "dias_criados", "dias_existentes", "admin_mantido",
+                "familias_criadas", "responsaveis_criados", "responsaveis_desativados",
+                "responsaveis_reativados", "criancas_criadas", "criancas_desativadas",
+                "criancas_reativadas",
             ),
             0,
         )
@@ -404,12 +506,14 @@ def main(argv: list[str] | None = None) -> int:
                 projetos = _semear_projetos(db, admin_id, relato)
                 ciclos = _semear_ciclos(db, projetos, admin_id, relato)
                 _semear_dias(db, ciclos, admin_id, relato)
+                _semear_criancas(db, admin_id, relato)
             db.commit()
         except (
             SenhaInvalida,
             EmailInvalido,
             usuarios.ErroUsuario,
             usuarios.OperacaoConcorrente,
+            criancas.ErroDeCadastro,
         ) as erro:
             db.rollback()
             print(f"Nada foi gravado: {erro}", file=sys.stderr)
@@ -444,15 +548,20 @@ def _carregar_modelos() -> None:
     """Importa os models depois das checagens de ambiente — importar
     `app.core.db` abre o pool de conexoes."""
     global _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao
+    global _Familia, _Responsavel, _Crianca
     from app.models.ciclo import Ciclo
+    from app.models.crianca import Crianca
     from app.models.dia_atividade import DiaAtividade
     from app.models.eixo_atuacao import EixoAtuacao
+    from app.models.familia import Familia
     from app.models.projeto import Projeto
+    from app.models.responsavel import Responsavel
     from app.models.usuario import Usuario
 
     _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao = (
         Usuario, Projeto, Ciclo, DiaAtividade, EixoAtuacao,
     )
+    _Familia, _Responsavel, _Crianca = Familia, Responsavel, Crianca
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # 004 — Cadastro de Crianças, Famílias e Responsáveis Legais
 
-> **Status: rascunho, aguardando revisão do time** (escrito em 2026-10-29). Cobre o épico **EP-04** do backlog (`MDCA_Pessoas_Requisitos (1).docx`): US-12, US-13 e US-15. A numeração segue o épico (`docs/PADROES_TECNICOS.md` §0) — por isso 004, e não 003, que é a fila de espera (EP-03). Pela constituição §2, **nenhum código desta spec entra antes da aprovação**.
+> **Status: rascunho, aguardando revisão do time** (escrito em 2026-10-29). **Implementado na branch `feat/pessoas/004-criancas-familias`** com as decisões provisórias abaixo; o PR espera a aprovação (constituição §2). Se a revisão mudar algo, muda a spec e o código acompanha. Cobre o épico **EP-04** do backlog (`MDCA_Pessoas_Requisitos (1).docx`): US-12, US-13 e US-15. A numeração segue o épico (`docs/PADROES_TECNICOS.md` §0) — por isso 004, e não 003, que é a fila de espera (EP-03). Pela constituição §2, **nenhum código desta spec entra antes da aprovação**.
 
 ## Problema
 

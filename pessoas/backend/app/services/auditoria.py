@@ -6,8 +6,9 @@ negocio e o registro de auditoria.
 
 Vocabulario de `acao` em uso (texto livre por decisao do plano, secao 2.7):
 criar, atualizar, conceder_papel, revogar_papel, revogar_acesso,
-reativar_acesso, ativar, desativar, renovar (ciclo criado como renovacao de
-outro) e definir_grade (grade de dias, `entidade_id` = ciclo).
+reativar_acesso, ativar, desativar, reativar (crianca e responsavel voltando,
+spec 004), renovar (ciclo criado como renovacao de outro) e definir_grade
+(grade de dias, `entidade_id` = ciclo).
 """
 
 from typing import Any

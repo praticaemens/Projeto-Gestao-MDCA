@@ -4,10 +4,10 @@
 
 ## 1. Em poucas linhas
 
-- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização e o cadastro de **projetos, ciclos anuais e grade semanal**. São 23 rotas de API e **299 testes automatizados passando**.
+- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, numa segunda branch, o cadastro de **crianças, famílias e responsáveis**. São 23 rotas de API e **299 testes automatizados passando**.
 - O **frontend** (React + TypeScript) está publicado e tem 5 telas: login, painel, projetos, pessoas e acessos, e perfil.
-- O **banco** está na migration `0007`, com 11 tabelas no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
-- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está escrita como **rascunho para aprovação**.
+- O **banco** está na migration `0007` na branch de escrita e `0008` na branch de crianças (14 tabelas), no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
+- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está **implementada na branch `feat/pessoas/004-criancas-familias`**, mas a spec ainda é rascunho: o PR só abre depois que o time aprovar (constituição §2).
 - **Onde está cada coisa:** a `main` (e o que está publicado) tem a parte de leitura e desativação. As rotas de **escrita** (criar e editar) estão na branch `feat/pessoas/001-002-rotas-de-escrita`, aguardando PR.
 
 ## 2. Como o sistema está montado
@@ -87,13 +87,44 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 - **Grade semanal (RN12):** os dias e horários em que o ciclo acontece (segunda a domingo, numerados de 1 a 7 no padrão ISO). É gravada inteira de uma vez, auditada uma vez só. É a base para gerar as sessões de chamada na spec de frequência.
 - Toda alteração trava a linha antes de ler o valor antigo, para que duas edições simultâneas não gerem uma auditoria errada.
 
-### 3.7 Fronteira com o módulo financeiro
+### 3.7 Crianças, famílias e responsáveis (spec 004, US-12, US-13, US-15)
+
+Na branch `feat/pessoas/004-criancas-familias`, com as decisões provisórias da spec ainda em aprovação.
+
+- **Família** é o núcleo: nome de referência ("Família Souza") e endereço. Os **responsáveis** e as **crianças** penduram nela — por isso irmãos compartilham os mesmos responsáveis e o mesmo endereço, e mudar o telefone do responsável vale para todos os filhos de uma vez (US-12).
+- **Responsável** tem nome, parentesco e **pelo menos um contato** (telefone ou e-mail) — a API e o banco recusam sem. Quem deixa de responder pela criança é desativado com data e motivo, nunca apagado.
+- **Criança** nasce ativa com nome, data de nascimento e família (US-13). Antes de salvar, o sistema procura **possível duplicidade**: mesmo nome, sem diferença de acento, maiúscula ou espaço, e mesma data de nascimento. Se achar, responde `409` com o cadastro parecido; a coordenação confere e, se for outra criança (gêmeos, homônimos), reenvia confirmando — e a auditoria guarda que a duplicidade foi vista.
+- **Desativar e reativar (US-15):** desativar exige a data do fato (pode ser retroativa, nunca futura) e o motivo; a criança some da lista de ativos. Reativar devolve, e a saída anterior continua na auditoria com data e motivo.
+- **Ninguém apaga:** não há rota de exclusão (`405`) e a role do banco não tem `DELETE` nas três tabelas.
+- **Quem vê:** admin e coordenação cadastram; psicólogo só lê; **educador recebe 403** até existir o vínculo educador ↔ ciclo (sem ele, "ler" seria ler todas as crianças). O financeiro não lê nada disso.
+- **Minimização:** CPF, NIS, escola e observações não existem até a MDCA dizer para que servem — mandar `cpf` no corpo é recusado.
+
+**O que foi entregue, arquivo por arquivo** (todos em `backend/`):
+
+| Arquivo | O que faz |
+|---|---|
+| `migrations/versions/0008_criancas_familias.py` | Cria `familia`, `responsavel` e `crianca`, com as regras no banco (contato obrigatório, situação coerente, nome não vazio), índices, privilégio por coluna e gatilho de `atualizado_em`. Sem `DELETE`, sem acesso do financeiro. |
+| `app/models/familia.py`, `responsavel.py`, `crianca.py` | O espelho das tabelas no Python. |
+| `app/schemas/crianca.py` | O formato de entrada e saída da API: apara espaços, recusa campo desconhecido, valida telefone e exige contato. |
+| `app/services/criancas.py` | As regras de negócio: duplicidade, desativar/reativar, data no futuro, contato no estado final, auditoria de toda escrita. |
+| `app/routers/criancas.py` | As 10 rotas e as permissões por papel. |
+| `seeds/dados.py`, `seeds/dados_ficticios.py` | 7 famílias, 9 responsáveis e 12 crianças **inventados**, gravados pelo serviço (com auditoria). |
+| `tests/test_criancas.py`, `tests/test_criancas_no_banco.py` | 53 testes novos, um ou mais por critério de aceite; mais 3 no `test_seed.py`. |
+| `scripts/testa_privilegios.py` | Passa a aceitar a escrita de `ativo` em criança e responsável (desativar é `UPDATE`). |
+
+**Como experimentar no banco local:** `alembic upgrade head`, depois `python -m seeds.dados_ficticios --senha <senha>`, subir o backend e abrir `http://localhost:8000/docs`. Entrar como `ana.coordenacao@seed.mdca.example` para cadastrar, `marina.psicologia@...` para ver que só lê, e `rafael.educacao@...` para ver o 403.
+
+**Decisões provisórias que o time precisa aprovar** (pergunta em aberto da spec entre parênteses): educador sem acesso (#1); endereço em texto livre e opcional (#2); parentesco em texto livre (#3); nenhum campo de ficha (#4); família sem estado ativo/inativo (#5); criança pode trocar de família, com auditoria (#6). Se alguma mudar, muda a spec e o código acompanha.
+
+**Um defeito pego pelos testes antes de chegar a qualquer ambiente:** a regra "inativo precisa de motivo", como estava no plano, aceitava motivo `NULL` (no Postgres, uma regra que dá `NULL` passa). Corrigida na migration e registrada no plano.
+
+### 3.8 Fronteira com o módulo financeiro
 
 - A migration `0007` dá à role do financeiro leitura **somente** de `projeto` e `ciclo` (a superfície do contrato), das colunas `id, nome, email, ativo` de `usuario` — sem a senha — e dos papéis, que ele usa para autorizar com o mesmo login. Ela não lê nada de criança, família ou atendimento, e um teste confere isso.
 - Pendente do contrato: a spec 002 trocou `projeto.eixo` (texto) por `eixo_atuacao_id`, e o financeiro ainda não tem leitura de `eixo_atuacao` nem registrou o aceite dessa mudança no contrato.
 - O financeiro valida o mesmo token de login deste módulo.
 
-### 3.8 Regras comuns a todas as rotas (contrato de API)
+### 3.9 Regras comuns a todas as rotas (contrato de API)
 
 - Prefixo `/api/v1`, recursos em português no plural.
 - **Erro sempre no mesmo formato:** `{"erro": {"codigo", "mensagem", "detalhes"}}`. O frontend reage pelo `codigo`.
@@ -103,7 +134,7 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 - **Sem `DELETE` de pessoa ou projeto.** O único `DELETE` da API é o de papel de usuário.
 - A documentação interativa (`/docs`) fica disponível em staging e desligada em produção.
 
-### 3.9 Todas as rotas
+### 3.10 Todas as rotas
 
 | Rota | Quem usa | Na `main`? |
 |---|---|---|
@@ -121,8 +152,11 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 | `POST /projetos`, `GET /projetos/{id}`, `PATCH /projetos/{id}` (editar dados) | escrita: admin, coordenacao | branch |
 | `GET`/`POST /projetos/{id}/ciclos`, `GET`/`PATCH /ciclos/{id}` | escrita: admin, coordenacao | branch |
 | `GET`/`PUT /ciclos/{id}/dias` | escrita: admin, coordenacao | branch |
+| `GET`/`POST /familias`, `GET`/`PATCH /familias/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
+| `POST /familias/{id}/responsaveis`, `PATCH /responsaveis/{id}` | admin, coordenacao | branch 004 |
+| `GET`/`POST /criancas`, `GET`/`PATCH /criancas/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
 
-"Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada.
+"Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada. "Branch 004" = `feat/pessoas/004-criancas-familias`, criada a partir dela; o PR espera a aprovação da spec 004.
 
 ## 4. Banco de dados
 
@@ -135,6 +169,7 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 | 0005 | role de backup, somente leitura |
 | 0006 | projeto, ciclo e grade semanal |
 | 0007 | leitura do financeiro sobre projeto, ciclo, usuário (sem senha) e papéis |
+| 0008 | família, responsável e criança (branch 004), sem `DELETE` e sem leitura do financeiro |
 
 **Proteções que estão no banco, e não só no código:**
 
@@ -171,7 +206,7 @@ As telas para as rotas novas (criar projeto e ciclo, grade, criar usuário, orga
 
 ## 7. Qualidade
 
-- **299 testes** no backend, rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
+- **299 testes** no backend (**355** na branch 004), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
 - **20 testes** no frontend.
 - Lint limpo (`ruff` e `eslint`), `alembic check` sem diferença entre o código e o banco, e a checagem de privilégios do banco toda OK.
 - O projeto passou por várias rodadas de **revisão adversarial**; cada correção tem um teste, conferido por mutação (desfazer a correção faz o teste falhar).
@@ -190,6 +225,7 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | 06/10 a 08/10 | Rotas de escrita das specs 001 e 002 (branch `feat/pessoas/001-002-rotas-de-escrita`) |
 | 20/10 | Suíte completa rodada: 298 testes passando, com a 0007 |
 | 29/10 | Datas em UTC, trava de `DELETE` por catálogo, spec 004 em rascunho, este documento |
+| 29/10 | Spec 004 implementada na branch `feat/pessoas/004-criancas-familias`: migration 0008, 10 rotas, seed de famílias e crianças fictícias, 355 testes |
 
 ## 9. Situação por história (Jira, projeto SCRUM)
 
@@ -201,7 +237,7 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | US-04 Entrada e saída de usuários (SCRUM-34) | revogação pronta na `main`; falta só a sinalização de inatividade, que depende do cliente definir o prazo |
 | US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita na branch; falta combinar com o PR #1, que implementa as mesmas rotas |
 | US-40 Dados fictícios (SCRUM-55) | pronto para as tabelas atuais; cresce a cada spec |
-| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | spec 004 em rascunho, aguardando aprovação |
+| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend pronto na branch 004; spec aguardando aprovação do time; falta tela. A seção "matrículas da criança" da US-13 depende da spec 005 |
 
 ## 10. O que falta
 
@@ -217,4 +253,4 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 - Prazo de inatividade que sinaliza uma conta para revisão.
 - As perguntas em aberto da spec 004 (o que o educador vê, endereço, parentesco, campos da ficha).
 
-**Próximas specs do backend**, na ordem de dependência: 004 crianças e famílias (rascunho pronto) → 003 fila de espera → 005 matrículas → 006 frequência → 007 psicossocial → benefícios, consentimento, RH e exportação completa.
+**Próximas specs do backend**, na ordem de dependência: 004 crianças e famílias (implementada, aguardando aprovação) → 003 fila de espera → 005 matrículas → 006 frequência → 007 psicossocial → benefícios, consentimento, RH e exportação completa.

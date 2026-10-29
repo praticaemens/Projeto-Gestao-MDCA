@@ -43,6 +43,9 @@ MARCA_DESCARTAVEL = "descartavel"
 # role DONA — `pessoas_app` nao poderia, por RN13/RN14.
 TABELAS_ESCRITAS_PELOS_TESTES = (
     "log_auditoria",
+    "crianca",
+    "responsavel",
+    "familia",
     "usuario_papel",
     "limite_login",
     "usuario",
