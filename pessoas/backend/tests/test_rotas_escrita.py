@@ -545,6 +545,21 @@ def test_auditoria_vem_da_mais_recente_e_inclui_acao_de_sistema(cliente, papeis)
     assert any(r["usuarioId"] is None and r["usuarioNome"] is None for r in corpo["itens"])
 
 
+def test_datas_da_api_saem_em_utc(cliente, papeis):  # noqa: F811
+    """PADROES secao 2: data sempre em UTC. Sem fixar o fuso na conexao, um
+    Postgres com fuso da maquina devolvia `ocorridoEm` com `-03:00`."""
+    from app.core.db import engine
+
+    # A sessao da APLICACAO, e nao o padrao do servidor: num Postgres que ja
+    # nasce em UTC (o do CI) so olhar a resposta da API nao pegaria a regressao.
+    with engine.connect() as conexao:
+        assert conexao.execute(text("SHOW timezone")).scalar_one() == "UTC"
+
+    corpo = cliente.get("/api/v1/auditoria?tamanho=5", headers=_cabecalhos(cliente, "ana")).json()
+    assert corpo["itens"]
+    assert all(r["ocorridoEm"].endswith("Z") for r in corpo["itens"])
+
+
 @pytest.mark.parametrize("conta", ["rafael", "marina"])
 def test_educador_e_psicologo_nao_leem_auditoria(cliente, papeis, conta):  # noqa: F811
     assert cliente.get("/api/v1/auditoria", headers=_cabecalhos(cliente, conta)).status_code == 403

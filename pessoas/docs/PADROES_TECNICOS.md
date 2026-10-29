@@ -122,7 +122,7 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
   ```sql
   GRANT DELETE ON pessoas.<tabela> TO pessoas_app;  -- por que esta tabela precisa
   ```
-  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Melhor ainda (e recomendado quando a spec 004 chegar): um teste que **enumera** `information_schema.role_table_grants` e falha se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` — checagem central, imune a esquecimento, em vez de uma lista de tabelas escrita à mão no teste.
+  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Além disso, **existe desde 2026-10-29** a checagem central pelo catálogo: `scripts/testa_privilegios.py` falha se a `pessoas_app` tiver `DELETE` em qualquer tabela do schema fora da allowlist `TABELAS_COM_DELETE` (hoje `usuario_papel`, `limite_login`, `organizacao_eixo`, `dia_atividade`) — imune a esquecimento, sem lista de tabelas proibidas escrita à mão. Tabela nova que precise de `DELETE` entra na allowlist, com justificativa no PR.
 - **`log_auditoria`** (criada uma vez, na spec 001) já nasce com:
   ```sql
   REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;

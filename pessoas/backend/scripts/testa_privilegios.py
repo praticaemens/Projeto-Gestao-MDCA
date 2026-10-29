@@ -36,6 +36,18 @@ COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
     "ciclo.status",  # planejado -> em_execucao -> encerrado (spec 002)
 )
 
+# Unicas tabelas em que a aplicacao apaga linha (PADROES_TECNICOS.md secao 1).
+# Todas sao vinculo ou contador, nunca "pessoa": RN01/RN13 proibem apagar
+# crianca, familia, funcionario, voluntario e usuario. Acrescentar aqui e
+# decisao consciente, com justificativa no PR — e a mesma regra do GRANT
+# DELETE explicito na migration.
+TABELAS_COM_DELETE = (
+    "usuario_papel",  # revogar papel (plano.md 001, 2.6)
+    "limite_login",  # poda das janelas vencidas do rate limit
+    "organizacao_eixo",  # eixos da organizacao sao um conjunto reescrito
+    "dia_atividade",  # grade semanal do ciclo e reescrita (spec 002)
+)
+
 
 class Placar:
     def __init__(self) -> None:
@@ -301,6 +313,29 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
         views is None,
         "nenhuma view escrivel por pessoas_app (em qualquer schema)"
         + (f" (escriveis: {views})" if views else ""),
+    )
+
+    # Pelo catalogo, e nao por lista de tabelas proibidas escrita a mao: uma
+    # tabela de pessoa criada por spec futura com `GRANT DELETE` por engano
+    # (ou por `GRANT ALL`) falha aqui sem ninguem lembrar de acrescenta-la.
+    apagaveis = conn.execute(
+        text(
+            """
+            SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'pessoas'
+              AND c.relkind IN ('r', 'p')
+              AND c.relname NOT IN :permitidas
+              AND has_table_privilege('pessoas_app', c.oid, 'DELETE')
+            """
+        ).bindparams(bindparam("permitidas", expanding=True)),
+        {"permitidas": list(TABELAS_COM_DELETE)},
+    ).scalar()
+    placar.marca(
+        apagaveis is None,
+        "pessoas_app so apaga nas tabelas da allowlist"
+        + (f" (tambem apaga: {apagaveis})" if apagaveis else ""),
     )
 
     sem_trigger = conn.execute(
