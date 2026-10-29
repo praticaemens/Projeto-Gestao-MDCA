@@ -36,6 +36,7 @@ class Projeto(Base):
             "tipo IN ('edital_externo', 'projeto_da_casa', 'a_definir')", name="tipo"
         ),
         Index("ix_projeto_eixo_atuacao_id", "eixo_atuacao_id"),
+        Index("ix_projeto_responsavel_id", "responsavel_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -47,6 +48,12 @@ class Projeto(Base):
         BigInteger, ForeignKey("pessoas.eixo_atuacao.id"), nullable=False
     )
     descricao: Mapped[str | None] = mapped_column(Text)
+    # US-05: quem responde pelo projeto (e quem recebe a pendencia de
+    # renovacao, US-06). Obrigatorio na criacao pela API; NULL no banco so
+    # para os projetos criados antes da migration 0008.
+    responsavel_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("pessoas.usuario.id")
+    )
     ativo: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )

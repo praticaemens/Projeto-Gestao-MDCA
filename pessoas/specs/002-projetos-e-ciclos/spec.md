@@ -27,14 +27,18 @@ O financeiro precisa amarrar verba a um projeto/ciclo **real e estável**; pesso
 ## Comportamento esperado
 
 **Cadastro de projeto (US-05)**
-- Dado um `admin` ou `coordenacao`, quando cadastra um projeto com nome, tipo, eixo de atuação e descrição, então ele passa a existir e pode receber ciclos.
+- Dado um `admin` ou `coordenacao`, quando cadastra um projeto com nome, tipo, eixo de atuação, **responsável** e descrição, então ele passa a existir e pode receber ciclos. O projeto nasce sem vigência — a vigência é do ciclo.
+- Dado um projeto, o responsável é uma conta de usuário **ativa** do sistema; conta inexistente ou desativada é recusada. O responsável pode ser trocado, mas não removido.
 - Dado um projeto com ciclos e matrículas, quando alguém tenta excluí-lo, então o sistema não oferece exclusão — só desativação.
 - Dado um projeto desativado, quando o financeiro consulta um ciclo antigo dele, então continua enxergando o projeto normalmente.
 
 **Ciclo (US-06, US-07)**
 - Dado um projeto, quando a coordenação abre um ciclo informando ano, vigência e vagas, então o ciclo nasce em `planejado`.
-- Dado um ciclo `planejado`, quando começa o atendimento, então ele passa a `em_execucao`; ao terminar o ano, passa a `encerrado`.
-- Dado um ciclo que renova outro, quando é criado, então guarda em `renovacao_de_ciclo_id` qual ciclo ele continua — e o projeto é o mesmo.
+- Dado um ciclo `planejado`, quando começa o atendimento, então ele passa a `em_execucao`; ao terminar o ano, passa a `encerrado`. Pela API o status só anda para frente, um passo por vez.
+- Dado um ciclo cuja `data_fim` já passou (no calendário de Brasília), quando roda a rotina diária, então o sistema o encerra sozinho, registra na auditoria como ação de sistema e o marca como **pendente de renovação** — que o responsável do projeto encontra filtrando a lista de ciclos.
+- Dado um ciclo `encerrado`, quando consultado, então tudo continua legível, mas nada nele pode ser alterado (dados, status ou dias de atividade).
+- Dado um ciclo `encerrado`, quando a coordenação solicita a renovação, então o sistema cria um ciclo novo **no mesmo projeto**, em `planejado`, com `renovacao_de_ciclo_id` apontando para o anterior. Ciclo que ainda não encerrou, ou que já foi renovado, não pode ser renovado.
+- Dado um projeto com vários ciclos, quando consulto seu histórico, então vejo todos os ciclos em ordem cronológica (pela vigência).
 
 **Dias de atividade (US-08, RN12)**
 - Dado um ciclo, quando a coordenação define que ele ocorre às terças e quintas das 14h às 17h, então esses dias ficam registrados e servem de base para gerar as sessões (spec 004).
@@ -55,7 +59,7 @@ Reproduz `CONTEXTO_MDCA.md` §10. "CRUD sem excluir" é literal: não existe rot
 Superfície pública (o que o financeiro referencia) está fixada no contrato. O DDL completo, com tipos e restrições, está em `plano.md`.
 
 ```
-projeto        (id, nome, tipo, eixo_atuacao_id, descricao, ativo,
+projeto        (id, nome, tipo, eixo_atuacao_id, responsavel_id, descricao, ativo,
                 criado_em, atualizado_em)
 ciclo          (id, projeto_id, ano, data_inicio, data_fim, vagas, status,
                 renovacao_de_ciclo_id, criado_em, atualizado_em)
@@ -70,6 +74,11 @@ dia_atividade  (id, ciclo_id, dia_semana, hora_inicio, hora_fim, criado_em)
 - [ ] Não existe rota de exclusão de projeto ou ciclo, e a role de banco da aplicação não tem `DELETE` nessas tabelas.
 - [ ] Desativar um projeto não some com ele para o financeiro: `SELECT` continua devolvendo a linha.
 - [ ] Criar um ciclo que renova outro guarda a referência, e o projeto é o mesmo dos dois.
+- [ ] Criar projeto exige responsável, e o responsável precisa ser uma conta ativa.
+- [ ] Um ciclo cuja `data_fim` passou é encerrado pela rotina diária, com auditoria, e aparece como pendente de renovação até ser renovado.
+- [ ] Ciclo encerrado não aceita alteração de dados, status nem dias de atividade.
+- [ ] Só ciclo encerrado pode ser renovado, e uma vez só — também garantido pelo banco (`uq_ciclo_renovacao_de_ciclo_id`).
+- [ ] O histórico de ciclos de um projeto vem em ordem cronológica.
 - [ ] Um ciclo não aceita `data_fim` anterior a `data_inicio`, nem `vagas` menor ou igual a zero.
 - [ ] Um dia de atividade não aceita `hora_fim` anterior ou igual a `hora_inicio`.
 - [ ] Criar, alterar, desativar e reativar projeto ou ciclo geram entrada em `log_auditoria`.
@@ -83,4 +92,8 @@ Estas quatro precisam de resposta **antes** de a spec virar definitiva. As três
 2. **Desativar um projeto exige data e motivo?** RN01 e RN13 exigem isso para criança e para pessoal; para projeto, nenhum documento diz. Hoje só existe `ativo`.
 3. **Dois projetos podem ter o mesmo nome?** Sem resposta, não há `UNIQUE (nome)`.
 4. **Qual é o terceiro tipo de projeto?** (`CONTEXTO_MDCA.md` §5.6 #1, e pergunta #1 do contrato.) O valor `a_definir` existe justamente para não travar o cadastro enquanto isso não vem.
-5. Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).
+5. **Quem pode ser responsável por um projeto?** (US-05.) Hoje é qualquer conta ativa, de qualquer papel. Se só `coordenacao` puder, é uma checagem a mais no serviço.
+6. **Um ciclo pode ser renovado mais de uma vez?** (US-07.) Hoje não: a continuidade é uma cadeia, não uma árvore, e o banco garante. Se a MDCA abrir duas turmas a partir de um mesmo ciclo, isso muda.
+7. **Ciclo que nunca saiu de `planejado` e passou da data final também encerra sozinho?** (US-06.) Hoje sim — o tempo dele acabou. A alternativa seria marcá-lo como "não realizado", o que exige um status novo e mudança de contrato.
+8. **O que acontece com a pendência de renovação quando o responsável é desligado?** Hoje o projeto mantém o id antigo, e a pendência só aparece para quem listar sem filtro de responsável.
+9. Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).

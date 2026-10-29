@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -13,9 +14,10 @@ from sqlalchemy import (
     SmallInteger,
     String,
     func,
+    select,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, aliased, column_property, mapped_column
 
 from app.core.db import Base
 
@@ -43,6 +45,15 @@ class Ciclo(Base):
         CheckConstraint("renovacao_de_ciclo_id <> id", name="renovacao"),
         Index("ix_ciclo_projeto_id", "projeto_id"),
         Index("ix_ciclo_status", "status"),
+        # RN04/US-07: um ciclo e renovado no maximo uma vez — a continuidade
+        # e uma cadeia, nao uma arvore. Indice parcial: NULL (ciclo que nao
+        # renova ninguem) pode repetir a vontade.
+        Index(
+            "uq_ciclo_renovacao_de_ciclo_id",
+            "renovacao_de_ciclo_id",
+            unique=True,
+            postgresql_where=text("renovacao_de_ciclo_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -71,3 +82,19 @@ class Ciclo(Base):
         server_onupdate=FetchedValue(),
         nullable=False,
     )
+
+    if TYPE_CHECKING:
+        # column_property atribuida no fim do arquivo (precisa da classe pronta).
+        foi_renovado: bool
+
+    @property
+    def pendente_renovacao(self) -> bool:
+        """US-06: encerrado e ainda sem ciclo que o continue."""
+        return self.status == "encerrado" and not self.foi_renovado
+
+
+# Definido fora da classe porque precisa da classe pronta para o alias.
+_renovador = aliased(Ciclo)
+Ciclo.foi_renovado = column_property(  # type: ignore[assignment]
+    select(_renovador.id).where(_renovador.renovacao_de_ciclo_id == Ciclo.id).exists()
+)

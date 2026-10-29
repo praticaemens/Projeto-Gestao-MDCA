@@ -283,7 +283,12 @@ def outro_projeto_id(db):
 def test_quem_so_le_nao_cria_projeto(cliente, db, papeis, conta):
     resposta = cliente.post(
         "/api/v1/projetos",
-        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": _eixo_id(db)},
+        json={
+            "nome": "X",
+            "tipo": "projeto_da_casa",
+            "eixoAtuacaoId": _eixo_id(db),
+            "responsavelId": papeis["coordenacao"].id,
+        },
         headers=_cabecalhos(cliente, conta),
     )
     assert resposta.status_code == 403
@@ -296,6 +301,7 @@ def test_coordenacao_cria_projeto_e_gera_auditoria(cliente, db, papeis):
             "nome": "Reforco de matematica",
             "tipo": "edital_externo",
             "eixoAtuacaoId": _eixo_id(db),
+            "responsavelId": papeis["coordenacao"].id,
             "descricao": "Turma da tarde",
         },
         headers=_cabecalhos(cliente, "ana"),
@@ -304,6 +310,7 @@ def test_coordenacao_cria_projeto_e_gera_auditoria(cliente, db, papeis):
     corpo = resposta.json()
     assert corpo["nome"] == "Reforco de matematica"
     assert corpo["ativo"] is True
+    assert corpo["responsavelId"] == papeis["coordenacao"].id
 
     db.rollback()
     assert db.execute(
@@ -318,7 +325,12 @@ def test_coordenacao_cria_projeto_e_gera_auditoria(cliente, db, papeis):
 def test_criar_projeto_com_eixo_inexistente_da_404(cliente, papeis):
     resposta = cliente.post(
         "/api/v1/projetos",
-        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": 999999},
+        json={
+            "nome": "X",
+            "tipo": "projeto_da_casa",
+            "eixoAtuacaoId": 999999,
+            "responsavelId": papeis["coordenacao"].id,
+        },
         headers=_cabecalhos(cliente, "carlos"),
     )
     assert resposta.status_code == 404
@@ -328,10 +340,78 @@ def test_criar_projeto_com_eixo_inexistente_da_404(cliente, papeis):
 def test_criar_projeto_com_tipo_invalido_da_422(cliente, db, papeis):
     resposta = cliente.post(
         "/api/v1/projetos",
-        json={"nome": "X", "tipo": "convenio_municipal", "eixoAtuacaoId": _eixo_id(db)},
+        json={
+            "nome": "X",
+            "tipo": "convenio_municipal",
+            "eixoAtuacaoId": _eixo_id(db),
+            "responsavelId": papeis["coordenacao"].id,
+        },
         headers=_cabecalhos(cliente, "carlos"),
     )
     assert resposta.status_code == 422
+
+
+def test_criar_projeto_sem_responsavel_da_422(cliente, db, papeis):
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": _eixo_id(db)},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+
+
+@pytest.mark.parametrize("situacao", ["inexistente", "inativo"])
+def test_criar_projeto_com_responsavel_invalido_da_400(cliente, db, papeis, situacao):
+    if situacao == "inexistente":
+        responsavel_id = 999999
+    else:
+        responsavel_id = papeis["educador"].id
+        db.execute(
+            text("UPDATE pessoas.usuario SET ativo = false WHERE id = :i"), {"i": responsavel_id}
+        )
+        db.commit()
+    resposta = cliente.post(
+        "/api/v1/projetos",
+        json={
+            "nome": "X",
+            "tipo": "projeto_da_casa",
+            "eixoAtuacaoId": _eixo_id(db),
+            "responsavelId": responsavel_id,
+        },
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "responsavel_invalido"
+
+
+def test_trocar_responsavel_do_projeto_audita(cliente, db, papeis, projeto_id):
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"responsavelId": papeis["educador"].id},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["responsavelId"] == papeis["educador"].id
+
+    db.rollback()
+    detalhes = db.execute(
+        text(
+            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'projeto' AND acao = 'editar' AND entidade_id = :i"
+        ),
+        {"i": projeto_id},
+    ).scalar_one()
+    assert detalhes == {"responsavel_id": papeis["educador"].id}
+
+
+def test_trocar_responsavel_por_conta_inexistente_da_400(cliente, papeis, projeto_id):
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"responsavelId": 999999},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "responsavel_invalido"
 
 
 def test_editar_projeto_muda_campos_e_audita_editar(cliente, db, papeis, projeto_id):
@@ -607,8 +687,6 @@ def test_status_do_ciclo_anda_planejado_execucao_encerrado_e_audita(
     [
         ("planejado", "encerrado"),  # pular etapa
         ("em_execucao", "planejado"),  # voltar
-        ("encerrado", "em_execucao"),  # des-encerrar
-        ("encerrado", "planejado"),
     ],
 )
 def test_transicao_de_status_fora_da_maquina_da_409_e_nao_muda_nada(
@@ -819,5 +897,304 @@ def test_grade_de_ciclo_inexistente_da_404(cliente, papeis):
         "/api/v1/ciclos/999999/dias-de-atividade",
         json={"dias": []},
         headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
+
+
+# ------------------------------------------- US-06: encerrado e somente leitura
+def _encerrar(db, ciclo_id):
+    db.execute(
+        text("UPDATE pessoas.ciclo SET status = 'encerrado' WHERE id = :i"), {"i": ciclo_id}
+    )
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [{"vagas": 10}, {"status": "em_execucao"}, {"status": "planejado"}, {"dataFim": "2026-12-31"}],
+)
+def test_ciclo_encerrado_nao_aceita_patch(cliente, db, papeis, ciclo_id, corpo):
+    _encerrar(db, ciclo_id)
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}", json=corpo, headers=_cabecalhos(cliente, "carlos")
+    )
+    assert resposta.status_code == 409
+    assert resposta.json()["erro"]["codigo"] == "ciclo_encerrado"
+
+
+def test_ciclo_encerrado_nao_aceita_grade_nova_mas_continua_legivel(
+    cliente, db, papeis, ciclo_id
+):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    gravacao = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": [{"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"}]},
+        headers=cabecalhos,
+    )
+    assert gravacao.status_code == 200
+    _encerrar(db, ciclo_id)
+
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": []},
+        headers=cabecalhos,
+    )
+    assert resposta.status_code == 409
+    assert resposta.json()["erro"]["codigo"] == "ciclo_encerrado"
+
+    leitura = cliente.get(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", headers=_cabecalhos(cliente, "rafael")
+    )
+    assert leitura.status_code == 200
+    assert len(leitura.json()) == 1
+
+
+# ------------------------------------------- US-06: encerramento automatico
+def _novo_ciclo(db, projeto_id, inicio, fim, status="planejado", renova=None):
+    novo = db.execute(
+        text(
+            "INSERT INTO pessoas.ciclo "
+            "(projeto_id, ano, data_inicio, data_fim, vagas, status, renovacao_de_ciclo_id) "
+            "VALUES (:p, :ano, :i, :f, 30, :s, :r) RETURNING id"
+        ),
+        {"p": projeto_id, "ano": int(inicio[:4]), "i": inicio, "f": fim, "s": status, "r": renova},
+    ).scalar_one()
+    db.commit()
+    return novo
+
+
+def test_encerramento_automatico_so_pega_quem_passou_da_data_fim(db, projeto_id):
+    from datetime import date
+
+    from app.services import projetos
+
+    vencido_em_execucao = _novo_ciclo(db, projeto_id, "2025-02-01", "2025-12-15", "em_execucao")
+    vencido_planejado = _novo_ciclo(db, projeto_id, "2025-03-01", "2025-11-30")
+    termina_hoje = _novo_ciclo(db, projeto_id, "2026-02-01", "2026-06-10", "em_execucao")
+    ja_encerrado = _novo_ciclo(db, projeto_id, "2024-02-01", "2024-12-15", "encerrado")
+
+    encerrados = projetos.encerrar_ciclos_vencidos(db, hoje=date(2026, 6, 10))
+    db.commit()
+    assert encerrados == [vencido_em_execucao, vencido_planejado]
+
+    status = dict(
+        db.execute(
+            text("SELECT id, status FROM pessoas.ciclo WHERE projeto_id = :p"), {"p": projeto_id}
+        ).all()
+    )
+    assert status[termina_hoje] == "em_execucao"  # data_fim e o ultimo dia: ainda vale
+    assert status[ja_encerrado] == "encerrado"
+
+    auditoria = db.execute(
+        text(
+            "SELECT entidade_id, usuario_id, detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'encerrar' ORDER BY entidade_id"
+        )
+    ).all()
+    assert [(a.entidade_id, a.usuario_id) for a in auditoria] == [
+        (vencido_em_execucao, None),
+        (vencido_planejado, None),
+    ]
+    assert auditoria[0].detalhes_json["status_anterior"] == "em_execucao"
+
+    # Idempotente: a segunda rodada no mesmo dia nao encontra nada.
+    assert projetos.encerrar_ciclos_vencidos(db, hoje=date(2026, 6, 10)) == []
+
+
+def test_hoje_na_operacao_vem_do_banco(db):
+    from datetime import date
+
+    from app.services import projetos
+
+    assert isinstance(projetos.hoje_na_operacao(db), date)
+
+
+def test_script_de_encerramento_em_simulacao_nao_grava(db, projeto_id, capsys):
+    from scripts import encerra_ciclos_vencidos
+
+    vencido = _novo_ciclo(db, projeto_id, "2020-02-01", "2020-12-15", "em_execucao")
+    assert encerra_ciclos_vencidos.main(["--simular"]) == 0
+    assert f": encerraria 1 ciclo(s): {vencido}." in capsys.readouterr().out
+
+    db.rollback()
+    assert db.execute(
+        text("SELECT status FROM pessoas.ciclo WHERE id = :i"), {"i": vencido}
+    ).scalar_one() == "em_execucao"
+
+    assert encerra_ciclos_vencidos.main([]) == 0
+    db.rollback()
+    assert db.execute(
+        text("SELECT status FROM pessoas.ciclo WHERE id = :i"), {"i": vencido}
+    ).scalar_one() == "encerrado"
+
+
+def test_lista_de_ciclos_filtra_pendencia_de_renovacao_e_responsavel(
+    cliente, db, papeis, projeto_id, outro_projeto_id
+):
+    db.execute(
+        text("UPDATE pessoas.projeto SET responsavel_id = :r WHERE id = :p"),
+        {"r": papeis["coordenacao"].id, "p": projeto_id},
+    )
+    db.commit()
+    renovado = _novo_ciclo(db, projeto_id, "2024-02-01", "2024-12-15", "encerrado")
+    _novo_ciclo(db, projeto_id, "2025-02-01", "2025-12-15", "encerrado", renova=renovado)
+    pendente_meu = db.execute(
+        text("SELECT id FROM pessoas.ciclo WHERE renovacao_de_ciclo_id = :r"), {"r": renovado}
+    ).scalar_one()
+    pendente_de_outro = _novo_ciclo(db, outro_projeto_id, "2025-02-01", "2025-12-15", "encerrado")
+    _novo_ciclo(db, projeto_id, "2026-02-01", "2026-12-15", "em_execucao")
+
+    cabecalhos = _cabecalhos(cliente, "ana")
+    todos = cliente.get("/api/v1/ciclos?pendente_renovacao=true", headers=cabecalhos).json()
+    assert sorted(c["id"] for c in todos["itens"]) == sorted([pendente_meu, pendente_de_outro])
+    assert all(c["pendenteRenovacao"] for c in todos["itens"])
+
+    meus = cliente.get(
+        f"/api/v1/ciclos?pendente_renovacao=true&responsavel_id={papeis['coordenacao'].id}",
+        headers=cabecalhos,
+    ).json()
+    assert [c["id"] for c in meus["itens"]] == [pendente_meu]
+
+
+# ------------------------------------------- US-07: renovacao
+def _corpo_de_renovacao(**campos):
+    return {
+        "ano": 2027,
+        "dataInicio": "2027-02-01",
+        "dataFim": "2027-12-15",
+        "vagas": 25,
+        **campos,
+    }
+
+
+def test_renovar_ciclo_encerrado_cria_o_seguinte_no_mesmo_projeto_e_audita(
+    cliente, db, papeis, projeto_id, ciclo_id
+):
+    _encerrar(db, ciclo_id)
+    cabecalhos = _cabecalhos(cliente, "ana")
+    antes = cliente.get(f"/api/v1/projetos/{projeto_id}/ciclos", headers=cabecalhos).json()
+    assert antes[0]["pendenteRenovacao"] is True
+
+    resposta = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar", json=_corpo_de_renovacao(), headers=cabecalhos
+    )
+    assert resposta.status_code == 201
+    novo = resposta.json()
+    assert novo["projetoId"] == projeto_id
+    assert novo["renovacaoDeCicloId"] == ciclo_id
+    assert novo["status"] == "planejado"
+    assert novo["pendenteRenovacao"] is False
+
+    depois = cliente.get(f"/api/v1/projetos/{projeto_id}/ciclos", headers=cabecalhos).json()
+    assert [c["pendenteRenovacao"] for c in depois] == [False, False]
+
+    db.rollback()
+    detalhes = db.execute(
+        text(
+            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'criar' AND entidade_id = :i"
+        ),
+        {"i": novo["id"]},
+    ).scalar_one()
+    assert detalhes["renovacao_de_ciclo_id"] == ciclo_id
+
+
+@pytest.mark.parametrize("status", ["planejado", "em_execucao"])
+def test_renovar_ciclo_que_nao_encerrou_da_409(cliente, db, papeis, ciclo_id, status):
+    db.execute(
+        text("UPDATE pessoas.ciclo SET status = :s WHERE id = :i"), {"s": status, "i": ciclo_id}
+    )
+    db.commit()
+    resposta = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar",
+        json=_corpo_de_renovacao(),
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 409
+    assert resposta.json()["erro"]["codigo"] == "renovacao_invalida"
+
+
+def test_ciclo_so_e_renovado_uma_vez_por_qualquer_das_duas_rotas(
+    cliente, db, papeis, projeto_id, ciclo_id
+):
+    _encerrar(db, ciclo_id)
+    cabecalhos = _cabecalhos(cliente, "carlos")
+    primeira = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar", json=_corpo_de_renovacao(), headers=cabecalhos
+    )
+    assert primeira.status_code == 201
+
+    pela_mesma_rota = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar", json=_corpo_de_renovacao(), headers=cabecalhos
+    )
+    pela_criacao = cliente.post(
+        "/api/v1/ciclos",
+        json={**_corpo_de_renovacao(), "projetoId": projeto_id, "renovacaoDeCicloId": ciclo_id},
+        headers=cabecalhos,
+    )
+    for resposta in (pela_mesma_rota, pela_criacao):
+        assert resposta.status_code == 409
+        assert resposta.json()["erro"]["codigo"] == "renovacao_invalida"
+
+
+def test_criar_ciclo_renovando_ciclo_nao_encerrado_da_409(cliente, papeis, projeto_id, ciclo_id):
+    resposta = cliente.post(
+        "/api/v1/ciclos",
+        json={**_corpo_de_renovacao(), "projetoId": projeto_id, "renovacaoDeCicloId": ciclo_id},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 409
+    assert resposta.json()["erro"]["codigo"] == "renovacao_invalida"
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_quem_so_le_nao_renova_ciclo(cliente, db, papeis, ciclo_id, conta):
+    _encerrar(db, ciclo_id)
+    resposta = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar",
+        json=_corpo_de_renovacao(),
+        headers=_cabecalhos(cliente, conta),
+    )
+    assert resposta.status_code == 403
+
+
+def test_renovar_ciclo_inexistente_da_404(cliente, papeis):
+    resposta = cliente.post(
+        "/api/v1/ciclos/999999/renovar",
+        json=_corpo_de_renovacao(),
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 404
+    assert resposta.json()["erro"]["codigo"] == "ciclo_nao_encontrado"
+
+
+def test_renovar_com_vigencia_invertida_da_422(cliente, db, papeis, ciclo_id):
+    _encerrar(db, ciclo_id)
+    resposta = cliente.post(
+        f"/api/v1/ciclos/{ciclo_id}/renovar",
+        json=_corpo_de_renovacao(dataInicio="2027-12-15", dataFim="2027-02-01"),
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+
+
+# ------------------------------------------- US-07: historico do projeto
+@pytest.mark.parametrize("conta", ["carlos", "ana", "rafael", "marina"])
+def test_historico_do_projeto_vem_em_ordem_cronologica(cliente, db, papeis, projeto_id, conta):
+    # Inseridos fora de ordem, e com `ano` repetido (a spec permite).
+    c2026 = _novo_ciclo(db, projeto_id, "2026-02-01", "2026-12-15")
+    c2024 = _novo_ciclo(db, projeto_id, "2024-02-01", "2024-06-30", "encerrado")
+    c2024b = _novo_ciclo(db, projeto_id, "2024-08-01", "2024-12-15", "encerrado")
+
+    resposta = cliente.get(
+        f"/api/v1/projetos/{projeto_id}/ciclos", headers=_cabecalhos(cliente, conta)
+    )
+    assert resposta.status_code == 200
+    assert [c["id"] for c in resposta.json()] == [c2024, c2024b, c2026]
+
+
+def test_historico_de_projeto_inexistente_da_404(cliente, papeis):
+    resposta = cliente.get(
+        "/api/v1/projetos/999999/ciclos", headers=_cabecalhos(cliente, "rafael")
     )
     assert resposta.status_code == 404

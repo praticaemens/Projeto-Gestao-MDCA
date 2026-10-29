@@ -123,6 +123,24 @@ def test_banco_recusa_ciclo_que_renova_a_si_mesmo(db):
     assert erro.value.orig.sqlstate == CHECK_VIOLADO
 
 
+def test_banco_recusa_dois_ciclos_renovando_o_mesmo(db):
+    # US-07 / migration 0008: a continuidade e uma cadeia, nao uma arvore.
+    projeto_id = _projeto(db)
+    anterior = _ciclo(db, projeto_id)
+    primeiro = _ciclo(db, projeto_id, ano=2027)
+    segundo = _ciclo(db, projeto_id, ano=2027)
+    db.execute(
+        text("UPDATE pessoas.ciclo SET renovacao_de_ciclo_id = :a WHERE id = :i"),
+        {"a": anterior, "i": primeiro},
+    )
+    with pytest.raises(IntegrityError) as erro:
+        db.execute(
+            text("UPDATE pessoas.ciclo SET renovacao_de_ciclo_id = :a WHERE id = :i"),
+            {"a": anterior, "i": segundo},
+        )
+    assert erro.value.orig.sqlstate == "23505"  # unique_violation
+
+
 @pytest.mark.parametrize(
     "dia, inicio, fim, estado",
     [

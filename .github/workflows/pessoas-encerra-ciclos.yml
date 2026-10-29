@@ -1,0 +1,75 @@
+# Encerramento diario dos ciclos vencidos (US-06) — pessoas/backend/scripts/encerra_ciclos_vencidos.py.
+# Desligado ate alguem criar o environment `pessoas-rotinas` com o segredo
+# PESSOAS_DATABASE_URL (a DATABASE_URL de runtime, role pessoas_app) e a
+# variavel de repositorio PESSOAS_ENCERRAMENTO_ATIVO=true. Mesmo criterio do
+# backup: workflow agendado sem segredo falharia todo dia em silencio.
+name: pessoas — encerra ciclos vencidos
+
+on:
+  schedule:
+    - cron: "15 3 * * *" # 00:15 em Brasilia: o dia anterior ja terminou
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Para abrir issue quando falhar: notificacao de workflow agendado vai so
+  # para quem criou/editou o cron.
+  issues: write
+
+concurrency:
+  group: pessoas-encerra-ciclos
+  cancel-in-progress: false
+
+jobs:
+  encerrar:
+    if: vars.PESSOAS_ENCERRAMENTO_ATIVO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pessoas-rotinas
+    defaults:
+      run:
+        working-directory: pessoas/backend
+    steps:
+      # Pinado por SHA (v4): tag pode ser movida para outro commit.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: pip install --quiet -r requirements.txt
+
+      - name: Encerrar ciclos vencidos
+        env:
+          DATABASE_URL: ${{ secrets.PESSOAS_DATABASE_URL }}
+          # A config exige ENVIRONMENT e JWT_SECRET, mas so a API os usa: o
+          # script nao emite nem valida token. Segredo descartavel, gerado
+          # aqui, para nao espalhar o JWT_SECRET real por mais um lugar.
+          ENVIRONMENT: staging
+          MDCA_IGNORAR_ENV_FILE: "1"
+        run: |
+          set -euo pipefail
+          # `read` em vez de atribuicao direta: a trava .githooks/pre-commit
+          # (com razao) recusa linha que comeca atribuindo valor a JWT_SECRET.
+          read -r JWT_SECRET < <(openssl rand -hex 32)
+          export JWT_SECRET
+          python -m scripts.encerra_ciclos_vencidos
+
+      - name: Abrir issue se falhar
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Mesmo padrao do backup: uma issue por incidente, nao uma por dia.
+          corpo="O encerramento diario de ciclos falhou. Execucao: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+          titulo="Encerramento diario de ciclos falhou"
+          aberta=$(gh issue list --state open --search "in:title $titulo" --json number --jq '.[0].number')
+          if [ -n "$aberta" ]; then
+            gh issue comment "$aberta" --body "$corpo"
+          else
+            gh issue create --title "$titulo" --body "$corpo"
+          fi

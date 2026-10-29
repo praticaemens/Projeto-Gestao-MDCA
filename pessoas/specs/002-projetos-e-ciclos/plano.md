@@ -30,6 +30,8 @@ CREATE TABLE pessoas.projeto (
 
 **`eixo_atuacao_id` em vez de `eixo` texto** — é a única divergência em relação ao contrato, e ele mesmo prevê essa saída. Motivo: `eixo_atuacao` já existe (spec 001) e é o vocabulário compartilhado; repetir o valor como texto aqui cria duas listas que divergem no dia em que alguém acrescentar um eixo. FK **escalar**, um eixo por projeto — nunca tabela de junção, que quebraria a promessa feita ao financeiro (ele tem `GRANT` nas colunas de `projeto`, não numa `projeto_eixo`).
 
+**`responsavel_id` (US-05, migration 0008)** — `BIGINT REFERENCES pessoas.usuario(id)`, **nullable no banco** só porque já existiam projetos antes dela; a API exige o campo na criação e não deixa removê-lo. O serviço confere que a conta existe e está ativa. Entra no `GRANT INSERT/UPDATE` por coluna de `pessoas_app`. O financeiro passa a ver a coluna (tem `SELECT` na tabela inteira) — registrado no contrato.
+
 **Sem `UNIQUE (nome)` e sem `desativado_em`/`motivo`** — são perguntas em aberto da spec, e inventar aqui seria decidir regra de negócio por conta própria. Acrescentar depois é migration barata; tirar, não.
 
 ### 2.2 `ciclo`
@@ -120,10 +122,14 @@ Mesmo desenho da spec 001, em `app/services/projetos.py` (ainda não escrito):
 
 ## 6. Migration
 
+`0008_responsavel_e_renovacao_unica` (US-05, US-07): `projeto.responsavel_id` + índice + `GRANT` por coluna, e o índice `UNIQUE` parcial `uq_ciclo_renovacao_de_ciclo_id` (`WHERE renovacao_de_ciclo_id IS NOT NULL`) — cada ciclo é renovado no máximo uma vez.
+
 `0006_projetos_e_ciclos`, nesta ordem (respeita FK): `projeto` → `ciclo` → `dia_atividade` → índices → `GRANT`/`REVOKE` por coluna → triggers de `atualizado_em` em `projeto` e `ciclo`. Sem seeds: projeto é dado do cliente, não vocabulário.
 
 ## 7. O que fica para depois
 
 - `matricula` (spec 003/005), `sessao` e `presenca` (spec 004) — dependem de `crianca`.
 - ~~Regra de transição de status do ciclo~~ — **entrou junto com a rota** (`PATCH /ciclos/{id}`): só para frente e um passo por vez, `planejado` → `em_execucao` → `encerrado`; voltar ou pular dá `409 transicao_de_status_invalida`. Ver `TRANSICOES_DE_STATUS` em `app/services/projetos.py`. Se a MDCA precisar reabrir um ciclo encerrado por engano, isso vira uma ação própria (com motivo auditado e aviso ao financeiro), não um PATCH de status.
-- Ciclo `encerrado` virar somente-leitura (pergunta #5 do contrato): hoje nada impede editar um ciclo encerrado.
+- ~~Ciclo `encerrado` virar somente-leitura~~ — **entrou** (US-06): `PATCH /ciclos/{id}` e `PUT /ciclos/{id}/dias-de-atividade` dão `409 ciclo_encerrado`. A notificação ativa ao financeiro (pergunta #5 do contrato) continua em aberto.
+- ~~Encerramento por data~~ — **entrou** (US-06): `services/projetos.py::encerrar_ciclos_vencidos`, rodado todo dia por `scripts/encerra_ciclos_vencidos.py` (workflow `pessoas-encerra-ciclos.yml`, desligado até alguém configurar o segredo). Ação de sistema (`usuario_id` NULL, acao `encerrar`); encerra no dia seguinte à `data_fim`, no fuso de Brasília. Não passa pela máquina de estados do PATCH — ver pergunta em aberto #7 da spec.
+- ~~Renovação~~ — **entrou** (US-07): `POST /ciclos/{id}/renovar` (projeto vem do ciclo anterior) e a mesma regra em `POST /ciclos` com `renovacaoDeCicloId`: só ciclo `encerrado`, uma vez só, com `FOR UPDATE` no anterior. Histórico em `GET /projetos/{id}/ciclos`, por `data_inicio`. Ciclo em círculo (A → B → A) fica impossível por construção: só se renova ciclo já encerrado, e o ciclo novo nasce `planejado`.

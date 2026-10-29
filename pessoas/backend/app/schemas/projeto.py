@@ -18,6 +18,8 @@ class ProjetoNaLista(ModeloDaApi):
     nome: str
     tipo: str
     eixo_atuacao_id: int
+    # None so em projeto criado antes da migration 0008 (US-05).
+    responsavel_id: int | None
     descricao: str | None
     ativo: bool
     criado_em: datetime
@@ -27,6 +29,8 @@ class CriacaoDeProjeto(ModeloDaApi):
     nome: str = Field(min_length=1, max_length=200)
     tipo: str
     eixo_atuacao_id: int
+    # US-05: obrigatorio. Id de um usuario ativo.
+    responsavel_id: int
     descricao: str | None = None
 
     @model_validator(mode="after")
@@ -51,6 +55,8 @@ class AtualizacaoDeProjeto(ModeloDaApi):
     nome: str | None = Field(default=None, min_length=1, max_length=200)
     tipo: str | None = None
     eixo_atuacao_id: int | None = None
+    # Troca o responsavel; `null` e ignorado (nao da para deixar sem).
+    responsavel_id: int | None = None
     descricao: str | None = None
     ativo: bool | None = Field(
         default=None, description="false tira das listas de selecao; o registro fica"
@@ -73,6 +79,8 @@ class CicloNaLista(ModeloDaApi):
     status: str
     # RN04: a continuidade entre edicoes e esta referencia, nunca o ano.
     renovacao_de_ciclo_id: int | None
+    # US-06: encerrado e ninguem o renovou ainda (ver models/ciclo.py).
+    pendente_renovacao: bool
 
 
 class CriacaoDeCiclo(ModeloDaApi):
@@ -87,6 +95,21 @@ class CriacaoDeCiclo(ModeloDaApi):
     def _vigencia_valida(self) -> "CriacaoDeCiclo":
         # Mesmo CHECK de ck_ciclo_vigencia (plano.md 2.2), conferido aqui
         # tambem para dar 422 no envelope do projeto, nao um 500 do banco.
+        if self.data_fim < self.data_inicio:
+            raise ValueError("data_fim nao pode ser anterior a data_inicio")
+        return self
+
+
+class RenovacaoDeCiclo(ModeloDaApi):
+    """US-07: o ciclo novo. Projeto e ciclo anterior vem da URL, nao daqui."""
+
+    ano: int = Field(ge=2000, le=2100)
+    data_inicio: date
+    data_fim: date
+    vagas: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _vigencia_valida(self) -> "RenovacaoDeCiclo":
         if self.data_fim < self.data_inicio:
             raise ValueError("data_fim nao pode ser anterior a data_inicio")
         return self

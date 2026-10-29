@@ -11,13 +11,14 @@ no banco, inclusive anos depois. Por isso nao existe funcao de exclusao aqui
 import enum
 from datetime import date, time
 
-from sqlalchemy import delete, select
+from sqlalchemy import Date, cast, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.ciclo import Ciclo
 from app.models.dia_atividade import DiaAtividade
 from app.models.eixo_atuacao import EixoAtuacao
 from app.models.projeto import Projeto
+from app.models.usuario import Usuario
 from app.services.auditoria import registrar
 
 
@@ -47,6 +48,26 @@ class TransicaoDeStatusInvalida(Exception):
     pass
 
 
+class ResponsavelInvalido(Exception):
+    pass
+
+
+class CicloEncerrado(Exception):
+    """Ciclo encerrado e somente leitura (US-06; CONTRATO-PROJETO-CICLO.md):
+    o financeiro usa `encerrado` como gatilho da prestacao de contas, entao
+    o que estava la no encerramento nao muda mais por aqui."""
+
+
+class RenovacaoInvalida(Exception):
+    """Renovacao recusada pelo estado do ciclo anterior (US-07): ele ainda
+    nao encerrou, ou ja foi renovado."""
+
+
+# Fuso da operacao da MDCA: "a data final foi ultrapassada" e no calendario
+# local, nao em UTC — as 21h de 15/12 em Brasilia ja e 16/12 em UTC.
+FUSO_DA_OPERACAO = "America/Sao_Paulo"
+
+
 class _NaoEnviado(enum.Enum):
     """Sentinela de PATCH: distingue "campo nao veio" de "veio `null`". So
     `descricao` precisa dela — e o unico campo anulavel editavel; nos outros,
@@ -68,6 +89,16 @@ TRANSICOES_DE_STATUS: dict[str, frozenset[str]] = {
 }
 
 
+def _conferir_responsavel(db: Session, usuario_id: int) -> None:
+    """Responsavel tem de ser uma conta que existe e esta ativa: projeto com
+    responsavel desligado e pendencia de renovacao que ninguem ve."""
+    usuario = db.get(Usuario, usuario_id)
+    if usuario is None or not usuario.ativo:
+        raise ResponsavelInvalido(
+            f"Usuario {usuario_id} nao existe ou esta inativo; nao pode ser responsavel."
+        )
+
+
 def criar_projeto(
     db: Session,
     *,
@@ -75,17 +106,30 @@ def criar_projeto(
     nome: str,
     tipo: str,
     eixo_atuacao_id: int,
+    responsavel_id: int,
     descricao: str | None,
 ) -> Projeto:
     if db.get(EixoAtuacao, eixo_atuacao_id) is None:
         raise EixoInexistente(f"Eixo de atuacao {eixo_atuacao_id} nao existe.")
+    _conferir_responsavel(db, responsavel_id)
 
-    projeto = Projeto(nome=nome, tipo=tipo, eixo_atuacao_id=eixo_atuacao_id, descricao=descricao)
+    projeto = Projeto(
+        nome=nome,
+        tipo=tipo,
+        eixo_atuacao_id=eixo_atuacao_id,
+        responsavel_id=responsavel_id,
+        descricao=descricao,
+    )
     db.add(projeto)
     db.flush()
     registrar(
         db, autor_id, "criar", "projeto", projeto.id,
-        {"nome": nome, "tipo": tipo, "eixo_atuacao_id": eixo_atuacao_id},
+        {
+            "nome": nome,
+            "tipo": tipo,
+            "eixo_atuacao_id": eixo_atuacao_id,
+            "responsavel_id": responsavel_id,
+        },
     )
     return projeto
 
@@ -98,6 +142,7 @@ def atualizar_dados(
     nome: str | None = None,
     tipo: str | None = None,
     eixo_atuacao_id: int | None = None,
+    responsavel_id: int | None = None,
     descricao: str | None | _NaoEnviado = NAO_ENVIADO,
 ) -> tuple[Projeto, bool]:
     """Edita nome/tipo/eixo/descricao (nunca `ativo` — isso e `definir_ativo`,
@@ -117,6 +162,8 @@ def atualizar_dados(
 
     if eixo_atuacao_id is not None and db.get(EixoAtuacao, eixo_atuacao_id) is None:
         raise EixoInexistente(f"Eixo de atuacao {eixo_atuacao_id} nao existe.")
+    if responsavel_id is not None and responsavel_id != projeto.responsavel_id:
+        _conferir_responsavel(db, responsavel_id)
 
     mudancas: dict[str, object] = {}
     if nome is not None and nome != projeto.nome:
@@ -128,6 +175,9 @@ def atualizar_dados(
     if eixo_atuacao_id is not None and eixo_atuacao_id != projeto.eixo_atuacao_id:
         projeto.eixo_atuacao_id = eixo_atuacao_id
         mudancas["eixo_atuacao_id"] = eixo_atuacao_id
+    if responsavel_id is not None and responsavel_id != projeto.responsavel_id:
+        projeto.responsavel_id = responsavel_id
+        mudancas["responsavel_id"] = responsavel_id
     if descricao is not NAO_ENVIADO and descricao != projeto.descricao:
         projeto.descricao = descricao
         mudancas["descricao"] = descricao
@@ -193,7 +243,19 @@ def criar_ciclo(
         raise ProjetoNaoEncontrado(f"Projeto {projeto_id} nao existe.")
 
     if renovacao_de_ciclo_id is not None:
-        anterior = db.get(Ciclo, renovacao_de_ciclo_id)
+        # FOR UPDATE: duas renovacoes simultaneas do mesmo ciclo passariam as
+        # duas pela conferencia de "ja renovado" abaixo. O indice UNIQUE da
+        # 0008 barraria a segunda, mas com IntegrityError cru (500).
+        # `populate_existing`: se o ciclo ja estava na sessao (renovar_ciclo o
+        # carrega antes), sem isso o SELECT trava a linha mas devolve o objeto
+        # antigo do identity map — e a conferencia olharia o estado de antes
+        # da espera.
+        anterior = db.execute(
+            select(Ciclo)
+            .where(Ciclo.id == renovacao_de_ciclo_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
         if anterior is None:
             raise CicloNaoEncontrado(f"Ciclo {renovacao_de_ciclo_id} (renovacao) nao existe.")
         # RN04: a continuidade e so dentro do mesmo projeto — o CHECK do
@@ -203,6 +265,14 @@ def criar_ciclo(
             raise CicloInvalido(
                 "O ciclo de renovacao precisa pertencer ao mesmo projeto."
             )
+        # US-07: renova-se um ciclo encerrado, e uma vez so.
+        if anterior.status != "encerrado":
+            raise RenovacaoInvalida(
+                f"So um ciclo encerrado pode ser renovado (o ciclo {anterior.id} "
+                f"esta '{anterior.status}')."
+            )
+        if anterior.foi_renovado:
+            raise RenovacaoInvalida(f"O ciclo {anterior.id} ja foi renovado.")
 
     ciclo = Ciclo(
         projeto_id=projeto_id,
@@ -216,9 +286,101 @@ def criar_ciclo(
     db.flush()
     registrar(
         db, autor_id, "criar", "ciclo", ciclo.id,
-        {"projeto_id": projeto_id, "ano": ano, "vagas": vagas},
+        {
+            "projeto_id": projeto_id,
+            "ano": ano,
+            "vagas": vagas,
+            "renovacao_de_ciclo_id": renovacao_de_ciclo_id,
+        },
     )
     return ciclo
+
+
+def renovar_ciclo(
+    db: Session,
+    *,
+    autor_id: int | None,
+    ciclo_id: int,
+    ano: int,
+    data_inicio: date,
+    data_fim: date,
+    vagas: int,
+) -> Ciclo:
+    """US-07: cria o ciclo seguinte do MESMO projeto, apontando para
+    `ciclo_id`. O projeto vem do ciclo anterior, nunca do request — e o que
+    torna impossivel "renovar" para outro projeto por esta rota."""
+    anterior = db.get(Ciclo, ciclo_id)
+    if anterior is None:
+        raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+    return criar_ciclo(
+        db,
+        autor_id=autor_id,
+        projeto_id=anterior.projeto_id,
+        ano=ano,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+        vagas=vagas,
+        renovacao_de_ciclo_id=ciclo_id,
+    )
+
+
+def listar_ciclos_do_projeto(db: Session, *, projeto_id: int) -> list[Ciclo]:
+    """US-07: historico do projeto em ordem cronologica (pela vigencia, nao
+    pelo `ano`, que a spec deixa repetir)."""
+    if db.get(Projeto, projeto_id) is None:
+        raise ProjetoNaoEncontrado(f"Projeto {projeto_id} nao existe.")
+    return list(
+        db.scalars(
+            select(Ciclo)
+            .where(Ciclo.projeto_id == projeto_id)
+            .order_by(Ciclo.data_inicio, Ciclo.id)
+        ).all()
+    )
+
+
+def hoje_na_operacao(db: Session) -> date:
+    """Data de hoje no fuso da MDCA, pelo relogio do banco — a mesma para a
+    rotina e para quem conferir depois, sem depender do fuso da maquina."""
+    hoje = db.scalar(select(cast(func.timezone(FUSO_DA_OPERACAO, func.now()), Date)))
+    assert hoje is not None
+    return hoje
+
+
+def encerrar_ciclos_vencidos(db: Session, *, hoje: date | None = None) -> list[int]:
+    """US-06: todo ciclo nao encerrado cuja `data_fim` ja passou vira
+    `encerrado`. Devolve os ids encerrados.
+
+    E acao de sistema (`usuario_id` NULL na auditoria, acao `encerrar`) e,
+    de proposito, NAO passa pela maquina de estados do PATCH: um ciclo que
+    ficou em `planejado` ate depois do fim tambem acabou. O que a maquina
+    proibe e o operador pular etapa a mao.
+
+    `data_fim` e o ultimo dia de atividade, entao encerra no dia SEGUINTE
+    (`data_fim < hoje`). `FOR UPDATE` para nao brigar com um PATCH do mesmo
+    ciclo rodando ao mesmo tempo.
+    """
+    if hoje is None:
+        hoje = hoje_na_operacao(db)
+    vencidos = db.scalars(
+        select(Ciclo)
+        .where(Ciclo.status != "encerrado", Ciclo.data_fim < hoje)
+        .order_by(Ciclo.id)
+        .with_for_update()
+    ).all()
+    for ciclo in vencidos:
+        anterior = ciclo.status
+        ciclo.status = "encerrado"
+        db.flush()
+        registrar(
+            db, None, "encerrar", "ciclo", ciclo.id,
+            {
+                "status_anterior": anterior,
+                "status": "encerrado",
+                "motivo": "data_fim_ultrapassada",
+                "data_fim": ciclo.data_fim.isoformat(),
+            },
+        )
+    return [ciclo.id for ciclo in vencidos]
 
 
 def atualizar_ciclo(
@@ -245,6 +407,8 @@ def atualizar_ciclo(
     ).scalar_one_or_none()
     if ciclo is None:
         raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+    if ciclo.status == "encerrado":
+        raise CicloEncerrado(f"Ciclo {ciclo_id} esta encerrado e e somente leitura.")
 
     if (
         status is not None
@@ -309,6 +473,8 @@ def definir_dias_atividade(
     ).scalar_one_or_none()
     if ciclo is None:
         raise CicloNaoEncontrado(f"Ciclo {ciclo_id} nao existe.")
+    if ciclo.status == "encerrado":
+        raise CicloEncerrado(f"Ciclo {ciclo_id} esta encerrado e e somente leitura.")
 
     ordenados = sorted(dias)
     for (dia_a, _, fim_a), (dia_b, inicio_b, _) in zip(ordenados, ordenados[1:], strict=False):
