@@ -13,7 +13,16 @@ O financeiro precisa amarrar verba a um projeto/ciclo **real e estável**; pesso
 - **Matrícula de criança em ciclo** (`matricula`) — depende de `crianca`, que é a spec 003. Aparece aqui só como consumidora de `ciclo`.
 - **Sessões e presenças** — spec 004. `dia_atividade` é a regra semanal; a sessão é a data concreta gerada a partir dela (RN12), e essa geração é da spec 004.
 - **Qualquer campo financeiro** (orçamento, rubrica, verba, edital) — vive inteiramente no schema `financeiro` (`CLAUDE.md` da raiz).
-- **Rotas HTTP e tela** — esta spec entrega schema e serviços; as rotas entram junto com as da spec 001, que também ainda não existem.
+- **Tela** (frontend) — fica para depois.
+
+**Rotas HTTP entram nesta spec** (revisão do PR #1, B-1-1). A versão anterior desta seção as declarava fora de escopo; o PR #1 entrega:
+
+- `GET /api/v1/projetos`, `POST /api/v1/projetos`, `PATCH /api/v1/projetos/{id}` (edição de dados e ativar/desativar);
+- `GET /api/v1/ciclos` (filtro `projeto_id`), `POST /api/v1/ciclos`, `PATCH /api/v1/ciclos/{id}` (vigência, vagas e status);
+- `GET /api/v1/ciclos/{id}/dias-de-atividade` e `PUT /api/v1/ciclos/{id}/dias-de-atividade` (substitui a grade inteira);
+- `GET /api/v1/eixos-de-atuacao`.
+
+Permissões conforme a tabela da seção "Permissões": leitura para todos os papéis, escrita só para `admin` e `coordenacao`.
 
 ## Regras de negócio
 
@@ -34,6 +43,7 @@ O financeiro precisa amarrar verba a um projeto/ciclo **real e estável**; pesso
 **Ciclo (US-06, US-07)**
 - Dado um projeto, quando a coordenação abre um ciclo informando ano, vigência e vagas, então o ciclo nasce em `planejado`.
 - Dado um ciclo `planejado`, quando começa o atendimento, então ele passa a `em_execucao`; ao terminar o ano, passa a `encerrado`.
+  - **Comportamento provisório (até a P-1):** o status só anda para frente, um passo por vez (`planejado` → `em_execucao` → `encerrado`); voltar ou pular dá `409 transicao_de_status_invalida`.
 - Dado um ciclo que renova outro, quando é criado, então guarda em `renovacao_de_ciclo_id` qual ciclo ele continua — e o projeto é o mesmo.
 
 **Dias de atividade (US-08, RN12)**
@@ -83,4 +93,8 @@ Estas quatro precisam de resposta **antes** de a spec virar definitiva. As três
 2. **Desativar um projeto exige data e motivo?** RN01 e RN13 exigem isso para criança e para pessoal; para projeto, nenhum documento diz. Hoje só existe `ativo`.
 3. **Dois projetos podem ter o mesmo nome?** Sem resposta, não há `UNIQUE (nome)`.
 4. **Qual é o terceiro tipo de projeto?** (`CONTEXTO_MDCA.md` §5.6 #1, e pergunta #1 do contrato.) O valor `a_definir` existe justamente para não travar o cadastro enquanto isso não vem.
+P-1. **Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
+
+P-2. **O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
+
 5. Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).
