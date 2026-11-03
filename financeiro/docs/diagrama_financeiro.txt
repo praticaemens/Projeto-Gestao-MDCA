@@ -1,0 +1,637 @@
+// ============================================================================
+// Sistema MDCA — Modelo de Dados Unificado (PostgreSQL / Supabase)
+// Schemas: `pessoas` (já implantado) + `financeiro` (a implantar via Alembic)
+// ============================================================================
+// Convenções e Arquitetura:
+//  - Instância única de PostgreSQL 17 no Supabase (us-east-1), dividida em
+//    dois schemas independentes: `pessoas` e `financeiro`.
+//  - Regra de fronteira (CONTRATO-PROJETO-CICLO.md):
+//      * `pessoas` é dono de `pessoas.usuario`, `pessoas.papel`,
+//        `pessoas.usuario_papel`, `pessoas.projeto` e `pessoas.ciclo`.
+//      * As tabelas já criadas em `pessoas` NÃO sofrem alterações destrutivas
+//        para não quebrar o código em produção/staging.
+//      * A role `financeiro_app` tem `GRANT SELECT` estrito na superfície do
+//        contrato (`projeto`, `ciclo`, `papel`, `usuario_papel` e colunas
+//        públicas de `usuario`: `id`, `nome`, `email`, `ativo` — sem `senha_hash`).
+//  - Autenticação única: login emitido pelo módulo `pessoas` (JWT HS256
+//    compartilhado via `JWT_SECRET`) e validado localmente no `financeiro`
+//    conferindo `pessoas.usuario.ativo` a cada requisição.
+//  - PK `bigint` (`GENERATED ALWAYS AS IDENTITY`) padronizada em todas as
+//    tabelas de domínio (e `smallint` nas tabelas de domínio fixo de papéis/
+//    permissões), garantindo compatibilidade direta nas FKs entre schemas e
+//    nas referências polimórficas (`anexos`, `logs_auditoria`).
+//  - `timestamptz` em todo lugar (sempre UTC); `decimal(14,2)` para valores
+//    monetários; soft-delete via `ativo` onde há vínculos históricos.
+// ============================================================================
+
+
+// ============================================================================
+// ENUMS (Schema: financeiro)
+// Nota: No PostgreSQL/Alembic podem ser implementados como ENUM nativo no
+// schema `financeiro` ou VARCHAR + CHECK constraint (padrão usado em `pessoas`).
+// ============================================================================
+
+Enum financeiro.status_gasto {
+  rascunho
+  pendente_aprovacao
+  aprovado
+  rejeitado
+  pago
+  cancelado
+}
+
+Enum financeiro.tipo_item {
+  consumo     // material de consumo / estoque
+  permanente  // bem patrimonial (sofre depreciação — E1: US 12)
+}
+
+Enum financeiro.status_item {
+  em_estoque
+  em_uso
+  em_manutencao
+  baixado     // descartado, doado ou perdido (E1: US 9)
+  extraviado
+}
+
+Enum financeiro.motivo_baixa_item {
+  descartado
+  doado
+  perdido
+  outro
+}
+
+Enum financeiro.metodo_depreciacao {
+  linear
+  saldo_decrescente
+  nao_deprecia
+}
+
+Enum financeiro.forma_pagamento {
+  dinheiro
+  pix
+  transferencia
+  boleto
+  cartao_credito
+  cartao_debito
+  cheque
+  outro
+}
+
+Enum financeiro.tipo_movimento {
+  entrada
+  saida
+}
+
+Enum financeiro.origem_movimento {
+  doacao
+  gasto
+  repasse
+  rendimento
+  estorno
+  ajuste
+}
+
+Enum financeiro.operacao_auditoria {
+  insert
+  update
+  delete
+}
+
+Enum financeiro.escopo_categoria {
+  gasto
+  item
+  ambos
+}
+
+Enum financeiro.papel_no_projeto {
+  coordenador
+  membro
+  fiscal
+  leitura
+}
+
+
+// ============================================================================
+// SCHEMA: PESSOAS (Tabelas já implantadas — NÃO ALTERAR)
+// Origem: financeiro/docs/sql_pessoas.sql (migrations 0001 a 0007)
+// ============================================================================
+
+Table pessoas.alembic_version {
+  version_num varchar [pk, not null]
+}
+
+Table pessoas.eixo_atuacao {
+  id bigint [pk, increment]
+  codigo varchar(30) [unique, not null, note: 'educacao | nutricao | apoio_psicossocial']
+  nome varchar(80) [not null]
+}
+
+Table pessoas.organizacao {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  capacidade_maxima_atendimento integer [not null, note: 'CHECK (capacidade_maxima_atendimento > 0)']
+  horario_funcionamento varchar(200) [null]
+  singleton boolean [unique, not null, default: true, note: 'CHECK (singleton)']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table pessoas.organizacao_eixo {
+  organizacao_id bigint [not null]
+  eixo_atuacao_id bigint [not null]
+
+  indexes {
+    (organizacao_id, eixo_atuacao_id) [pk]
+  }
+}
+
+Table pessoas.papel {
+  id smallint [pk, increment]
+  codigo varchar(30) [unique, not null, note: 'admin | coordenacao | educador | psicologo']
+  descricao varchar(200) [not null]
+}
+
+Table pessoas.usuario {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  email varchar(320) [unique, not null, note: 'Normalizado em minúsculas; UNIQUE(lower(trim(email)))']
+  senha_hash varchar(255) [not null, note: 'FORA do GRANT da role financeiro_app']
+  ativo boolean [not null, default: true, note: 'RN13: nunca deletar; desativação revoga acesso imediatamente nos 2 módulos']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  Note: 'Superfície de leitura do financeiro (migration 0007): apenas id, nome, email, ativo.'
+}
+
+Table pessoas.usuario_papel {
+  usuario_id bigint [not null]
+  papel_id smallint [not null]
+  concedido_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (usuario_id, papel_id) [pk]
+  }
+}
+
+Table pessoas.log_auditoria {
+  id bigint [pk, increment]
+  usuario_id bigint [null]
+  acao varchar(50) [not null]
+  entidade varchar(50) [not null]
+  entidade_id bigint [not null]
+  ocorrido_em timestamptz [not null, default: `now()`]
+  detalhes_json jsonb [null]
+
+  indexes {
+    (entidade, entidade_id)
+    usuario_id
+    ocorrido_em
+  }
+  Note: 'RN14: Imutável (REVOKE UPDATE, DELETE). Exclusiva do módulo pessoas.'
+}
+
+Table pessoas.limite_login {
+  chave varchar(80) [not null]
+  janela_inicio timestamptz [not null]
+  contador integer [not null, default: 1]
+
+  indexes {
+    (chave, janela_inicio) [pk]
+    janela_inicio
+  }
+}
+
+Table pessoas.projeto {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  tipo varchar(30) [not null, note: 'CHECK: edital_externo | projeto_da_casa | a_definir']
+  eixo_atuacao_id bigint [not null]
+  descricao text [null]
+  ativo boolean [not null, default: true, note: 'Nunca excluído; apenas desativado']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    eixo_atuacao_id
+  }
+  Note: 'Superfície pública do CONTRATO-PROJETO-CICLO.md. Somente leitura para o módulo financeiro.'
+}
+
+Table pessoas.ciclo {
+  id bigint [pk, increment]
+  projeto_id bigint [not null]
+  ano smallint [not null, note: 'CHECK (ano >= 2000 AND ano <= 2100)']
+  data_inicio date [not null]
+  data_fim date [not null, note: 'CHECK (data_fim >= data_inicio)']
+  vagas integer [not null, note: 'CHECK (vagas > 0)']
+  status varchar(20) [not null, default: 'planejado', note: 'CHECK: planejado | em_execucao | encerrado']
+  renovacao_de_ciclo_id bigint [null, note: 'RN04: cadeia de continuidade anual do mesmo projeto']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    projeto_id
+    status
+  }
+  Note: 'Superfície pública do CONTRATO-PROJETO-CICLO.md. Somente leitura para o módulo financeiro.'
+}
+
+Table pessoas.dia_atividade {
+  id bigint [pk, increment]
+  ciclo_id bigint [not null]
+  dia_semana smallint [not null, note: 'ISO 8601: 1 (segunda) a 7 (domingo)']
+  hora_inicio time [not null]
+  hora_fim time [not null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    ciclo_id
+    (ciclo_id, dia_semana, hora_inicio) [unique]
+  }
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Autorização e RBAC do Módulo Financeiro (US 3.2 / US 8.1)
+// Nota: Não duplica `usuario` nem `refresh_tokens`. Usa `pessoas.usuario` como
+// identidade única e mapeia os papéis próprios do financeiro neste schema.
+// ============================================================================
+
+Table financeiro.papeis {
+  id smallint [pk, increment]
+  codigo varchar(50) [unique, not null, note: 'admin | diretoria | tesouraria | coordenador (E1: US 19)']
+  nome varchar(80) [not null]
+  descricao varchar(255) [null]
+  criado_em timestamptz [not null, default: `now()`]
+}
+
+Table financeiro.permissoes {
+  id smallint [pk, increment]
+  chave varchar(80) [unique, not null, note: 'ex: gasto.criar, gasto.aprovar, gasto.excluir, item.baixar, categoria.gerenciar, relatorio.exportar']
+  descricao varchar(255) [null]
+}
+
+Table financeiro.papel_permissoes {
+  papel_id smallint [not null]
+  permissao_id smallint [not null]
+
+  indexes {
+    (papel_id, permissao_id) [pk]
+  }
+}
+
+Table financeiro.usuario_papeis {
+  usuario_id bigint [not null, note: 'FK -> pessoas.usuario.id']
+  papel_id smallint [not null, note: 'FK -> financeiro.papeis.id']
+  concedido_em timestamptz [not null, default: `now()`]
+  concedido_por bigint [null, note: 'FK -> pessoas.usuario.id (Null = seed inicial)']
+
+  indexes {
+    (usuario_id, papel_id) [pk]
+    papel_id
+  }
+  Note: 'Associa um usuário autenticado em `pessoas.usuario` aos seus papéis específicos no módulo financeiro (PADROES_TECNICOS.md §3).'
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Estrutura Financeira, Orçamentos e Vínculo com Projetos
+// (US 5.3 / US 5.4 / US 8.2 / E1: US 3, US 4, US 5, US 21)
+// ============================================================================
+
+Table financeiro.fundos {
+  id bigint [pk, increment]
+  nome varchar(150) [not null, note: 'ex: FIA Municipal, Recursos Livres, Emenda Parlamentar 2026']
+  restrito boolean [not null, default: false, note: 'true = recurso carimbado, só pode custear finalidade específica']
+  finalidade text [null]
+  ativo boolean [not null, default: true]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    ativo
+  }
+}
+
+// Orçamento por projeto/ciclo/exercício — amarra recursos financeiros a
+// `pessoas.projeto` e opcionalmente a `pessoas.ciclo` sem alterar o schema `pessoas`.
+// O "Orçamento Disponível" (US 5.3 / E1: US 3 e US 4) é calculado via VIEW/query:
+// valor_previsto - SUM(gastos aprovados/pagos do projeto no exercício/ciclo).
+Table financeiro.orcamentos {
+  id bigint [pk, increment]
+  projeto_id bigint [not null, note: 'FK -> pessoas.projeto.id']
+  ciclo_id bigint [null, note: 'FK -> pessoas.ciclo.id (opcional caso o orçamento siga a edição anual do ciclo)']
+  fundo_id bigint [null, note: 'FK -> financeiro.fundos.id (Fundo padrão que custeia este orçamento do projeto)']
+  exercicio smallint [not null, note: 'Ano fiscal, ex: 2026 — CHECK (exercicio BETWEEN 2000 AND 2100)']
+  valor_previsto decimal(14,2) [not null, note: 'CHECK (valor_previsto >= 0)']
+  alerta_percentual smallint [not null, default: 80, note: 'Gatilho para alerta de limite de orçamento (US 5.3 / E1: US 4)']
+  observacao text [null]
+  criado_por bigint [null, note: 'FK -> pessoas.usuario.id']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (projeto_id, exercicio) [unique]
+    ciclo_id
+    fundo_id
+  }
+}
+
+Table financeiro.projeto_membros {
+  projeto_id bigint [not null, note: 'FK -> pessoas.projeto.id']
+  usuario_id bigint [not null, note: 'FK -> pessoas.usuario.id']
+  papel financeiro.papel_no_projeto [not null, default: 'membro']
+  adicionado_em timestamptz [not null, default: `now()`]
+  adicionado_por bigint [null, note: 'FK -> pessoas.usuario.id']
+
+  indexes {
+    (projeto_id, usuario_id) [pk]
+    usuario_id
+  }
+  Note: 'Controla quais Coordenadores/membros podem lançar e gerenciar gastos de cada projeto no módulo financeiro (US 5.3 / E1: US 3).'
+}
+
+Table financeiro.categorias {
+  id bigint [pk, increment]
+  nome varchar(120) [not null, note: 'UNIQUE case-insensitive por escopo: UNIQUE(lower(trim(nome)), escopo) (US 8.2 / E1: US 21)']
+  escopo financeiro.escopo_categoria [not null, default: 'ambos', note: 'Separa taxonomia de despesa (gasto) da de patrimônio (item)']
+  categoria_pai_id bigint [null, note: 'Hierarquia opcional']
+  ativo boolean [not null, default: true, note: 'Soft-delete ("Inativa") quando houver gastos/itens vinculados (US 8.2 / E1: US 21)']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (nome, escopo) [unique]
+    categoria_pai_id
+    ativo
+  }
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Entradas (Doações) e Saídas (Gastos)
+// (US 5.1, US 5.2, US 7.1, US 7.2 / E1: US 1 a US 6, US 14 a US 18)
+// ============================================================================
+
+Table financeiro.doadores {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  documento varchar(20) [null, unique, note: 'CPF/CNPJ normalizado, só dígitos']
+  email varchar(320) [null]
+  telefone varchar(30) [null]
+  anonimo boolean [not null, default: false, note: 'Protege identidade no painel público de transparência (US 7.2 / E1: US 15)']
+  ativo boolean [not null, default: true]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table financeiro.doacoes {
+  id bigint [pk, increment]
+  doador_id bigint [null, note: 'Null apenas para doação anônima']
+  fundo_id bigint [not null, note: 'Toda entrada cai em algum fundo']
+  projeto_id bigint [null, note: 'FK -> pessoas.projeto.id (quando a doação é carimbada para um projeto)']
+  ciclo_id bigint [null, note: 'FK -> pessoas.ciclo.id (opcional)']
+  valor decimal(14,2) [not null, note: 'CHECK (valor > 0)']
+  data date [not null]
+  forma_pagamento financeiro.forma_pagamento [not null, note: 'PIX, Boleto, Cartão, Espécie, etc. (US 7.1 / E1: US 14)']
+  recibo_numero varchar(50) [null, unique]
+  observacao text [null]
+  registrado_por bigint [not null, note: 'FK -> pessoas.usuario.id']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    doador_id
+    fundo_id
+    projeto_id
+    ciclo_id
+    data
+    forma_pagamento
+  }
+}
+
+Table financeiro.gastos {
+  id bigint [pk, increment]
+  descricao text [null, note: 'Opcional no lançamento básico (US 5.1 / E1: US 1)']
+  valor decimal(14,2) [not null, note: 'CHECK (valor > 0)']
+  data date [not null, note: 'Data do fato gerador / competência']
+  data_pagamento date [null]
+  forma_pagamento financeiro.forma_pagamento [null]
+
+  fundo_id bigint [not null, note: 'De onde saiu o dinheiro']
+  projeto_id bigint [null, note: 'FK -> pessoas.projeto.id (US 5.3 / E1: US 3)']
+  ciclo_id bigint [null, note: 'FK -> pessoas.ciclo.id (opcional)']
+  categoria_id bigint [not null, note: 'FK -> financeiro.categorias.id']
+
+  status financeiro.status_gasto [not null, default: 'pago', note: 'Permite fluxo direto (pago) ou aprovação (pendente_aprovacao -> aprovado -> pago)']
+  criado_por bigint [not null, note: 'FK -> pessoas.usuario.id']
+  aprovado_por bigint [null, note: 'FK -> pessoas.usuario.id']
+  aprovado_em timestamptz [null]
+  motivo_rejeicao text [null]
+
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    projeto_id
+    ciclo_id
+    categoria_id
+    fundo_id
+    data
+    status
+    (projeto_id, data)
+  }
+  Note: 'CHECK (valor > 0); CHECK (status <> \'aprovado\' OR (aprovado_por IS NOT NULL AND aprovado_em IS NOT NULL)); CHECK (status <> \'rejeitado\' OR motivo_rejeicao IS NOT NULL)'
+}
+
+// Livro-caixa unificado: toda doação e todo gasto pago gera um movimento.
+// Alimenta o Saldo Consolidado (US 5.1, US 9.2), DRE Mensal (US 9.1 / E1: US 17)
+// e o Painel Público de Transparência (US 7.2 / E1: US 15).
+Table financeiro.movimentos_financeiros {
+  id bigint [pk, increment]
+  fundo_id bigint [not null]
+  tipo financeiro.tipo_movimento [not null]
+  origem financeiro.origem_movimento [not null]
+  valor decimal(14,2) [not null, note: 'Sempre positivo; o sinal vem de `tipo`']
+  data date [not null]
+  doacao_id bigint [null]
+  gasto_id bigint [null]
+  observacao text [null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (fundo_id, data)
+    doacao_id
+    gasto_id
+    data
+  }
+  Note: 'CHECK (valor > 0); CHECK (num_nonnulls(doacao_id, gasto_id) <= 1)'
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Patrimônio e Estoque
+// (US 6.1 a US 6.5 / E1: US 7 a US 12)
+// ============================================================================
+
+Table financeiro.itens {
+  id bigint [pk, increment]
+  tipo financeiro.tipo_item [not null, note: 'Discriminador: separa consumo de bem permanente']
+  nome varchar(200) [not null]
+  descricao text [null]
+
+  categoria_id bigint [not null, note: 'FK -> financeiro.categorias.id']
+  projeto_id bigint [null, note: 'FK -> pessoas.projeto.id (US 6.1 / E1: US 7)']
+  ciclo_id bigint [null, note: 'FK -> pessoas.ciclo.id (opcional)']
+  gasto_id bigint [null, note: 'FK -> financeiro.gastos.id — amarra o item à despesa/nota fiscal que o originou (US 6.3 / E1: US 10)']
+
+  quantidade int [not null, default: 1, note: 'CHECK (quantidade > 0)']
+  valor_unitario decimal(14,2) [not null, default: 0, note: 'CHECK (valor_unitario >= 0); opcional/zero para itens doados (US 6.1 / E1: US 7)']
+  data_compra date [not null]
+  status financeiro.status_item [not null, default: 'em_estoque']
+
+  // --- Campos exclusivos de tipo = 'permanente' (US 6.5 / E1: US 12) ---
+  numero_patrimonio varchar(30) [null, unique]
+  localizacao varchar(150) [null]
+  responsavel_id bigint [null, note: 'FK -> pessoas.usuario.id']
+  valor_residual decimal(14,2) [null]
+  metodo_depreciacao financeiro.metodo_depreciacao [null]
+  taxa_depreciacao_anual decimal(5,4) [null, note: 'Fração: 0.1000 = 10% a.a. (US 6.5 / E1: US 12)']
+  vida_util_meses smallint [null]
+  depreciacao_acumulada decimal(14,2) [null, default: 0]
+
+  // --- Baixa de inventário (US 6.2 / E1: US 9) ---
+  data_baixa date [null]
+  tipo_baixa financeiro.motivo_baixa_item [null, note: 'descartado | doado | perdido | outro']
+  motivo_baixa text [null, note: 'Obrigatório ao dar baixa']
+  baixado_por bigint [null, note: 'FK -> pessoas.usuario.id']
+
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    projeto_id
+    ciclo_id
+    categoria_id
+    gasto_id
+    tipo
+    status
+    responsavel_id
+  }
+  Note: 'CHECK (quantidade > 0); CHECK (valor_unitario >= 0); CHECK (tipo <> \'permanente\' OR numero_patrimonio IS NOT NULL); CHECK (tipo <> \'consumo\' OR (metodo_depreciacao IS NULL AND taxa_depreciacao_anual IS NULL)); CHECK (status <> \'baixado\' OR (data_baixa IS NOT NULL AND motivo_baixa IS NOT NULL)).'
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Anexos / Comprovantes / Notas Fiscais
+// (US 5.1, US 6.3 / E1: US 1, US 10)
+// ============================================================================
+
+Table financeiro.anexos {
+  id bigint [pk, increment]
+  entidade varchar(40) [not null, note: 'gastos | itens | doacoes | orcamentos']
+  entidade_id bigint [not null, note: 'PK bigint do registro em `financeiro`']
+  nome_arquivo varchar(255) [not null]
+  storage_key varchar(500) [not null, note: 'Chave no Cloudflare R2 (bucket privado, acesso via URL assinada)']
+  mime_type varchar(100) [not null]
+  tamanho_bytes bigint [not null]
+  checksum_sha256 char(64) [null]
+  enviado_por bigint [not null, note: 'FK -> pessoas.usuario.id']
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (entidade, entidade_id)
+    enviado_por
+  }
+}
+
+
+// ============================================================================
+// SCHEMA: FINANCEIRO — Trilha de Auditoria Financeira
+// (US 3.3, US 5.2, US 8.3 / E1: US 2, US 20)
+// ============================================================================
+
+Table financeiro.logs_auditoria {
+  id bigint [pk, increment]
+  data_hora timestamptz [not null, default: `now()`]
+  tabela_afetada varchar(63) [not null, note: 'ex: gastos, itens, doacoes, orcamentos, categorias, usuario_papeis']
+  registro_id bigint [not null, note: 'PK bigint do registro afetado']
+  operacao financeiro.operacao_auditoria [not null]
+  valores_antigos jsonb [null, note: 'Null em INSERT']
+  valores_novos jsonb [null, note: 'Null em DELETE']
+  usuario_id bigint [null, note: 'FK -> pessoas.usuario.id']
+  usuario_email varchar(320) [null, note: 'Desnormalizado para preservar identificação histórica']
+  ip_origem inet [null]
+
+  indexes {
+    (tabela_afetada, registro_id)
+    data_hora
+    usuario_id
+  }
+  Note: 'Tabela append-only (E1: US 20 / RN14): REVOKE UPDATE, DELETE FROM financeiro_app.'
+}
+
+
+// ============================================================================
+// RELACIONAMENTOS (Intra-schema e Cross-schema)
+// ============================================================================
+
+// --- Internos do Schema `pessoas` (já existentes em sql_pessoas.sql) ---
+Ref: pessoas.organizacao_eixo.organizacao_id > pessoas.organizacao.id
+Ref: pessoas.organizacao_eixo.eixo_atuacao_id > pessoas.eixo_atuacao.id
+Ref: pessoas.usuario_papel.usuario_id > pessoas.usuario.id
+Ref: pessoas.usuario_papel.papel_id > pessoas.papel.id
+Ref: pessoas.log_auditoria.usuario_id > pessoas.usuario.id
+Ref: pessoas.projeto.eixo_atuacao_id > pessoas.eixo_atuacao.id
+Ref: pessoas.ciclo.projeto_id > pessoas.projeto.id
+Ref: pessoas.ciclo.renovacao_de_ciclo_id > pessoas.ciclo.id
+Ref: pessoas.dia_atividade.ciclo_id > pessoas.ciclo.id
+
+// --- Autorização / RBAC Financeiro (financeiro -> pessoas.usuario) ---
+Ref: financeiro.papel_permissoes.papel_id > financeiro.papeis.id [delete: cascade]
+Ref: financeiro.papel_permissoes.permissao_id > financeiro.permissoes.id [delete: cascade]
+Ref: financeiro.usuario_papeis.usuario_id > pessoas.usuario.id [delete: restrict]
+Ref: financeiro.usuario_papeis.papel_id > financeiro.papeis.id [delete: restrict]
+Ref: financeiro.usuario_papeis.concedido_por > pessoas.usuario.id [delete: set null]
+
+// --- Estrutura Financeira e Vínculo com Projetos/Ciclos de `pessoas` ---
+Ref: financeiro.orcamentos.projeto_id > pessoas.projeto.id [delete: restrict]
+Ref: financeiro.orcamentos.ciclo_id > pessoas.ciclo.id [delete: restrict]
+Ref: financeiro.orcamentos.fundo_id > financeiro.fundos.id [delete: restrict]
+Ref: financeiro.orcamentos.criado_por > pessoas.usuario.id [delete: set null]
+Ref: financeiro.projeto_membros.projeto_id > pessoas.projeto.id [delete: restrict]
+Ref: financeiro.projeto_membros.usuario_id > pessoas.usuario.id [delete: restrict]
+Ref: financeiro.projeto_membros.adicionado_por > pessoas.usuario.id [delete: set null]
+Ref: financeiro.categorias.categoria_pai_id > financeiro.categorias.id [delete: restrict]
+
+// --- Entradas (Doações) ---
+Ref: financeiro.doacoes.doador_id > financeiro.doadores.id [delete: restrict]
+Ref: financeiro.doacoes.fundo_id > financeiro.fundos.id [delete: restrict]
+Ref: financeiro.doacoes.projeto_id > pessoas.projeto.id [delete: restrict]
+Ref: financeiro.doacoes.ciclo_id > pessoas.ciclo.id [delete: restrict]
+Ref: financeiro.doacoes.registrado_por > pessoas.usuario.id [delete: restrict]
+
+// --- Saídas (Gastos) ---
+Ref: financeiro.gastos.fundo_id > financeiro.fundos.id [delete: restrict]
+Ref: financeiro.gastos.projeto_id > pessoas.projeto.id [delete: restrict]
+Ref: financeiro.gastos.ciclo_id > pessoas.ciclo.id [delete: restrict]
+Ref: financeiro.gastos.categoria_id > financeiro.categorias.id [delete: restrict]
+Ref: financeiro.gastos.criado_por > pessoas.usuario.id [delete: restrict]
+Ref: financeiro.gastos.aprovado_por > pessoas.usuario.id [delete: restrict]
+
+// --- Livro-caixa ---
+Ref: financeiro.movimentos_financeiros.fundo_id > financeiro.fundos.id [delete: restrict]
+Ref: financeiro.movimentos_financeiros.doacao_id > financeiro.doacoes.id [delete: restrict]
+Ref: financeiro.movimentos_financeiros.gasto_id > financeiro.gastos.id [delete: restrict]
+
+// --- Patrimônio e Inventário ---
+Ref: financeiro.itens.categoria_id > financeiro.categorias.id [delete: restrict]
+Ref: financeiro.itens.projeto_id > pessoas.projeto.id [delete: restrict]
+Ref: financeiro.itens.ciclo_id > pessoas.ciclo.id [delete: restrict]
+Ref: financeiro.itens.gasto_id > financeiro.gastos.id [delete: set null]
+Ref: financeiro.itens.responsavel_id > pessoas.usuario.id [delete: set null]
+Ref: financeiro.itens.baixado_por > pessoas.usuario.id [delete: set null]
+
+// --- Anexos e Auditoria ---
+Ref: financeiro.anexos.enviado_por > pessoas.usuario.id [delete: restrict]
+Ref: financeiro.logs_auditoria.usuario_id > pessoas.usuario.id [delete: set null]
