@@ -78,10 +78,13 @@ class _NaoEnviado(enum.Enum):
 
 NAO_ENVIADO = _NaoEnviado.NAO_ENVIADO
 
-# Maquina de estados do ciclo (plano.md 002 secao 7). So para frente e um
-# passo por vez: `encerrado` e o gatilho da prestacao de contas do financeiro
-# (CONTRATO-PROJETO-CICLO.md), entao nem "des-encerrar" nem pular direto de
-# `planejado` para `encerrado` sao permitidos.
+# Maquina de estados do ciclo (plano.md 002 secao 7). COMPORTAMENTO
+# PROVISORIO ate a resposta da pergunta P-1 da spec 002 (ciclo pode voltar de
+# status? quem, com motivo?). So para frente e um passo por vez. A hipotese
+# por tras: SE a resposta a pergunta em aberto #5 do CONTRATO-PROJETO-CICLO.md
+# for que o financeiro usa `encerrado` como gatilho da prestacao de contas,
+# "des-encerrar" ou pular de `planejado` para `encerrado` seria perigoso. O
+# contrato NAO afirma isso hoje — e pergunta, nao regra.
 TRANSICOES_DE_STATUS: dict[str, frozenset[str]] = {
     "planejado": frozenset({"em_execucao"}),
     "em_execucao": frozenset({"encerrado"}),
@@ -453,8 +456,10 @@ def definir_dias_atividade(
     dias: list[tuple[int, time, time]],
 ) -> list[DiaAtividade]:
     """Reescreve a grade inteira (`DELETE` + `INSERT` na mesma transacao,
-    plano.md 2.3/2.2/5) e audita **uma vez**, com a grade nova inteira em
-    `detalhes_json` — nao uma linha por dia. `dia_semana` 1-7 e
+    plano.md 2.3/2.2/5) e audita **uma vez** — nao uma linha por dia — como
+    acao `definir_dias_atividade` sobre a entidade `ciclo` (o `entidade_id` e
+    o id do ciclo, nao de um dia), com `{"antes": [...], "depois": [...]}`.
+    Grade identica a atual nao e reescrita nem auditada. `dia_semana` 1-7 e
     `hora_fim > hora_inicio` ja vem validados pelo schema, item a item;
     falta so a sobreposicao DENTRO do proprio request: dois horarios do mesmo
     dia que se cruzam (14:00-17:00 e 15:00-18:00) virariam duas sessoes
@@ -483,6 +488,19 @@ def definir_dias_atividade(
                 "A grade enviada tem dois horarios que se sobrepoem no mesmo dia da semana."
             )
 
+    # Lido DEPOIS do lock no ciclo: statement novo, snapshot novo — enxerga
+    # a grade que um PUT concorrente ja commitou.
+    atuais = list(
+        db.scalars(
+            select(DiaAtividade)
+            .where(DiaAtividade.ciclo_id == ciclo_id)
+            .order_by(DiaAtividade.dia_semana, DiaAtividade.hora_inicio)
+        ).all()
+    )
+    antes = [(d.dia_semana, d.hora_inicio, d.hora_fim) for d in atuais]
+    if antes == ordenados:
+        return atuais
+
     db.execute(delete(DiaAtividade).where(DiaAtividade.ciclo_id == ciclo_id))
     novos = [
         DiaAtividade(ciclo_id=ciclo_id, dia_semana=dia_semana, hora_inicio=hora_inicio, hora_fim=hora_fim)
@@ -491,19 +509,21 @@ def definir_dias_atividade(
     db.add_all(novos)
     db.flush()
     registrar(
-        db, autor_id, "editar", "dia_atividade", ciclo_id,
-        {
-            "grade": [
-                {
-                    "dia_semana": dia_semana,
-                    "hora_inicio": hora_inicio.isoformat(),
-                    "hora_fim": hora_fim.isoformat(),
-                }
-                for dia_semana, hora_inicio, hora_fim in dias
-            ]
-        },
+        db, autor_id, "definir_dias_atividade", "ciclo", ciclo_id,
+        {"antes": _grade_para_auditoria(antes), "depois": _grade_para_auditoria(ordenados)},
     )
     return novos
+
+
+def _grade_para_auditoria(dias: list[tuple[int, time, time]]) -> list[dict[str, object]]:
+    return [
+        {
+            "dia_semana": dia_semana,
+            "hora_inicio": hora_inicio.isoformat(),
+            "hora_fim": hora_fim.isoformat(),
+        }
+        for dia_semana, hora_inicio, hora_fim in dias
+    ]
 
 
 def listar_dias_atividade(db: Session, *, ciclo_id: int) -> list[DiaAtividade]:

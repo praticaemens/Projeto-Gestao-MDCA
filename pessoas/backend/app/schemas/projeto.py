@@ -1,4 +1,5 @@
 from datetime import date, datetime, time
+from typing import ClassVar
 
 from pydantic import Field, model_validator
 
@@ -50,7 +51,12 @@ class AtualizacaoDeProjeto(ModeloDaApi):
     possivel mandar os dois juntos no mesmo request.
 
     `descricao: null` explicito limpa a descricao; omitir o campo nao mexe.
+    Nos campos que nao podem ficar vazios (`nome`, `tipo`, `eixoAtuacaoId`),
+    `null` explicito da 422 — antes era ignorado em silencio (revisao do
+    PR #1, S-1-1), e o cliente achava que tinha limpado o campo.
     """
+
+    CAMPOS_NAO_ANULAVEIS: ClassVar[frozenset[str]] = frozenset({"nome", "tipo", "eixo_atuacao_id"})
 
     nome: str | None = Field(default=None, min_length=1, max_length=200)
     tipo: str | None = None
@@ -63,7 +69,14 @@ class AtualizacaoDeProjeto(ModeloDaApi):
     )
 
     @model_validator(mode="after")
-    def _tipo_valido(self) -> "AtualizacaoDeProjeto":
+    def _campos_validos(self) -> "AtualizacaoDeProjeto":
+        nulos = sorted(
+            campo
+            for campo in self.CAMPOS_NAO_ANULAVEIS & self.model_fields_set
+            if getattr(self, campo) is None
+        )
+        if nulos:
+            raise ValueError(f"campo(s) nao aceitam null: {', '.join(nulos)}")
         if self.tipo is not None and self.tipo not in TIPOS:
             raise ValueError(f"tipo deve ser um de {sorted(TIPOS)}")
         return self

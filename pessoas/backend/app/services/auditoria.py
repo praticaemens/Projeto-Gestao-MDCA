@@ -5,7 +5,12 @@ aqui chama commit(): quem chama faz um commit so, cobrindo a escrita de
 negocio e o registro de auditoria.
 
 Vocabulario de `acao` em uso (texto livre por decisao do plano, secao 2.7):
-criar, conceder_papel, revogar_papel, revogar_acesso, reativar_acesso.
+criar, editar, ativar, desativar, conceder_papel, revogar_papel,
+revogar_acesso, reativar_acesso, definir_dias_atividade.
+
+`definir_dias_atividade` e registrada com `entidade="ciclo"` e
+`entidade_id` = id do ciclo (a grade e do ciclo; os ids de `dia_atividade`
+mudam a cada PUT), e detalhe `{"antes": [...], "depois": [...]}`.
 """
 
 from typing import Any

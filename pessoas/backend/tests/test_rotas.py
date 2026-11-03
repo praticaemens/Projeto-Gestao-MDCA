@@ -494,6 +494,51 @@ def test_editar_e_ativo_juntos_geram_duas_auditorias(cliente, db, papeis, projet
     assert acoes == ["editar", "desativar"]
 
 
+def _auditorias_do_projeto(db, projeto_id):
+    db.rollback()
+    return db.execute(
+        text("SELECT count(*) FROM pessoas.log_auditoria WHERE entidade = 'projeto' AND entidade_id = :i"),
+        {"i": projeto_id},
+    ).scalar_one()
+
+
+def test_patch_de_projeto_vazio_devolve_200_sem_auditoria(cliente, db, papeis, projeto_id):
+    resposta = cliente.patch(f"/api/v1/projetos/{projeto_id}", json={}, headers=_cabecalhos(cliente, "ana"))
+    assert resposta.status_code == 200
+    assert resposta.json()["id"] == projeto_id
+    assert _auditorias_do_projeto(db, projeto_id) == 0
+
+
+def test_patch_de_projeto_vazio_em_projeto_inexistente_da_404(cliente, papeis):
+    resposta = cliente.patch("/api/v1/projetos/999999", json={}, headers=_cabecalhos(cliente, "ana"))
+    assert resposta.status_code == 404
+    assert resposta.json()["erro"]["codigo"] == "projeto_nao_encontrado"
+
+
+@pytest.mark.parametrize("campo", ["nome", "tipo", "eixoAtuacaoId"])
+def test_null_explicito_em_campo_nao_anulavel_da_422(cliente, db, papeis, projeto_id, campo):
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}", json={campo: None}, headers=_cabecalhos(cliente, "ana")
+    )
+    assert resposta.status_code == 422
+    db.rollback()
+    assert db.execute(
+        text("SELECT nome FROM pessoas.projeto WHERE id = :i"), {"i": projeto_id}
+    ).scalar_one() == "Reforco escolar"
+    assert _auditorias_do_projeto(db, projeto_id) == 0
+
+
+@pytest.mark.parametrize("conta", ["rafael", "marina"])
+def test_educador_e_psicologo_leem_projetos_e_ciclos(cliente, papeis, ciclo_id, conta):
+    cabecalhos = _cabecalhos(cliente, conta)
+    projetos = cliente.get("/api/v1/projetos", headers=cabecalhos)
+    ciclos = cliente.get("/api/v1/ciclos", headers=cabecalhos)
+    assert projetos.status_code == 200
+    assert projetos.json()["total"] == 1
+    assert ciclos.status_code == 200
+    assert [c["id"] for c in ciclos.json()["itens"]] == [ciclo_id]
+
+
 @pytest.mark.parametrize("conta", ["rafael", "marina"])
 def test_quem_so_le_nao_cria_ciclo(cliente, papeis, projeto_id, conta):
     resposta = cliente.post(
@@ -627,6 +672,23 @@ def test_editar_ciclo_so_data_fim_que_fica_antes_do_inicio_salvo_e_recusada(
     )
     assert resposta.status_code == 400
     assert resposta.json()["erro"]["codigo"] == "ciclo_invalido"
+
+
+def test_editar_ciclo_so_data_inicio_que_passa_do_fim_salvo_e_recusada(
+    cliente, db, papeis, ciclo_id
+):
+    # ciclo_id (fixture): data_inicio=2026-02-01, data_fim=2026-12-15.
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"dataInicio": "2027-01-10"},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "ciclo_invalido"
+    db.rollback()
+    assert str(
+        db.execute(text("SELECT data_inicio FROM pessoas.ciclo WHERE id = :i"), {"i": ciclo_id}).scalar_one()
+    ) == "2026-02-01"
 
 
 def test_editar_ciclo_muda_vagas_e_audita(cliente, db, papeis, ciclo_id):
@@ -780,16 +842,76 @@ def test_grava_grade_de_dias_substitui_a_anterior_e_audita(cliente, db, papeis, 
         ).scalar_one()
         == 2
     )
-    assert (
-        db.execute(
-            text(
-                "SELECT count(*) FROM pessoas.log_auditoria "
-                "WHERE entidade = 'dia_atividade' AND acao = 'editar' AND entidade_id = :i"
-            ),
-            {"i": ciclo_id},
-        ).scalar_one()
-        == 2  # uma auditoria por chamada de PUT, nao por dia da grade
+    detalhes = db.execute(
+        text(
+            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'definir_dias_atividade' AND entidade_id = :i "
+            "ORDER BY id"
+        ),
+        {"i": ciclo_id},
+    ).scalars().all()
+    assert len(detalhes) == 2  # uma auditoria por chamada de PUT, nao por dia da grade
+    assert detalhes[0] == {
+        "antes": [],
+        "depois": [{"dia_semana": 2, "hora_inicio": "14:00:00", "hora_fim": "17:00:00"}],
+    }
+    assert detalhes[1]["antes"] == detalhes[0]["depois"]
+    assert [d["dia_semana"] for d in detalhes[1]["depois"]] == [2, 4]
+    # Nada mais e auditado com a entidade antiga.
+    assert db.execute(
+        text("SELECT count(*) FROM pessoas.log_auditoria WHERE entidade = 'dia_atividade'")
+    ).scalar_one() == 0
+
+
+def _auditorias_da_grade(db, ciclo_id):
+    db.rollback()
+    return db.execute(
+        text(
+            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'ciclo' AND acao = 'definir_dias_atividade' AND entidade_id = :i "
+            "ORDER BY id"
+        ),
+        {"i": ciclo_id},
+    ).scalars().all()
+
+
+def test_grade_identica_a_atual_nao_gera_auditoria(cliente, db, papeis, ciclo_id):
+    grade = {
+        "dias": [
+            {"diaSemana": 4, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+            {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+        ]
+    }
+    cabecalhos = _cabecalhos(cliente, "ana")
+    assert cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", json=grade, headers=cabecalhos).status_code == 200
+    # Mesma grade, em outra ordem: continua sendo a mesma grade.
+    grade["dias"].reverse()
+    repetida = cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", json=grade, headers=cabecalhos)
+    assert repetida.status_code == 200
+    assert len(repetida.json()) == 2
+    assert len(_auditorias_da_grade(db, ciclo_id)) == 1
+
+
+def test_grade_vazia_limpa_a_grade_e_audita_antes_e_depois(cliente, db, papeis, ciclo_id):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={"dias": [{"diaSemana": 3, "horaInicio": "08:00:00", "horaFim": "10:00:00"}]},
+        headers=cabecalhos,
     )
+    vazia = cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", json={"dias": []}, headers=cabecalhos)
+    assert vazia.status_code == 200
+    assert vazia.json() == []
+
+    detalhes = _auditorias_da_grade(db, ciclo_id)
+    assert db.execute(
+        text("SELECT count(*) FROM pessoas.dia_atividade WHERE ciclo_id = :c"), {"c": ciclo_id}
+    ).scalar_one() == 0
+    assert len(detalhes) == 2
+    assert detalhes[1] == {
+        "antes": [{"dia_semana": 3, "hora_inicio": "08:00:00", "hora_fim": "10:00:00"}],
+        "depois": [],
+    }
 
 
 def test_grade_com_dia_fora_do_intervalo_iso_da_422(cliente, papeis, ciclo_id):
