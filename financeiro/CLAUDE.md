@@ -2,7 +2,7 @@
 
 Monorepo com dois módulos independentes: `pessoas/` e `financeiro/` (aqui). Se você chegou da raiz, releia o `CLAUDE.md` de lá primeiro.
 
-> **Este esqueleto foi escrito em 2026-09-30 por quem mantém o módulo `pessoas`**, para o módulo financeiro ter a mesma forma e não precisar reinventar infraestrutura. O domínio — lançamento, rubrica, prestação de contas — é **inteiramente deste time**, e não há nada dele aqui. A stack foi fechada em **FastAPI** em 2026-10-02 (`docs/PADROES_TECNICOS.md` §1).
+> Backend do portal financeiro em FastAPI (`docs/PADROES_TECNICOS.md` §1), construído a partir das telas de `mdca-telas/src/features/financeiro`. O mapa tela → rota está em `docs/API.md` — **mudou o formato de uma resposta, atualize lá e avise o frontend**.
 
 ## Regra de fronteira com o módulo pessoas
 
@@ -14,18 +14,28 @@ Monorepo com dois módulos independentes: `pessoas/` e `financeiro/` (aqui). Se 
 
 - **Nunca commite `.env`, credencial ou dado real.** O `.gitignore` da raiz cobre `.env`; não contorne.
 - **Nunca logue dado pessoal** (nome, e-mail, documento) em log de aplicação. A mensagem de erro do SQLAlchemy carrega os parâmetros do comando — por isso `create_engine(..., hide_parameters=True)` em `app/core/db.py`.
-- **Nenhum endpoint sem autenticação.** Hoje a autenticação deste módulo **não está ligada** e existe só o `/saude`; antes da primeira rota de domínio, resolva a decisão em `docs/PADROES_TECNICOS.md`, seção "Como este módulo autentica".
+- **Nenhum endpoint sem autenticação** (fora `/saude` e `/saude/banco`). Toda rota usa uma das dependências de `app/auth/dependencies.py` (`PodeVer`, `PodeLancar`, `PodePrestacao`, `PodeAdministrar`).
 - **Schema só muda por migration Alembic versionada, revisada em PR.** Nunca editar migration já aplicada; correção vira migration nova.
 - **Migration não roda no servidor de aplicação.** `DATABASE_URL_MIGRATIONS` nunca vai para o Render: é a role dona das tabelas.
 
 ## Onde estão as coisas
 
-- `backend/app/core/` — `config.py` (um `Settings` só, nunca `os.environ` espalhado) e `db.py` (sessão, `Base`, schema).
-- `backend/app/{models,schemas,routers,services}/` — vazios, esperando o domínio deste time.
-- `backend/migrations/` — Alembic já escopado ao schema `financeiro`, sem nenhuma migration ainda.
-- `backend/tests/` — 6 testes do esqueleto, incluindo um que falha se alguém trocar o schema do `MetaData`.
-- `docs/PADROES_TECNICOS.md` — stack, contrato de API compartilhado com o frontend, e as decisões em aberto.
-- `docs/DEPLOY.md` — Render, e o SQL da role de banco deste módulo.
+- `backend/app/core/` — `config.py` (um `Settings` só), `db.py` (sessão, `Base`, schema) e `erros.py` (envelope de erro).
+- `backend/app/auth/` — token de pessoas, papéis e a regra de permissões (`permissoes.py`).
+- `backend/app/models/` — `financeiro.py` (tabelas deste schema), `dominio.py` (vocabulário fechado: status, fontes, formas de pagamento — os mesmos textos da tela) e `pessoas.py` (leitura do contrato, **fora** do `Base`, para o Alembic nunca querer criar tabela em `pessoas`).
+- `backend/app/services/` — regras de lançamento, filtros, painel/prestação de contas, comprovantes e auditoria.
+- `backend/app/routers/` — rotas; `backend/app/schemas/` — formatos de entrada e saída.
+- `backend/migrations/` — Alembic escopado ao schema `financeiro`.
+- `backend/tests/` — suíte contra Postgres local descartável (precisa das migrations dos dois módulos).
+- `backend/scripts/` — `valida_conexao.py` e `semear_demo.py` (dado fictício).
+- `docs/API.md` — mapa tela → rota; `docs/PADROES_TECNICOS.md` — stack e contrato de API; `docs/DEPLOY.md` — Render e role de banco.
+
+## Regras de domínio que não são óbvias
+
+- **Lançamento nunca é apagado de verdade** (`excluido_em`): a tela tem "desfazer" e a auditoria precisa do registro. A `financeiro_app` nem tem `DELETE` nessa tabela.
+- **`log_auditoria` é só inserção**, por GRANT e por gatilho. Toda alteração de lançamento, conta, categoria e acesso grava ali, na mesma transação.
+- **`valor` no banco é sempre positivo**; o sinal vem de `tipo`. A API devolve com sinal porque é assim que a tela soma.
+- **Vocabulário fechado tem CHECK no banco.** Mudou `app/models/dominio.py`, precisa de migration nova.
 
 ## O que copiar do módulo pessoas, e o que não
 

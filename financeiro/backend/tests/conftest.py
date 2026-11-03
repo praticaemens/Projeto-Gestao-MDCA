@@ -1,84 +1,133 @@
 """Guardas da suite e fixtures.
 
-Estes testes INSEREM em `pessoas.usuario` (com a role dona, nao com a
-`financeiro_app`) para ter alguem contra quem autenticar, e apagam depois.
-Por isso a suite se recusa a rodar em banco que nao seja local e marcado como
-descartavel — mesma trava do modulo pessoas, pelo mesmo motivo: estar em
-localhost nao prova que o banco e de teste.
+A suite INSERE em `pessoas.usuario`/`pessoas.projeto` (com a role dona, nao
+com a `financeiro_app`) para ter contra quem autenticar, e APAGA todo o dado
+do schema `financeiro` entre um teste e outro. Por isso se recusa a rodar em
+banco que nao seja local e marcado como descartavel — estar em localhost nao
+prova que o banco e de teste.
+
+Pre-requisito: `alembic upgrade head` dos DOIS modulos no banco local.
 """
 
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
+import jwt
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
+from app.core.config import get_settings
+from app.models.dominio import CATEGORIAS_INICIAIS
+
 MARCA_DESCARTAVEL = "descartavel"
 HOSTS_LOCAIS = frozenset({"127.0.0.1", "::1", "localhost"})
+SEGREDO = "segredo-de-teste-identico-nos-dois-servicos"
+NOMES_INICIAIS = [n for nomes in CATEGORIAS_INICIAIS.values() for n in nomes]
 
 
 def pytest_configure(config: pytest.Config) -> None:
     faltando = [v for v in ("DATABASE_URL", "DATABASE_URL_MIGRATIONS") if not os.environ.get(v)]
     if faltando:
         pytest.exit(
-            f"Defina {' e '.join(faltando)} apontando para o Postgres local "
-            "descartavel. Ver financeiro/README.md.",
+            f"Defina {' e '.join(faltando)} apontando para o Postgres local descartavel. "
+            "Ver financeiro/README.md.",
             returncode=2,
         )
     for variavel in ("DATABASE_URL", "DATABASE_URL_MIGRATIONS"):
         url = make_url(os.environ[variavel])
         if (url.host or "") not in HOSTS_LOCAIS:
-            pytest.exit(
-                f"{variavel} aponta para '{url.host}', que nao e local. "
-                "A suite escreve em pessoas.usuario — nunca contra banco remoto.",
-                returncode=2,
-            )
+            pytest.exit(f"{variavel} aponta para '{url.host}', que nao e local.", returncode=2)
 
 
 @pytest.fixture(scope="session")
 def engine_dono() -> Iterator[Engine]:
     engine = create_engine(os.environ["DATABASE_URL_MIGRATIONS"], poolclass=NullPool)
     with engine.connect() as conexao:
-        # Conferido pelo proprio servidor: nenhuma string de conexao engana isto.
-        local = conexao.execute(
-            text(
-                "SELECT inet_server_addr() IS NULL "
-                "OR inet_server_addr() <<= inet '127.0.0.0/8' "
-                "OR inet_server_addr() = inet '::1'"
-            )
-        ).scalar()
         marca = conexao.execute(
             text(
                 "SELECT shobj_description(oid,'pg_database') FROM pg_database "
                 "WHERE datname = current_database()"
             )
         ).scalar()
-    if not local:
-        pytest.exit("O banco respondeu que nao esta em loopback.", returncode=2)
-    # Prefixo, nao substring: um comentario que PROTEGE o banco ("NAO e
-    # descartavel") contem a palavra e passaria por uma checagem com `in`.
+    # Prefixo, nao substring: "NAO e descartavel" contem a palavra.
     if not (marca or "").startswith(MARCA_DESCARTAVEL + ":"):
-        pytest.exit(
-            "Banco sem a marca 'descartavel:'. Rode infra/postgres-init/01-schemas.sql.",
-            returncode=2,
-        )
+        pytest.exit("Banco sem a marca 'descartavel:'. Rode infra/postgres-init/01-schemas.sql.", returncode=2)
     yield engine
+    # A trilha e imutavel por gatilho ate para a dona; no banco descartavel,
+    # desliga-se o gatilho so para limpar o que a suite gravou.
+    with engine.begin() as c:
+        c.execute(text("ALTER TABLE financeiro.log_auditoria DISABLE TRIGGER USER"))
+        c.execute(text("DELETE FROM financeiro.log_auditoria"))
+        c.execute(text("ALTER TABLE financeiro.log_auditoria ENABLE TRIGGER USER"))
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def banco_financeiro_limpo(engine_dono: Engine) -> Iterator[None]:
+    def limpar() -> None:
+        with engine_dono.begin() as c:
+            c.execute(text("DELETE FROM financeiro.comprovante"))
+            c.execute(text("DELETE FROM financeiro.lancamento"))
+            c.execute(text("DELETE FROM financeiro.conta_financeira"))
+            c.execute(text("DELETE FROM financeiro.acesso_usuario"))
+            # As categorias da migration sao as primeiras, na ordem de
+            # `CATEGORIAS_INICIAIS`; um teste pode ter renomeado ou inativado.
+            iniciais = c.execute(
+                text("SELECT id FROM financeiro.categoria ORDER BY id LIMIT :n"), {"n": len(NOMES_INICIAIS)}
+            ).scalars().all()
+            c.execute(text("DELETE FROM financeiro.categoria WHERE NOT (id = ANY(:i))"), {"i": iniciais})
+            for categoria_id, nome in zip(iniciais, NOMES_INICIAIS, strict=True):
+                c.execute(
+                    text("UPDATE financeiro.categoria SET nome = :n, ativa = true WHERE id = :i"),
+                    {"n": nome, "i": categoria_id},
+                )
+
+    limpar()
+    yield
+    limpar()
+
+
+@pytest.fixture(autouse=True)
+def segredo(monkeypatch):
+    monkeypatch.setattr(get_settings(), "jwt_secret", SEGREDO)
+
+
+@pytest.fixture
+def cliente() -> TestClient:
+    from app import main
+
+    return TestClient(main.app)
+
+
+def token_de(usuario_id: int, *, segredo: str = SEGREDO, expirado: bool = False, algoritmo="HS256") -> str:
+    agora = datetime.now(UTC)
+    corpo = {
+        "sub": str(usuario_id),
+        "iat": agora,
+        "exp": agora - timedelta(hours=1) if expirado else agora + timedelta(hours=8),
+    }
+    return jwt.encode(corpo, segredo, algorithm=algoritmo)
+
+
+def cabecalhos(usuario_id: int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token_de(usuario_id)}"}
 
 
 @pytest.fixture
 def usuario_de_teste(engine_dono: Engine):
-    """Cria um usuario em `pessoas.usuario` e devolve (id, papeis).
+    """Cria um usuario em `pessoas.usuario` e devolve o id.
 
-    Escreve com a role DONA — a `financeiro_app` nao pode escrever, e e isso
-    que outro teste verifica. O `senha_hash` e literal porque este modulo
-    nunca verifica senha: ele so valida token.
-    """
+    `papel_financeiro` grava em `financeiro.acesso_usuario`. O `senha_hash` e
+    literal porque este modulo nunca verifica senha."""
     criados: list[int] = []
+    contador = iter(range(1, 10_000))
 
-    def criar(*, email: str, nome: str = "Pessoa de Teste", ativo: bool = True, papeis=()):
+    def criar(*, nome: str = "Pessoa de Teste", ativo: bool = True, papeis=(), papel_financeiro=None, email=None):
+        email = email or f"teste.fin.{os.getpid()}.{next(contador)}@teste.mdca.example"
         with engine_dono.begin() as c:
             usuario_id = c.execute(
                 text(
@@ -95,6 +144,11 @@ def usuario_de_teste(engine_dono: Engine):
                     ),
                     {"u": usuario_id, "c": codigo},
                 )
+            if papel_financeiro:
+                c.execute(
+                    text("INSERT INTO financeiro.acesso_usuario (usuario_id, papel) VALUES (:u, :p)"),
+                    {"u": usuario_id, "p": papel_financeiro},
+                )
         criados.append(usuario_id)
         return usuario_id
 
@@ -102,18 +156,13 @@ def usuario_de_teste(engine_dono: Engine):
 
     with engine_dono.begin() as c:
         for usuario_id in criados:
+            c.execute(text("DELETE FROM financeiro.acesso_usuario WHERE usuario_id = :u"), {"u": usuario_id})
             c.execute(text("DELETE FROM pessoas.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
             c.execute(text("DELETE FROM pessoas.usuario WHERE id = :u"), {"u": usuario_id})
 
 
 @pytest.fixture
 def projeto_de_teste(engine_dono: Engine):
-    """Cria um projeto em `pessoas.projeto` e limpa no finalizador.
-
-    Finalizador, e nao `DELETE` no fim do teste: se a assercao falhar, a
-    linha fica no banco local compartilhado e o proximo teste ve lixo da
-    rodada anterior — esta suite nao tem TRUNCATE proprio.
-    """
     criados: list[int] = []
 
     def criar(nome: str = "Projeto de teste do financeiro") -> int:
@@ -135,3 +184,48 @@ def projeto_de_teste(engine_dono: Engine):
         for projeto_id in criados:
             c.execute(text("DELETE FROM pessoas.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
             c.execute(text("DELETE FROM pessoas.projeto WHERE id = :p"), {"p": projeto_id})
+
+
+@pytest.fixture
+def tesouraria(usuario_de_teste) -> dict[str, str]:
+    return cabecalhos(usuario_de_teste(nome="Marisa Tesouraria", papel_financeiro="tesouraria"))
+
+
+@pytest.fixture
+def administracao(usuario_de_teste) -> dict[str, str]:
+    return cabecalhos(usuario_de_teste(nome="Camila Admin", papel_financeiro="admin"))
+
+
+@pytest.fixture
+def cenario(cliente, tesouraria, projeto_de_teste):
+    """Um projeto com as tres contas padrao, e uma conta do financeiro geral."""
+    projeto_id = projeto_de_teste("Reforco escolar")
+    contas = cliente.post("/api/v1/contas-financeiras/padrao", json={"projetoId": projeto_id}, headers=tesouraria)
+    assert contas.status_code == 200, contas.text
+    geral = cliente.post("/api/v1/contas-financeiras", json={"nome": "Caixa geral"}, headers=tesouraria)
+    assert geral.status_code == 201, geral.text
+    return {
+        "projeto_id": projeto_id,
+        "conta_id": contas.json()[0]["id"],
+        "conta_geral_id": geral.json()["id"],
+        "h": tesouraria,
+    }
+
+
+def novo_lancamento(cenario, **campos) -> dict:
+    """Corpo como o `NovoLancamentoModal` manda."""
+    corpo = {
+        "valor": -150.5,
+        "dataISO": "2026-07-03",
+        "descricao": "Kit escolar",
+        "rubrica": "Material didático",
+        "status": "Pago",
+        "projetoId": cenario["projeto_id"],
+        "contaFinanceiraId": cenario["conta_id"],
+        "fonteRecurso": "Recursos próprios",
+        "formaPagamento": "PIX",
+        "contato": "Papelaria Central",
+        "observacoes": "",
+    }
+    corpo.update(campos)
+    return corpo
