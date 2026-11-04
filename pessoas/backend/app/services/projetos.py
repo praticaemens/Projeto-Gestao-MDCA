@@ -11,7 +11,7 @@ no banco, inclusive anos depois. Por isso nao existe funcao de exclusao aqui
 import enum
 from datetime import date, time
 
-from sqlalchemy import Date, cast, delete, func, select
+from sqlalchemy import Date, cast, delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.models.ciclo import Ciclo
@@ -53,9 +53,11 @@ class ResponsavelInvalido(Exception):
 
 
 class CicloEncerrado(Exception):
-    """Ciclo encerrado e somente leitura (US-06; CONTRATO-PROJETO-CICLO.md):
-    o financeiro usa `encerrado` como gatilho da prestacao de contas, entao
-    o que estava la no encerramento nao muda mais por aqui."""
+    """Ciclo encerrado e somente leitura (US-06; linha de 2026-10-29 do
+    CONTRATO-PROJETO-CICLO.md). Hipotese, nao regra do contrato: SE a
+    resposta a pergunta em aberto #5 dele for que o financeiro usa
+    `encerrado` como gatilho da prestacao de contas, o que estava la no
+    encerramento nao pode mudar por aqui. Ver P-13 no contrato."""
 
 
 class RenovacaoInvalida(Exception):
@@ -94,8 +96,17 @@ TRANSICOES_DE_STATUS: dict[str, frozenset[str]] = {
 
 def _conferir_responsavel(db: Session, usuario_id: int) -> None:
     """Responsavel tem de ser uma conta que existe e esta ativa: projeto com
-    responsavel desligado e pendencia de renovacao que ninguem ve."""
-    usuario = db.get(Usuario, usuario_id)
+    responsavel desligado e pendencia de renovacao que ninguem ve. Qualquer
+    papel serve — provisorio ate a P-5 da spec 002.
+
+    `FOR SHARE` (revisao do PR #12, D-12-4): sem trava, uma desativacao da
+    conta que commita entre esta leitura e o commit do projeto deixaria o
+    projeto nascer com responsavel inativo. Com ela, a desativacao (UPDATE
+    na linha) espera este commit — ou, se commitou antes, esta leitura ja
+    ve a conta inativa."""
+    usuario = db.execute(
+        select(Usuario).where(Usuario.id == usuario_id).with_for_update(read=True)
+    ).scalar_one_or_none()
     if usuario is None or not usuario.ativo:
         raise ResponsavelInvalido(
             f"Usuario {usuario_id} nao existe ou esta inativo; nao pode ser responsavel."
@@ -179,6 +190,7 @@ def atualizar_dados(
         projeto.eixo_atuacao_id = eixo_atuacao_id
         mudancas["eixo_atuacao_id"] = eixo_atuacao_id
     if responsavel_id is not None and responsavel_id != projeto.responsavel_id:
+        mudancas["responsavel_id_anterior"] = projeto.responsavel_id
         projeto.responsavel_id = responsavel_id
         mudancas["responsavel_id"] = responsavel_id
     if descricao is not NAO_ENVIADO and descricao != projeto.descricao:
@@ -246,13 +258,19 @@ def criar_ciclo(
         raise ProjetoNaoEncontrado(f"Projeto {projeto_id} nao existe.")
 
     if renovacao_de_ciclo_id is not None:
-        # FOR UPDATE: duas renovacoes simultaneas do mesmo ciclo passariam as
-        # duas pela conferencia de "ja renovado" abaixo. O indice UNIQUE da
-        # 0008 barraria a segunda, mas com IntegrityError cru (500).
+        # FOR UPDATE no anterior serializa duas renovacoes simultaneas do
+        # mesmo ciclo: a segunda espera aqui ate a primeira commitar.
         # `populate_existing`: se o ciclo ja estava na sessao (renovar_ciclo o
         # carrega antes), sem isso o SELECT trava a linha mas devolve o objeto
-        # antigo do identity map — e a conferencia olharia o estado de antes
-        # da espera.
+        # antigo do identity map, com o `status` de antes da espera.
+        #
+        # O lock SOZINHO nao basta para "ja renovado": a renovacao da outra
+        # transacao nao altera esta linha, ela INSERE outra apontando para
+        # ela, e um SELECT ... FOR UPDATE que esperou devolve as colunas (e o
+        # EXISTS de `foi_renovado`) do snapshot tirado ANTES da espera. Por
+        # isso a conferencia e um statement separado, logo abaixo, depois do
+        # lock — em READ COMMITTED, statement novo e snapshot novo, que ja
+        # enxerga o commit de quem segurava o lock (revisao do PR #12, B-12-2).
         anterior = db.execute(
             select(Ciclo)
             .where(Ciclo.id == renovacao_de_ciclo_id)
@@ -268,13 +286,18 @@ def criar_ciclo(
             raise CicloInvalido(
                 "O ciclo de renovacao precisa pertencer ao mesmo projeto."
             )
-        # US-07: renova-se um ciclo encerrado, e uma vez so.
+        # US-07: renova-se um ciclo encerrado (provisorio ate a P-7), e uma
+        # vez so (provisorio ate a P-6 — regra so aqui, sem indice no banco,
+        # para ser facil de desfazer).
         if anterior.status != "encerrado":
             raise RenovacaoInvalida(
                 f"So um ciclo encerrado pode ser renovado (o ciclo {anterior.id} "
                 f"esta '{anterior.status}')."
             )
-        if anterior.foi_renovado:
+        ja_renovado = db.scalar(
+            select(exists().where(Ciclo.renovacao_de_ciclo_id == renovacao_de_ciclo_id))
+        )
+        if ja_renovado:
             raise RenovacaoInvalida(f"O ciclo {anterior.id} ja foi renovado.")
 
     ciclo = Ciclo(
@@ -345,28 +368,32 @@ def hoje_na_operacao(db: Session) -> date:
     """Data de hoje no fuso da MDCA, pelo relogio do banco — a mesma para a
     rotina e para quem conferir depois, sem depender do fuso da maquina."""
     hoje = db.scalar(select(cast(func.timezone(FUSO_DA_OPERACAO, func.now()), Date)))
-    assert hoje is not None
+    # `if`, nao `assert`: com `python -O` o assert some (revisao, S-12-5).
+    if hoje is None:
+        raise RuntimeError("O banco nao devolveu a data de hoje.")
     return hoje
 
 
 def encerrar_ciclos_vencidos(db: Session, *, hoje: date | None = None) -> list[int]:
-    """US-06: todo ciclo nao encerrado cuja `data_fim` ja passou vira
-    `encerrado`. Devolve os ids encerrados.
+    """US-06: todo ciclo `em_execucao` cuja `data_fim` ja passou vira
+    `encerrado`. Devolve os ids encerrados. Acao de sistema (`usuario_id`
+    NULL na auditoria, acao `encerrar`).
 
-    E acao de sistema (`usuario_id` NULL na auditoria, acao `encerrar`) e,
-    de proposito, NAO passa pela maquina de estados do PATCH: um ciclo que
-    ficou em `planejado` ate depois do fim tambem acabou. O que a maquina
-    proibe e o operador pular etapa a mao.
+    So `em_execucao` — provisorio ate a P-9 da spec 002: um `planejado`
+    vencido nunca aconteceu, e se o financeiro ler `encerrado` como gatilho
+    da prestacao de contas (pergunta #5 do contrato), encerra-lo dispararia
+    prestacao de algo que nao rodou. Ele fica como esta ate a MDCA responder.
 
     `data_fim` e o ultimo dia de atividade, entao encerra no dia SEGUINTE
-    (`data_fim < hoje`). `FOR UPDATE` para nao brigar com um PATCH do mesmo
-    ciclo rodando ao mesmo tempo.
+    (`data_fim < hoje`, no fuso da MDCA) — provisorio ate a P-16. `FOR
+    UPDATE` para nao brigar com um PATCH do mesmo ciclo rodando ao mesmo
+    tempo.
     """
     if hoje is None:
         hoje = hoje_na_operacao(db)
     vencidos = db.scalars(
         select(Ciclo)
-        .where(Ciclo.status != "encerrado", Ciclo.data_fim < hoje)
+        .where(Ciclo.status == "em_execucao", Ciclo.data_fim < hoje)
         .order_by(Ciclo.id)
         .with_for_update()
     ).all()

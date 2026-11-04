@@ -45,15 +45,9 @@ class Ciclo(Base):
         CheckConstraint("renovacao_de_ciclo_id <> id", name="renovacao"),
         Index("ix_ciclo_projeto_id", "projeto_id"),
         Index("ix_ciclo_status", "status"),
-        # RN04/US-07: um ciclo e renovado no maximo uma vez — a continuidade
-        # e uma cadeia, nao uma arvore. Indice parcial: NULL (ciclo que nao
-        # renova ninguem) pode repetir a vontade.
-        Index(
-            "uq_ciclo_renovacao_de_ciclo_id",
-            "renovacao_de_ciclo_id",
-            unique=True,
-            postgresql_where=text("renovacao_de_ciclo_id IS NOT NULL"),
-        ),
+        # "Renovado no maximo uma vez" (US-07) NAO tem indice unico aqui de
+        # proposito: e provisorio ate a P-6 da spec 002, e fica so no servico
+        # (`services/projetos.py::criar_ciclo`), facil de desfazer.
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

@@ -13,10 +13,17 @@
 | Segredo | Onde se troca | Quem mais usa |
 |---|---|---|
 | Senha da role `postgres` (`DATABASE_URL_MIGRATIONS`) | Painel do Supabase → Settings → Database → Reset database password | **O time do financeiro também** |
-| Senha da role `pessoas_app` (`DATABASE_URL`) | SQL, neste runbook | Só a nossa aplicação |
+| Senha da role `pessoas_app` (`DATABASE_URL`) | SQL, neste runbook | Só a nossa aplicação — **e o segredo `PESSOAS_DATABASE_URL` do GitHub** (abaixo) |
 | `JWT_SECRET` | Só no `.env` | Ninguém — é nosso |
 
 A senha da `pessoas_backup` entra na mesma lista quando o backup for ligado (`BACKUP.md`).
+
+**`PESSOAS_DATABASE_URL` — segundo lugar onde mora a credencial de `pessoas_app`.** É um segredo do environment `pessoas-rotinas` no GitHub (Settings → Environments → `pessoas-rotinas`), usado pelo workflow `.github/workflows/pessoas-encerra-ciclos.yml` (encerramento diário de ciclos, US-06). Contém a mesma `DATABASE_URL` de runtime do Render, role `pessoas_app`. Consequências:
+
+- **Na rotação**, depois do passo 4, atualize também esse segredo com a URL nova. Se esquecer, a rotina diária falha a partir do dia seguinte (o workflow abre uma issue).
+- **Quem tem admin no repositório ou no environment** consegue usar essa credencial (num workflow alterado). Entra na conta de "quem sai do time".
+- O segredo **nunca** pode ser a URL da role `postgres`/dona: o script de encerramento confere `SELECT current_user` e sai com erro se não for `pessoas_app`, mas a regra é não colocar.
+- Quando `pessoas_app` passar a ler dado de criança (spec 004), vale reavaliar uma role dedicada à rotina, só com `SELECT` e `UPDATE (status)` em `ciclo` e `INSERT` em `log_auditoria` (revisão do PR #12, D-12-3). Não foi feito: é mudança de modelo de privilégio, fica para decidir com o time.
 
 **O que NÃO precisa rotacionar:** a *publishable key* do Supabase é pública por definição (vai no bundle do frontend). Se o que vazou incluir a **secret key / service_role**, ela precisa ser rotacionada no painel — e aí avise o financeiro também.
 

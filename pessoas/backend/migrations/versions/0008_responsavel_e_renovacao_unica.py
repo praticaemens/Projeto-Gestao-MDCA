@@ -1,23 +1,27 @@
-"""responsavel do projeto e renovacao unica de ciclo (US-05, US-07)
+"""responsavel do projeto (US-05)
 
-Duas mudancas, ambas aditivas:
+Uma mudanca, aditiva:
 
-1. **`projeto.responsavel_id`** (US-05): FK para `usuario`, quem responde
-   pelo projeto — e quem ve a pendencia de renovacao quando um ciclo encerra
-   (US-06). NULLABLE no banco so por causa dos projetos que ja existem; a API
-   exige o campo na criacao. Entra no GRANT de INSERT/UPDATE de `pessoas_app`
-   (privilegio por coluna, mesmo padrao da 0006).
+**`projeto.responsavel_id`** (US-05): FK para `usuario`, quem responde pelo
+projeto — e quem ve a pendencia de renovacao quando um ciclo encerra
+(US-06). NULLABLE no banco so por causa dos projetos que ja existem; a API
+exige o campo na criacao. Entra no GRANT de INSERT/UPDATE de `pessoas_app`
+(privilegio por coluna, mesmo padrao da 0006).
 
-   **Afeta o financeiro:** `financeiro_app` tem `SELECT` na tabela `projeto`
-   inteira (0007), entao passa a ver a coluna nova. E so um id de usuario —
-   eles ja leem `usuario.id/nome` para autenticar. Registrado no
-   `CONTRATO-PROJETO-CICLO.md`, "Historico de mudancas".
+**Afeta o financeiro:** `financeiro_app` tem `SELECT` na tabela `projeto`
+inteira (0007), entao passa a ver a coluna nova. E so um id de usuario —
+eles ja leem `usuario.id/nome` para autenticar. Registrado no
+`CONTRATO-PROJETO-CICLO.md`, "Historico de mudancas".
 
-2. **`uq_ciclo_renovacao_de_ciclo_id`** (US-07): indice UNIQUE parcial —
-   cada ciclo e renovado no maximo uma vez. O servico ja confere isso com
-   `FOR UPDATE`; o indice e a garantia que sobrevive a um bug no servico.
-   Se ja houver dois ciclos renovando o mesmo ciclo, o `upgrade` falha —
-   e o certo: alguem precisa decidir qual dos dois e a continuacao.
+**Ordem de deploy:** esta migration tem de ser aplicada em producao ANTES
+do deploy do codigo que mapeia `responsavel_id` — sem a coluna, todo SELECT
+de `Projeto` da 500 (`pessoas/docs/DEPLOY.md`).
+
+A primeira versao desta migration tambem criava o indice UNIQUE parcial
+`uq_ciclo_renovacao_de_ciclo_id` ("cada ciclo e renovado no maximo uma
+vez"). Saiu na revisao do PR #12 (D-12-1): a regra e provisoria (pergunta
+P-6 da spec 002) e fica so no servico, facil de desfazer. O nome do arquivo
+ficou como estava.
 
 Revision ID: 0008
 Revises: 0007
@@ -56,18 +60,8 @@ def upgrade() -> None:
         f"ON {SCHEMA}.projeto TO pessoas_app"
     )
 
-    op.create_index(
-        "uq_ciclo_renovacao_de_ciclo_id",
-        "ciclo",
-        ["renovacao_de_ciclo_id"],
-        unique=True,
-        schema=SCHEMA,
-        postgresql_where=sa.text("renovacao_de_ciclo_id IS NOT NULL"),
-    )
-
 
 def downgrade() -> None:
-    op.drop_index("uq_ciclo_renovacao_de_ciclo_id", table_name="ciclo", schema=SCHEMA)
     op.execute(
         f"REVOKE INSERT (responsavel_id), UPDATE (responsavel_id) "
         f"ON {SCHEMA}.projeto FROM pessoas_app"

@@ -464,6 +464,21 @@ def main() -> int:
             "horario_funcionamento = horario_funcionamento WHERE false",
         )
 
+        # Escritas por coluna que a spec 002 precisa (migrations 0006 e 0008).
+        # Asserção positiva no catalogo: sem ela, um GRANT que some da 0008
+        # (ou um REVOKE manual) so aparece como 500 no PATCH de responsavel,
+        # ou como a rotina diaria falhando todo dia — revisao do PR #12, D-12-5.
+        for tabela, coluna, privilegio in (
+            ("projeto", "responsavel_id", "INSERT"),
+            ("projeto", "responsavel_id", "UPDATE"),
+            ("ciclo", "status", "UPDATE"),
+        ):
+            tem = conn.execute(
+                text("SELECT has_column_privilege('pessoas_app', :t, :c, :p)"),
+                {"t": f"pessoas.{tabela}", "c": coluna, "p": privilegio},
+            ).scalar()
+            placar.marca(bool(tem), f"pessoas_app tem {privilegio} em {tabela}.{coluna}")
+
         # Papeis sao lista fechada (docs/PERSONAS.md) — so migration altera
         negar("INSERT em papel", "INSERT INTO pessoas.papel DEFAULT VALUES")
         negar("UPDATE em papel", "UPDATE pessoas.papel SET codigo = codigo WHERE false")

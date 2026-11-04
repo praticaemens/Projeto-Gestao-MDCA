@@ -401,7 +401,64 @@ def test_trocar_responsavel_do_projeto_audita(cliente, db, papeis, projeto_id):
         ),
         {"i": projeto_id},
     ).scalar_one()
-    assert detalhes == {"responsavel_id": papeis["educador"].id}
+    # projeto_id (fixture) e legado: nasceu sem responsavel.
+    assert detalhes == {"responsavel_id_anterior": None, "responsavel_id": papeis["educador"].id}
+
+    segunda = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"responsavelId": papeis["coordenacao"].id},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert segunda.status_code == 200
+    db.rollback()
+    ultima = db.execute(
+        text(
+            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "WHERE entidade = 'projeto' AND acao = 'editar' AND entidade_id = :i "
+            "ORDER BY id DESC LIMIT 1"
+        ),
+        {"i": projeto_id},
+    ).scalar_one()
+    assert ultima == {
+        "responsavel_id_anterior": papeis["educador"].id,
+        "responsavel_id": papeis["coordenacao"].id,
+    }
+
+
+def test_trocar_responsavel_por_conta_inativa_da_400(cliente, db, papeis, projeto_id):
+    db.execute(
+        text("UPDATE pessoas.usuario SET ativo = false WHERE id = :i"), {"i": papeis["educador"].id}
+    )
+    db.commit()
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"responsavelId": papeis["educador"].id},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"]["codigo"] == "responsavel_invalido"
+    db.rollback()
+    assert db.execute(
+        text("SELECT responsavel_id FROM pessoas.projeto WHERE id = :i"), {"i": projeto_id}
+    ).scalar_one() is None
+
+
+def test_responsavel_null_explicito_da_422(cliente, db, papeis, projeto_id):
+    db.execute(
+        text("UPDATE pessoas.projeto SET responsavel_id = :r WHERE id = :p"),
+        {"r": papeis["coordenacao"].id, "p": projeto_id},
+    )
+    db.commit()
+    resposta = cliente.patch(
+        f"/api/v1/projetos/{projeto_id}",
+        json={"responsavelId": None},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 422
+    db.rollback()
+    assert db.execute(
+        text("SELECT responsavel_id FROM pessoas.projeto WHERE id = :i"), {"i": projeto_id}
+    ).scalar_one() == papeis["coordenacao"].id
 
 
 def test_trocar_responsavel_por_conta_inexistente_da_400(cliente, papeis, projeto_id):
@@ -1085,7 +1142,7 @@ def _novo_ciclo(db, projeto_id, inicio, fim, status="planejado", renova=None):
     return novo
 
 
-def test_encerramento_automatico_so_pega_quem_passou_da_data_fim(db, projeto_id):
+def test_encerramento_automatico_so_pega_em_execucao_que_passou_da_data_fim(db, projeto_id):
     from datetime import date
 
     from app.services import projetos
@@ -1097,7 +1154,7 @@ def test_encerramento_automatico_so_pega_quem_passou_da_data_fim(db, projeto_id)
 
     encerrados = projetos.encerrar_ciclos_vencidos(db, hoje=date(2026, 6, 10))
     db.commit()
-    assert encerrados == [vencido_em_execucao, vencido_planejado]
+    assert encerrados == [vencido_em_execucao]
 
     status = dict(
         db.execute(
@@ -1106,6 +1163,8 @@ def test_encerramento_automatico_so_pega_quem_passou_da_data_fim(db, projeto_id)
     )
     assert status[termina_hoje] == "em_execucao"  # data_fim e o ultimo dia: ainda vale
     assert status[ja_encerrado] == "encerrado"
+    # Provisorio ate a P-9 da spec 002: `planejado` vencido nao e encerrado.
+    assert status[vencido_planejado] == "planejado"
 
     auditoria = db.execute(
         text(
@@ -1113,10 +1172,7 @@ def test_encerramento_automatico_so_pega_quem_passou_da_data_fim(db, projeto_id)
             "WHERE entidade = 'ciclo' AND acao = 'encerrar' ORDER BY entidade_id"
         )
     ).all()
-    assert [(a.entidade_id, a.usuario_id) for a in auditoria] == [
-        (vencido_em_execucao, None),
-        (vencido_planejado, None),
-    ]
+    assert [(a.entidade_id, a.usuario_id) for a in auditoria] == [(vencido_em_execucao, None)]
     assert auditoria[0].detalhes_json["status_anterior"] == "em_execucao"
 
     # Idempotente: a segunda rodada no mesmo dia nao encontra nada.
@@ -1320,3 +1376,147 @@ def test_historico_de_projeto_inexistente_da_404(cliente, papeis):
         "/api/v1/projetos/999999/ciclos", headers=_cabecalhos(cliente, "rafael")
     )
     assert resposta.status_code == 404
+
+
+def test_historico_desempata_mesmo_inicio_pelo_id(cliente, db, papeis, projeto_id):
+    primeiro = _novo_ciclo(db, projeto_id, "2026-02-01", "2026-06-30")
+    segundo = _novo_ciclo(db, projeto_id, "2026-02-01", "2026-12-15")
+    anterior = _novo_ciclo(db, projeto_id, "2025-02-01", "2025-12-15", "encerrado")
+
+    resposta = cliente.get(
+        f"/api/v1/projetos/{projeto_id}/ciclos", headers=_cabecalhos(cliente, "ana")
+    )
+    assert [c["id"] for c in resposta.json()] == [anterior, primeiro, segundo]
+
+
+# ------------------------------------- revisao do PR #12: pendencia e filtros
+def test_pendencia_em_projeto_legado_sem_responsavel(cliente, db, papeis, projeto_id):
+    # projeto_id (fixture) tem responsavel_id NULL, como os anteriores a 0008.
+    pendente = _novo_ciclo(db, projeto_id, "2025-02-01", "2025-12-15", "encerrado")
+    cabecalhos = _cabecalhos(cliente, "ana")
+
+    todos = cliente.get("/api/v1/ciclos?pendente_renovacao=true", headers=cabecalhos).json()
+    assert [(c["id"], c["pendenteRenovacao"]) for c in todos["itens"]] == [(pendente, True)]
+
+    # Sem responsavel, a pendencia nao aparece no filtro de ninguem (P-12).
+    de_alguem = cliente.get(
+        f"/api/v1/ciclos?pendente_renovacao=true&responsavel_id={papeis['coordenacao'].id}",
+        headers=cabecalhos,
+    ).json()
+    assert de_alguem["total"] == 0
+
+
+def test_lista_de_ciclos_sem_pendencia(cliente, db, papeis, projeto_id):
+    renovado = _novo_ciclo(db, projeto_id, "2024-02-01", "2024-12-15", "encerrado")
+    continuacao = _novo_ciclo(db, projeto_id, "2025-02-01", "2025-12-15", "em_execucao", renova=renovado)
+    planejado = _novo_ciclo(db, projeto_id, "2026-02-01", "2026-12-15")
+    _novo_ciclo(db, projeto_id, "2023-02-01", "2023-12-15", "encerrado")  # pendente
+
+    resposta = cliente.get(
+        "/api/v1/ciclos?pendente_renovacao=false", headers=_cabecalhos(cliente, "rafael")
+    ).json()
+    assert sorted(c["id"] for c in resposta["itens"]) == sorted([renovado, continuacao, planejado])
+    assert not any(c["pendenteRenovacao"] for c in resposta["itens"])
+
+
+# ------------------------------------- revisao do PR #12: guarda do script
+def test_script_de_encerramento_recusa_role_que_nao_e_pessoas_app(db, projeto_id, monkeypatch, capsys):
+    import os
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import NullPool
+
+    from app.core import db as modulo_db
+    from scripts import encerra_ciclos_vencidos
+
+    vencido = _novo_ciclo(db, projeto_id, "2020-02-01", "2020-12-15", "em_execucao")
+    # A URL da role DONA das tabelas: exatamente o que o script deve recusar.
+    engine_dono = create_engine(os.environ["DATABASE_URL_MIGRATIONS"], poolclass=NullPool)
+    monkeypatch.setattr(modulo_db, "SessionLocal", sessionmaker(bind=engine_dono))
+    try:
+        assert encerra_ciclos_vencidos.main([]) == 1
+    finally:
+        engine_dono.dispose()
+
+    erro = capsys.readouterr().err
+    assert "so roda como 'pessoas_app'" in erro
+    assert "dono_dev" not in erro and "postgresql" not in erro  # nunca a URL
+    db.rollback()
+    assert db.execute(
+        text("SELECT status FROM pessoas.ciclo WHERE id = :i"), {"i": vencido}
+    ).scalar_one() == "em_execucao"
+    assert db.execute(
+        text("SELECT count(*) FROM pessoas.log_auditoria WHERE acao = 'encerrar'")
+    ).scalar_one() == 0
+
+
+# ------------------------------------- revisao do PR #12: B-12-2, concorrencia real
+def test_renovacao_concorrente_do_mesmo_ciclo_da_renovacao_invalida_nunca_duas(db, papeis, ciclo_id):
+    """Duas sessoes reais: a 1a trava o ciclo anterior e renova; a 2a tenta
+    renovar o mesmo ciclo e fica BLOQUEADA no FOR UPDATE; a 1a commita; a 2a
+    tem de terminar em RenovacaoInvalida — nunca criar uma segunda renovacao
+    (sem indice unico, o `foi_renovado` lido junto com o lock a deixaria
+    passar) nem estourar IntegrityError."""
+    import threading
+    import time
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.models.ciclo import Ciclo
+    from app.services import projetos
+
+    _encerrar(db, ciclo_id)
+    autor = papeis["coordenacao"].id
+    dados = {"ano": 2027, "data_inicio": date(2027, 2, 1), "data_fim": date(2027, 12, 15), "vagas": 25}
+    resultado: dict[str, object] = {}
+
+    def segunda_renovacao() -> None:
+        sessao = SessionLocal()
+        try:
+            projetos.renovar_ciclo(sessao, autor_id=autor, ciclo_id=ciclo_id, **dados)
+            sessao.commit()
+            resultado["fim"] = "renovou"
+        except Exception as erro:  # noqa: BLE001 — o tipo e o que o teste confere
+            sessao.rollback()
+            resultado["fim"] = erro
+        finally:
+            sessao.close()
+
+    primeira = SessionLocal()
+    try:
+        primeira.execute(select(Ciclo).where(Ciclo.id == ciclo_id).with_for_update()).one()
+        thread = threading.Thread(target=segunda_renovacao)
+        thread.start()
+
+        # Barreira: so segue quando a 2a sessao estiver de fato esperando lock.
+        limite = time.monotonic() + 10
+        while True:
+            db.rollback()
+            esperando = db.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+            if esperando:
+                break
+            assert time.monotonic() < limite, "a 2a sessao nunca chegou a esperar o lock"
+            time.sleep(0.05)
+
+        projetos.renovar_ciclo(primeira, autor_id=autor, ciclo_id=ciclo_id, **dados)
+        primeira.commit()
+    finally:
+        primeira.close()
+
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert isinstance(resultado["fim"], projetos.RenovacaoInvalida), resultado["fim"]
+
+    db.rollback()
+    assert db.execute(
+        text("SELECT count(*) FROM pessoas.ciclo WHERE renovacao_de_ciclo_id = :c"),
+        {"c": ciclo_id},
+    ).scalar_one() == 1

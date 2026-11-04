@@ -3,6 +3,8 @@
 # PESSOAS_DATABASE_URL (a DATABASE_URL de runtime, role pessoas_app) e a
 # variavel de repositorio PESSOAS_ENCERRAMENTO_ATIVO=true. Mesmo criterio do
 # backup: workflow agendado sem segredo falharia todo dia em silencio.
+# O segredo esta documentado em pessoas/docs/RUNBOOK_ROTACAO.md: rotacionar a
+# senha de pessoas_app exige atualiza-lo aqui tambem.
 name: pessoas — encerra ciclos vencidos
 
 on:
@@ -10,11 +12,10 @@ on:
     - cron: "15 3 * * *" # 00:15 em Brasilia: o dia anterior ja terminou
   workflow_dispatch:
 
-permissions:
-  contents: read
-  # Para abrir issue quando falhar: notificacao de workflow agendado vai so
-  # para quem criou/editou o cron.
-  issues: write
+# Nada por padrao: cada job declara so o que precisa (revisao do PR #12,
+# D-12-3). O job que instala dependencias e toca o banco nao tem escrita no
+# repositorio; so o job de aviso, que nao instala nada, pode abrir issue.
+permissions: {}
 
 concurrency:
   group: pessoas-encerra-ciclos
@@ -26,6 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pessoas-rotinas
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: pessoas/backend
@@ -48,6 +51,9 @@ jobs:
           # A config exige ENVIRONMENT e JWT_SECRET, mas so a API os usa: o
           # script nao emite nem valida token. Segredo descartavel, gerado
           # aqui, para nao espalhar o JWT_SECRET real por mais um lugar.
+          # Com `staging`, a guarda de config.py contra a role dona nao roda:
+          # o proprio script confere `current_user` e sai se nao for
+          # pessoas_app.
           ENVIRONMENT: staging
           MDCA_IGNORAR_ENV_FILE: "1"
         run: |
@@ -58,8 +64,15 @@ jobs:
           export JWT_SECRET
           python -m scripts.encerra_ciclos_vencidos
 
+  avisar-falha:
+    needs: encerrar
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
       - name: Abrir issue se falhar
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

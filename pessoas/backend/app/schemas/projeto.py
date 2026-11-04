@@ -51,17 +51,21 @@ class AtualizacaoDeProjeto(ModeloDaApi):
     possivel mandar os dois juntos no mesmo request.
 
     `descricao: null` explicito limpa a descricao; omitir o campo nao mexe.
-    Nos campos que nao podem ficar vazios (`nome`, `tipo`, `eixoAtuacaoId`),
-    `null` explicito da 422 — antes era ignorado em silencio (revisao do
-    PR #1, S-1-1), e o cliente achava que tinha limpado o campo.
+    Nos campos que nao podem ficar vazios (`nome`, `tipo`, `eixoAtuacaoId`,
+    `responsavelId`), `null` explicito da 422 — antes era ignorado em
+    silencio (revisao do PR #1, S-1-1, e do PR #12, D-12-1), e o cliente
+    achava que tinha limpado o campo.
     """
 
-    CAMPOS_NAO_ANULAVEIS: ClassVar[frozenset[str]] = frozenset({"nome", "tipo", "eixo_atuacao_id"})
+    CAMPOS_NAO_ANULAVEIS: ClassVar[frozenset[str]] = frozenset(
+        {"nome", "tipo", "eixo_atuacao_id", "responsavel_id"}
+    )
 
     nome: str | None = Field(default=None, min_length=1, max_length=200)
     tipo: str | None = None
     eixo_atuacao_id: int | None = None
-    # Troca o responsavel; `null` e ignorado (nao da para deixar sem).
+    # Troca o responsavel. `null` da 422: o projeto nao fica sem responsavel
+    # (provisorio ate a P-5b da spec 002).
     responsavel_id: int | None = None
     descricao: str | None = None
     ativo: bool | None = Field(

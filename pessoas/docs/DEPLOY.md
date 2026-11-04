@@ -146,6 +146,20 @@ python -m scripts.valida_ambiente   # confere sem imprimir valor nenhum
 
 Ordem importa: migration primeiro, deploy depois. O contrário derruba a aplicação até a migration rodar.
 
+**Migration 0008 (`projeto.responsavel_id`, PR #12 da spec 002) — aplicar ANTES do merge/deploy.** O código desse PR mapeia `projeto.responsavel_id`; se ele subir (o Render faz deploy automático do `main`) antes de a coluna existir, todo `SELECT` de `Projeto` dá `UndefinedColumn` → **500 em `GET`/`POST /projetos`, `PATCH /projetos/{id}` e `GET /ciclos?responsavel_id=`**. Antes de aplicar, a mudança precisa do aceite do financeiro registrado no `CONTRATO-PROJETO-CICLO.md` (linha de 2026-10-29). Se o merge tiver de acontecer antes da migration, desligue o auto-deploy no Render durante a janela.
+
+Pré-checagem, para o caso de o índice único de renovação voltar (hoje ele **não** está na 0008 — a regra "renovado no máximo uma vez" é provisória e fica só no serviço, pergunta P-6 da spec 002). Rode no SQL Editor de staging e de produção antes de criar o índice; o resultado tem de ser vazio, senão o `CREATE UNIQUE INDEX` falha e alguém precisa decidir qual renovação vale:
+
+```sql
+SELECT renovacao_de_ciclo_id, count(*)
+FROM pessoas.ciclo
+WHERE renovacao_de_ciclo_id IS NOT NULL
+GROUP BY 1
+HAVING count(*) > 1;
+```
+
+O `downgrade` da 0008 apaga a coluna, e com ela os responsáveis já cadastrados.
+
 ## 5. ⬜ Conferir depois do deploy
 
 ```bash

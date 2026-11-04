@@ -33,7 +33,7 @@ Os dois módulos são independentes (schema próprio, backend próprio, time pr�
 | `projeto_id` | FK → `pessoas.projeto.id` | Sim | |
 | `ano` | inteiro | Sim | |
 | `data_inicio`, `data_fim` | data | Sim | Vigência do ciclo — pergunta em aberto #3 sobre alinhamento com ano fiscal. |
-| `status` | enum: `planejado` \| `em_execucao` \| `encerrado` | Sim | Um ciclo `encerrado` vira somente-leitura do lado de pessoas (em vigor desde 2026-10-29). Uma rotina diária encerra sozinha os ciclos cuja `data_fim` passou. A notificação ativa ao financeiro continua em aberto — ver pergunta #5. |
+| `status` | enum: `planejado` \| `em_execucao` \| `encerrado` | Sim | Um ciclo `encerrado` vira somente-leitura do lado de pessoas (em vigor desde 2026-10-29). Uma rotina diária encerra sozinha os ciclos **`em_execucao`** cuja `data_fim` passou; um `planejado` vencido **não** é encerrado (provisório, pergunta P-9 da spec 002). A notificação ativa ao financeiro continua em aberto — ver pergunta #5 e P-13. |
 | `vagas` | inteiro | Sim, mas relevância pro financeiro é pergunta em aberto | Ver #4. |
 | `renovacao_de_ciclo_id` | FK → `pessoas.ciclo.id`, nullable | Sim | Cadeia de continuidade entre ciclos do mesmo projeto — usar isso, não `ano`, para rastrear "o mesmo projeto ao longo do tempo" dentro de um ano específico. |
 
@@ -91,6 +91,14 @@ Orçamento, rubrica, despesa, nota fiscal, fonte de recurso, conciliação banc�
 4. `ciclo.vagas` importa para algum cálculo financeiro (ex.: financiamento per capita)?
 5. Quando um `ciclo` muda para `encerrado`, o financeiro precisa ser notificado ativamente (ex.: para disparar prestação de contas) ou basta consultar sob demanda?
 
+Perguntas acrescentadas na revisão dos PRs #1 e #12 do módulo pessoas (2026-11-03). Estão **sem resposta**; o comportamento atual do lado de pessoas é provisório até elas serem respondidas.
+
+- **P-13 (ligada à #5).** O financeiro usa `encerrado` como gatilho de prestação de contas? Se sim: o encerramento automático pela rotina diária é aceitável? Precisa de notificação ativa? *Hoje:* a rotina encerra só `em_execucao` (nunca `planejado`), e não há notificação.
+- **P-15.** O financeiro precisa ler `eixo_atuacao` (o nome do eixo)? A spec 002 de pessoas diz que sim; a migration 0007 e o `scripts/testa_privilegios.py` não concedem. *Hoje:* o financeiro vê `projeto.eixo_atuacao_id`, mas não o nome.
+- **P-17.** Aceite da linha de 2026-10-29 do histórico abaixo: a coluna `projeto.responsavel_id` (com ela e a leitura de `usuario`, o financeiro passa a ligar uma pessoa a um projeto) e `encerrado` como somente-leitura.
+- **P-18 (ligada à #2).** O `responsavel_id` de pessoas é a mesma pessoa que aprova e assina do lado financeiro, ou são papéis distintos?
+- **P-19.** Mudar `tipo` ou `eixo` de um projeto com ciclo em andamento afeta algum fluxo financeiro? (Ligada à P-2 da spec 002: hoje `tipo` e `eixo` são editáveis a qualquer momento.)
+
 ## Histórico de mudanças
 
 _(preencher conforme o contrato evoluir: data, o que mudou, quem validou de cada lado)_
@@ -101,6 +109,6 @@ _(preencher conforme o contrato evoluir: data, o que mudou, quem validou de cada
 | 2026-09-08 | Trocado Neon por Supabase como provedor do Postgres compartilhado. Mecanismo técnico não muda (mesma instância, mesmos schemas, mesmo GRANT SELECT) — só onde a instância mora | pessoas (a validar) | — |
 | 2026-09-15 | Projeto Supabase recriado em **`us-east-1` (N. Virginia)**, substituindo o de `us-west-2` (sem dado real). Os dois backends fazem deploy em Virginia para ficar ao lado do banco: pessoas no Cloud Run `us-east4`, financeiro no Render/Railway região Virginia. Mecanismo técnico não muda. Motivo em `pessoas/docs/PADROES_TECNICOS.md` §1 | pessoas | acordo repassado verbalmente ao time de pessoas — a formalizar |
 | 2026-10-06 | **Role `financeiro_app` criada** e a superfície do contrato (`projeto`, `ciclo`) finalmente concedida — ela nunca tinha sido, porque dependia de saber o nome da role. **Superfície ampliada** com leitura mínima de conta para autenticação (`usuario` só em `id`/`nome`/`email`/`ativo`, `usuario_papel`, `papel`), com `senha_hash` deliberadamente fora. Tudo em `pessoas/backend/migrations/versions/0007_leitura_do_financeiro.py`, com asserções positivas e negativas em `scripts/testa_privilegios.py`. **`JWT_SECRET` passa a ser compartilhado entre os dois serviços** | pessoas | Paulo, acumulando os dois papéis — ver nota abaixo |
-| 2026-10-29 | **Coluna nova `projeto.responsavel_id`** (US-05), aditiva — nenhum campo existente muda. **`encerrado` passa a valer como somente-leitura**, e a transição para `encerrado` passa a acontecer também por rotina diária (US-06). **Cada ciclo é renovado no máximo uma vez** (índice único em `renovacao_de_ciclo_id`, US-07). Tudo em `pessoas/backend/migrations/versions/0008_responsavel_e_renovacao_unica.py` | pessoas (a revisar no PR) | — (pendente) |
+| 2026-10-29 | **Coluna nova `projeto.responsavel_id`** (US-05), aditiva — nenhum campo existente muda. **`encerrado` passa a valer como somente-leitura**, e a transição `em_execucao → encerrado` passa a acontecer também por rotina diária (US-06; `planejado` vencido não é encerrado, provisório até a P-9 da spec 002). Renovação de ciclo (US-07) sem mudança de schema: "cada ciclo é renovado no máximo uma vez" é regra provisória do serviço de pessoas (P-6), **sem** índice único no banco — a primeira versão do PR criava um, retirado na revisão. Coluna em `pessoas/backend/migrations/versions/0008_responsavel_e_renovacao_unica.py` | pessoas (a revisar no PR) | — (pendente) |
 
 > **Nota sobre a validação de 2026-10-06.** O contrato pede revisão de alguém de cada time. Nesta data, quem manteve os dois módulos foi a mesma pessoa, então a mudança foi aprovada acumulando os dois papéis. Está registrado assim, e não como "validado pelos dois times", porque não foi isso que aconteceu — e quem ler isto em dezembro precisa saber a diferença.
