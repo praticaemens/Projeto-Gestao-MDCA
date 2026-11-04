@@ -6,7 +6,11 @@ negocio e o registro de auditoria.
 
 Vocabulario de `acao` em uso (texto livre por decisao do plano, secao 2.7):
 criar, editar, ativar, desativar, conceder_papel, revogar_papel,
-revogar_acesso, reativar_acesso, definir_dias_atividade.
+revogar_acesso, reativar_acesso, definir_dias_atividade, encerrar.
+
+`encerrar` e a rotina diaria de ciclos vencidos (`usuario_id` NULL, acao de
+sistema). A troca de responsavel de projeto entra em `editar`, com
+`responsavel_id_anterior` e `responsavel_id` no detalhe.
 
 `definir_dias_atividade` e registrada com `entidade="ciclo"` e
 `entidade_id` = id do ciclo (a grade e do ciclo; os ids de `dia_atividade`

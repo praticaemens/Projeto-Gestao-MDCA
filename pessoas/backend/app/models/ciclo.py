@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -13,9 +14,10 @@ from sqlalchemy import (
     SmallInteger,
     String,
     func,
+    select,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, aliased, column_property, mapped_column
 
 from app.core.db import Base
 
@@ -43,6 +45,9 @@ class Ciclo(Base):
         CheckConstraint("renovacao_de_ciclo_id <> id", name="renovacao"),
         Index("ix_ciclo_projeto_id", "projeto_id"),
         Index("ix_ciclo_status", "status"),
+        # "Renovado no maximo uma vez" (US-07) NAO tem indice unico aqui de
+        # proposito: e provisorio ate a P-6 da spec 002, e fica so no servico
+        # (`services/projetos.py::criar_ciclo`), facil de desfazer.
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -71,3 +76,19 @@ class Ciclo(Base):
         server_onupdate=FetchedValue(),
         nullable=False,
     )
+
+    if TYPE_CHECKING:
+        # column_property atribuida no fim do arquivo (precisa da classe pronta).
+        foi_renovado: bool
+
+    @property
+    def pendente_renovacao(self) -> bool:
+        """US-06: encerrado e ainda sem ciclo que o continue."""
+        return self.status == "encerrado" and not self.foi_renovado
+
+
+# Definido fora da classe porque precisa da classe pronta para o alias.
+_renovador = aliased(Ciclo)
+Ciclo.foi_renovado = column_property(  # type: ignore[assignment]
+    select(_renovador.id).where(_renovador.renovacao_de_ciclo_id == Ciclo.id).exists()
+)

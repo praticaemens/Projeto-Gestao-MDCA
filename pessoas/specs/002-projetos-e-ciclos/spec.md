@@ -36,7 +36,10 @@ Permissões conforme a tabela da seção "Permissões": leitura para todos os pa
 ## Comportamento esperado
 
 **Cadastro de projeto (US-05)**
-- Dado um `admin` ou `coordenacao`, quando cadastra um projeto com nome, tipo, eixo de atuação e descrição, então ele passa a existir e pode receber ciclos.
+- Dado um `admin` ou `coordenacao`, quando cadastra um projeto com nome, tipo, eixo de atuação, **responsável** e descrição, então ele passa a existir e pode receber ciclos. O projeto nasce sem vigência — a vigência é do ciclo.
+- Dado um projeto, o responsável é uma conta de usuário **ativa** do sistema; conta inexistente ou desativada é recusada. O responsável pode ser trocado, mas não removido.
+  - **Provisório (até a P-5):** qualquer conta ativa, de qualquer papel, pode ser responsável.
+  - **Provisório (até a P-5b):** o projeto não fica sem responsável; `responsavelId: null` explícito dá `422`.
 - Dado um projeto com ciclos e matrículas, quando alguém tenta excluí-lo, então o sistema não oferece exclusão — só desativação.
 - Dado um projeto desativado, quando o financeiro consulta um ciclo antigo dele, então continua enxergando o projeto normalmente.
 
@@ -44,7 +47,14 @@ Permissões conforme a tabela da seção "Permissões": leitura para todos os pa
 - Dado um projeto, quando a coordenação abre um ciclo informando ano, vigência e vagas, então o ciclo nasce em `planejado`.
 - Dado um ciclo `planejado`, quando começa o atendimento, então ele passa a `em_execucao`; ao terminar o ano, passa a `encerrado`.
   - **Comportamento provisório (até a P-1):** o status só anda para frente, um passo por vez (`planejado` → `em_execucao` → `encerrado`); voltar ou pular dá `409 transicao_de_status_invalida`.
-- Dado um ciclo que renova outro, quando é criado, então guarda em `renovacao_de_ciclo_id` qual ciclo ele continua — e o projeto é o mesmo.
+- Dado um ciclo `em_execucao` cuja `data_fim` já passou, quando roda a rotina diária, então o sistema o encerra sozinho, registra na auditoria como ação de sistema e o marca como **pendente de renovação** — que o responsável do projeto encontra filtrando a lista de ciclos.
+  - **Provisório (até a P-16):** "já passou" é a partir do dia seguinte à `data_fim`, no calendário de Brasília (`America/Sao_Paulo`).
+  - **Provisório (até a P-9):** um ciclo que ficou em `planejado` e passou da `data_fim` **não** é encerrado pela rotina — fica como está.
+- Dado um ciclo `encerrado`, quando consultado, então tudo continua legível, mas nada nele pode ser alterado (dados, status ou dias de atividade).
+- Dado um ciclo `encerrado`, quando a coordenação solicita a renovação, então o sistema cria um ciclo novo **no mesmo projeto**, em `planejado`, com `renovacao_de_ciclo_id` apontando para o anterior.
+  - **Provisório (até a P-7):** só ciclo `encerrado` pode ser renovado.
+  - **Provisório (até a P-6):** cada ciclo é renovado no máximo uma vez. A regra fica só no serviço, sem restrição no banco, para ser fácil de desfazer se a resposta for outra.
+- Dado um projeto com vários ciclos, quando consulto seu histórico, então vejo todos os ciclos em ordem cronológica (pela vigência; dois ciclos com o mesmo início saem na ordem de criação).
 
 **Dias de atividade (US-08, RN12)**
 - Dado um ciclo, quando a coordenação define que ele ocorre às terças e quintas das 14h às 17h, então esses dias ficam registrados e servem de base para gerar as sessões (spec 004).
@@ -65,7 +75,7 @@ Reproduz `CONTEXTO_MDCA.md` §10. "CRUD sem excluir" é literal: não existe rot
 Superfície pública (o que o financeiro referencia) está fixada no contrato. O DDL completo, com tipos e restrições, está em `plano.md`.
 
 ```
-projeto        (id, nome, tipo, eixo_atuacao_id, descricao, ativo,
+projeto        (id, nome, tipo, eixo_atuacao_id, responsavel_id, descricao, ativo,
                 criado_em, atualizado_em)
 ciclo          (id, projeto_id, ano, data_inicio, data_fim, vagas, status,
                 renovacao_de_ciclo_id, criado_em, atualizado_em)
@@ -80,6 +90,11 @@ dia_atividade  (id, ciclo_id, dia_semana, hora_inicio, hora_fim, criado_em)
 - [ ] Não existe rota de exclusão de projeto ou ciclo, e a role de banco da aplicação não tem `DELETE` nessas tabelas.
 - [ ] Desativar um projeto não some com ele para o financeiro: `SELECT` continua devolvendo a linha.
 - [ ] Criar um ciclo que renova outro guarda a referência, e o projeto é o mesmo dos dois.
+- [ ] Criar projeto exige responsável, e o responsável precisa ser uma conta ativa.
+- [ ] Um ciclo `em_execucao` cuja `data_fim` passou é encerrado pela rotina diária, com auditoria, e aparece como pendente de renovação até ser renovado; um `planejado` vencido não é encerrado (provisório, P-9).
+- [ ] Ciclo encerrado não aceita alteração de dados, status nem dias de atividade.
+- [ ] Só ciclo encerrado pode ser renovado (provisório, P-7), e uma vez só (provisório, P-6) — garantido pelo serviço, inclusive com duas renovações simultâneas do mesmo ciclo (a segunda recebe `409 renovacao_invalida`, nunca `500`).
+- [ ] O histórico de ciclos de um projeto vem em ordem cronológica, com desempate pelo id.
 - [ ] Um ciclo não aceita `data_fim` anterior a `data_inicio`, nem `vagas` menor ou igual a zero.
 - [ ] Um dia de atividade não aceita `hora_fim` anterior ou igual a `hora_inicio`.
 - [ ] Criar, alterar, desativar e reativar projeto ou ciclo geram entrada em `log_auditoria`.
@@ -87,7 +102,7 @@ dia_atividade  (id, ciclo_id, dia_semana, hora_inicio, hora_fim, criado_em)
 
 ## Perguntas em aberto
 
-Estas perguntas precisam de resposta **antes** de a spec virar definitiva. As numeradas de 1 a 4 vêm da versão original; as marcadas com `P-` vêm das revisões dos PRs, e cada uma diz qual é o comportamento **provisório** do código até a resposta. Todas são do cliente (MDCA); as do time do financeiro estão no `CONTRATO-PROJETO-CICLO.md`.
+Estas perguntas precisam de resposta **antes** de a spec virar definitiva. As numeradas de 1 a 4 vêm da versão original; as marcadas com `P-` vêm das revisões dos PRs #1 e #12, e cada uma diz qual é o comportamento **provisório** do código até a resposta. Todas são do cliente; as do time do financeiro estão no `CONTRATO-PROJETO-CICLO.md`.
 
 1. **Um projeto pode ter dois ciclos no mesmo ano?** Se não puder, entra um `UNIQUE (projeto_id, ano)`. Não foi perguntado ao cliente, e a resposta muda o schema — por isso a restrição **não** está no DDL.
 2. **Desativar um projeto exige data e motivo?** RN01 e RN13 exigem isso para criança e para pessoal; para projeto, nenhum documento diz. Hoje só existe `ativo`.
@@ -96,6 +111,15 @@ Estas perguntas precisam de resposta **antes** de a spec virar definitiva. As nu
 
 - **P-1. Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
 - **P-2. O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
+- **P-5. Quem pode ser responsável por um projeto: qualquer pessoa da equipe ou só a coordenação?** (US-05.) *Comportamento provisório até a resposta:* qualquer conta ativa, de qualquer papel. Se só `coordenacao` puder, é uma checagem a mais no serviço. (Revisão do PR #12, D-12-1.)
+- **P-5b. Um projeto pode ficar temporariamente sem responsável** (por exemplo, quando a pessoa sai)? *Comportamento provisório até a resposta:* não. O responsável pode ser trocado, mas não removido; `responsavelId: null` explícito no PATCH dá `422`. (Revisão do PR #12, D-12-1.)
+- **P-6. Um ciclo pode ter mais de uma continuação** (duas turmas a partir do mesmo ciclo)? (US-07.) *Comportamento provisório até a resposta:* não — a continuidade é uma cadeia. A regra fica **só no serviço** (`criar_ciclo`, conferida depois do `FOR UPDATE` no ciclo anterior); não há índice único no banco, para ser fácil de desfazer. (Revisão do PR #12, D-12-1.)
+- **P-7. Dá para renovar (abrir o ciclo do ano seguinte com vínculo) antes de o ciclo atual terminar?** *Comportamento provisório até a resposta:* só ciclo `encerrado` pode ser renovado; os outros dão `409 renovacao_invalida`. (Revisão do PR #12, D-12-1.)
 - **P-8. Pode abrir um ciclo novo em projeto desativado?** *Comportamento provisório até a resposta:* pode — `criar_ciclo` só confere que o projeto existe. (Revisão do PR #1, S-1-2.)
+- **P-9. Um ciclo que nunca começou (`planejado`) e cuja data passou deve virar `encerrado`, ou outra coisa ("não realizado")?** (US-06.) *Comportamento provisório até a resposta:* a rotina diária encerra **só** ciclos `em_execucao`; `planejado` vencido fica como está — o financeiro pode ler `encerrado` como gatilho (pergunta #5 do contrato). (Revisão do PR #12, D-12-1.)
+- **P-11. Projeto desativado continua com "pendência de renovação"?** *Comportamento provisório até a resposta:* sim — `pendenteRenovacao` não olha se o projeto está ativo. (Revisão do PR #12, D-12-2.)
+- **P-12. Quando o responsável é desligado, para quem vai a pendência de renovação?** Hoje o projeto mantém o id antigo, e a pendência só aparece para quem listar sem filtro de responsável.
+- **P-14. O ciclo renovado precisa começar depois do fim do anterior? E o `ano` precisa bater com a vigência?** *Comportamento provisório até a resposta:* nenhum dos dois é conferido. (Revisão do PR #12, S-12-1.)
+- **P-16. "Data final ultrapassada" significa a partir do dia seguinte à `data_fim`, ou no próprio dia?** *Comportamento provisório até a resposta:* dia seguinte à `data_fim`, no fuso `America/Sao_Paulo`. (Revisão do PR #12, D-12-1.)
 
-Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).
+Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente) e as perguntas para o financeiro registradas lá (P-13, P-15, P-17, P-18, P-19).

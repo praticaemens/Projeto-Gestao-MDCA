@@ -123,6 +123,26 @@ def test_banco_recusa_ciclo_que_renova_a_si_mesmo(db):
     assert erro.value.orig.sqlstate == CHECK_VIOLADO
 
 
+def test_banco_nao_impoe_renovacao_unica(db):
+    # US-07: "cada ciclo e renovado no maximo uma vez" e provisorio (P-6 da
+    # spec 002) e fica SO no servico (`criar_ciclo`), facil de desfazer. Se
+    # este teste falhar, alguem pos a regra de volta no banco sem resposta da
+    # MDCA — revisao do PR #12, D-12-1.
+    projeto_id = _projeto(db)
+    anterior = _ciclo(db, projeto_id)
+    primeiro = _ciclo(db, projeto_id, ano=2027)
+    segundo = _ciclo(db, projeto_id, ano=2027)
+    for renovador in (primeiro, segundo):
+        db.execute(
+            text("UPDATE pessoas.ciclo SET renovacao_de_ciclo_id = :a WHERE id = :i"),
+            {"a": anterior, "i": renovador},
+        )
+    assert db.execute(
+        text("SELECT count(*) FROM pessoas.ciclo WHERE renovacao_de_ciclo_id = :a"),
+        {"a": anterior},
+    ).scalar_one() == 2
+
+
 @pytest.mark.parametrize(
     "dia, inicio, fim, estado",
     [

@@ -34,6 +34,7 @@ from app.schemas.projeto import (
     EixoNaLista,
     GradeDeDias,
     ProjetoNaLista,
+    RenovacaoDeCiclo,
 )
 from app.services import projetos as servico
 
@@ -41,6 +42,28 @@ router = APIRouter(tags=["projetos"])
 
 # Leitura e de todos os papeis; escrita e de admin e coordenacao.
 PodeEscrever = Depends(exige_papeis("admin", "coordenacao"))
+
+
+def _responsavel_invalido(erro: Exception) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail={"codigo": "responsavel_invalido", "mensagem": str(erro)},
+    )
+
+
+def _ciclo_encerrado(erro: Exception) -> HTTPException:
+    # 409: o pedido e valido, o ciclo e que ja fechou (US-06).
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"codigo": "ciclo_encerrado", "mensagem": str(erro)},
+    )
+
+
+def _renovacao_invalida(erro: Exception) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"codigo": "renovacao_invalida", "mensagem": str(erro)},
+    )
 
 
 @router.get("/projetos", response_model=Pagina[ProjetoNaLista])
@@ -87,8 +110,11 @@ def criar_projeto(
             nome=dados.nome,
             tipo=dados.tipo,
             eixo_atuacao_id=dados.eixo_atuacao_id,
+            responsavel_id=dados.responsavel_id,
             descricao=dados.descricao,
         )
+    except servico.ResponsavelInvalido as erro:
+        raise _responsavel_invalido(erro) from None
     except servico.EixoInexistente:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -124,6 +150,7 @@ def atualizar_projeto(
                 nome=dados.nome,
                 tipo=dados.tipo,
                 eixo_atuacao_id=dados.eixo_atuacao_id,
+                responsavel_id=dados.responsavel_id,
                 # `null` explicito limpa; ausente nao mexe.
                 descricao=dados.descricao if "descricao" in enviados else servico.NAO_ENVIADO,
             )
@@ -149,9 +176,29 @@ def atualizar_projeto(
                 "mensagem": "Eixo de atuacao nao encontrado.",
             },
         ) from None
+    except servico.ResponsavelInvalido as erro:
+        raise _responsavel_invalido(erro) from None
     db.commit()
     db.refresh(projeto)
     return ProjetoNaLista.model_validate(projeto)
+
+
+@router.get("/projetos/{projeto_id}/ciclos", response_model=list[CicloNaLista])
+def listar_ciclos_do_projeto(
+    projeto_id: int,
+    _: UsuarioLogado,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[CicloNaLista]:
+    """US-07: historico do projeto, do ciclo mais antigo ao mais novo. Sem
+    paginacao: um ciclo por ano, a lista cresce devagar."""
+    try:
+        ciclos = servico.listar_ciclos_do_projeto(db, projeto_id=projeto_id)
+    except servico.ProjetoNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"codigo": "projeto_nao_encontrado", "mensagem": "Projeto nao encontrado."},
+        ) from None
+    return [CicloNaLista.model_validate(c) for c in ciclos]
 
 
 @router.get("/ciclos", response_model=Pagina[CicloNaLista])
@@ -160,10 +207,25 @@ def listar_ciclos(
     db: Annotated[Session, Depends(get_db)],
     pag: Annotated[Paginacao, Depends(paginacao)],
     projeto_id: Annotated[int | None, Query()] = None,
+    pendente_renovacao: Annotated[
+        bool | None,
+        Query(description="US-06: encerrados ainda sem renovacao"),
+    ] = None,
+    responsavel_id: Annotated[
+        int | None,
+        Query(description="Ciclos dos projetos deste responsavel"),
+    ] = None,
 ) -> Pagina[CicloNaLista]:
     consulta = select(Ciclo)
     if projeto_id is not None:
         consulta = consulta.where(Ciclo.projeto_id == projeto_id)
+    if pendente_renovacao is not None:
+        pendente = (Ciclo.status == "encerrado") & ~Ciclo.foi_renovado
+        consulta = consulta.where(pendente if pendente_renovacao else ~pendente)
+    if responsavel_id is not None:
+        consulta = consulta.join(Projeto, Projeto.id == Ciclo.projeto_id).where(
+            Projeto.responsavel_id == responsavel_id
+        )
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
     itens = db.scalars(
@@ -220,6 +282,45 @@ def criar_ciclo(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"codigo": "ciclo_invalido", "mensagem": str(erro)},
         ) from None
+    except servico.RenovacaoInvalida as erro:
+        raise _renovacao_invalida(erro) from None
+    db.commit()
+    db.refresh(ciclo)
+    return CicloNaLista.model_validate(ciclo)
+
+
+@router.post(
+    "/ciclos/{ciclo_id}/renovar",
+    response_model=CicloNaLista,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[PodeEscrever],
+)
+def renovar_ciclo(
+    ciclo_id: int,
+    dados: RenovacaoDeCiclo,
+    usuario: UsuarioLogado,
+    db: Annotated[Session, Depends(get_db)],
+) -> CicloNaLista:
+    """US-07: cria o proximo ciclo do mesmo projeto a partir de um ciclo
+    encerrado. Mesma regra de `POST /ciclos` com `renovacaoDeCicloId`; esta
+    rota so tira do cliente a chance de mandar o projeto errado."""
+    try:
+        ciclo = servico.renovar_ciclo(
+            db,
+            autor_id=usuario.id,
+            ciclo_id=ciclo_id,
+            ano=dados.ano,
+            data_inicio=dados.data_inicio,
+            data_fim=dados.data_fim,
+            vagas=dados.vagas,
+        )
+    except servico.CicloNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"codigo": "ciclo_nao_encontrado", "mensagem": "Ciclo nao encontrado."},
+        ) from None
+    except servico.RenovacaoInvalida as erro:
+        raise _renovacao_invalida(erro) from None
     db.commit()
     db.refresh(ciclo)
     return CicloNaLista.model_validate(ciclo)
@@ -252,6 +353,8 @@ def atualizar_ciclo(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"codigo": "ciclo_invalido", "mensagem": str(erro)},
         ) from None
+    except servico.CicloEncerrado as erro:
+        raise _ciclo_encerrado(erro) from None
     except servico.TransicaoDeStatusInvalida as erro:
         # 409, mesmo criterio de usuarios.py: o pedido e valido, o estado
         # atual do ciclo e que nao permite.
@@ -309,6 +412,8 @@ def definir_dias_atividade(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"codigo": "ciclo_nao_encontrado", "mensagem": "Ciclo nao encontrado."},
         ) from None
+    except servico.CicloEncerrado as erro:
+        raise _ciclo_encerrado(erro) from None
     except servico.DiaAtividadeSobreposto as erro:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
