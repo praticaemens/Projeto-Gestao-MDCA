@@ -14,6 +14,7 @@ from datetime import date, datetime
 from pydantic import Field, field_validator, model_validator
 
 from app.schemas.comum import EntradaDaApi, ModeloDaApi, sem_byte_nulo
+from app.schemas.matricula import MatriculaComContexto
 
 # Digitos, espaco e a pontuacao usual de telefone. Entre 8 (fixo sem DDD) e
 # 15 digitos (maximo do E.164).
@@ -202,8 +203,9 @@ class DetalheDeFamilia(FamiliaNaLista):
 
 
 class DetalheDeCrianca(CriancaNaLista):
-    """US-13: dados da crianca, da familia e dos responsaveis ATIVOS. As
-    matriculas entram com a spec 005."""
+    """US-13: dados da crianca, da familia, dos responsaveis ATIVOS e das
+    matriculas atuais e passadas em todos os projetos (spec 005)."""
 
     familia: FamiliaNaLista
     responsaveis: list[ResponsavelNaLista]
+    matriculas: list[MatriculaComContexto] = []

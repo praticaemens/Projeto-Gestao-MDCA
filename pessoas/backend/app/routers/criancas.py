@@ -46,6 +46,7 @@ from app.schemas.crianca import (
 )
 from app.schemas.paginacao import Paginacao, paginacao
 from app.services import criancas as servico
+from app.services import matriculas
 
 router = APIRouter(tags=["criancas"])
 
@@ -84,6 +85,9 @@ def _traduzindo_erros() -> Iterator[None]:
             409, erro.codigo, str(erro), [{"criancaId": ident} for ident in erro.ids]
         ) from None
     except servico.ErroDeCadastro as erro:
+        raise _erro(422, erro.codigo, str(erro)) from None
+    except matriculas.ErroDeMatricula as erro:
+        # Desativar a crianca encerra as matriculas ativas (spec 005).
         raise _erro(422, erro.codigo, str(erro)) from None
     except EmailInvalido:
         raise _erro(422, "email_invalido", "E-mail invalido.") from None
@@ -139,6 +143,7 @@ def _detalhe_de_crianca(db: Session, crianca: Crianca) -> DetalheDeCrianca:
         **CriancaNaLista.model_validate(crianca).model_dump(),
         familia=FamiliaNaLista.model_validate(familia),
         responsaveis=_responsaveis(db, familia.id, so_ativos=True),
+        matriculas=matriculas.listar_com_contexto(db, crianca_id=crianca.id),
     )
 
 

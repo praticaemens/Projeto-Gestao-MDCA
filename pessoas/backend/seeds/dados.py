@@ -209,3 +209,61 @@ CRIANCAS: tuple[tuple[str, str, str, bool, str | None, str | None], ...] = (
      "2026-02-10", "Completou a idade máxima atendida pelos projetos"),
     ("Família Ficticia Gomes", "Alice Gomes Ficticia", "2020-10-01", True, None, None),
 )
+
+# ------------------------------------------------------ specs 003, 005, 006
+# Fila de espera: (nome, contato_responsavel, projeto_de_interesse,
+# entrou_em, aprovacao_externa, situacao) — situacao e "aguardando",
+# "encerrado:<data>:<motivo>" ou "admitido:<familia>:<nascimento>".
+# O admitido com CRAS pendente mostra a RN11: tem cadastro, mas a matricula
+# fica bloqueada ate a coordenacao resolver ou dispensar.
+FILA: tuple[tuple[str, str | None, str | None, str, str, str], ...] = (
+    ("Heitor Ficticio Ramos", "(51) 90000-0801", "Oficina de música",
+     "2026-07-14", "nao_depende", "aguardando"),
+    ("Sofia Ficticia Prates", None, "Reforço escolar — Mathias Velho",
+     "2026-08-02", "aguardando", "aguardando"),
+    ("Miguel Ficticio Teles", "(51) 90000-0803", None,
+     "2026-09-20", "nao_depende", "aguardando"),
+    ("Valentina Ficticia Rosa", "(51) 90000-0804", "Clube de leitura",
+     "2026-05-11", "nao_depende", "encerrado:2026-08-30:Família não retornou o contato"),
+    ("Arthur Duarte Ficticio", "(51) 90000-0401", "Reforço escolar — Guajuviras",
+     "2026-06-03", "aguardando", "admitido:Família Ficticia Duarte:2017-09-21"),
+)
+
+# Matriculas: (crianca, projeto, ano do ciclo, data_entrada).
+MATRICULAS: tuple[tuple[str, str, int, str], ...] = (
+    ("Lucas Andrade Ficticio", "Reforço escolar — Mathias Velho", 2026, "2026-03-02"),
+    ("Larissa Andrade Ficticia", "Reforço escolar — Mathias Velho", 2026, "2026-03-02"),
+    ("Léo Andrade Ficticio", "Oficina de música", 2026, "2026-04-06"),
+    ("Gabriel Barbosa Ficticio", "Reforço escolar — Guajuviras", 2026, "2026-03-09"),
+    ("Yasmin Barbosa Ficticia", "Reforço escolar — Guajuviras", 2026, "2026-03-09"),
+    ("Bianca Cardoso Ficticia", "Oficina de artes visuais", 2026, "2026-03-16"),
+    ("Enzo Duarte Ficticio", "Clube de leitura", 2026, "2026-04-13"),
+    ("Maria Eduarda Silva Ficticia", "Reforço escolar — Mathias Velho", 2026, "2026-03-09"),
+    ("Alice Gomes Ficticia", "Apoio à primeira infância", 2026, "2026-09-14"),
+)
+
+# Transferencia (US-18): (crianca, projeto/ano de origem, projeto/ano de
+# destino, data, motivo).
+TRANSFERENCIAS: tuple[tuple[str, str, int, str, int, str, str], ...] = (
+    ("Yasmin Barbosa Ficticia", "Reforço escolar — Guajuviras", 2026,
+     "Oficina de música", 2026, "2026-06-29", "Mudou para o turno da tarde"),
+)
+
+# Educadores vinculados (spec 006): (projeto, ano, conta do e-mail).
+EDUCADORES_DOS_CICLOS: tuple[tuple[str, int, str], ...] = (
+    ("Reforço escolar — Mathias Velho", 2026, "juliana.educacao"),
+    ("Reforço escolar — Guajuviras", 2026, "rafael.educacao"),
+    ("Oficina de música", 2026, "rafael.educacao"),
+    ("Clube de leitura", 2026, "juliana.educacao"),
+)
+
+# Ciclos com sessoes geradas e chamadas lancadas ate hoje (US-20, US-21).
+# O padrao de presenca e deterministico (sem sorteio): rodar de novo da o
+# mesmo resultado. `FALTOSOS` termina com faltas seguidas, para o destaque
+# do relatorio (US-24) aparecer na tela.
+CICLOS_COM_CHAMADA: tuple[tuple[str, int], ...] = (
+    ("Reforço escolar — Mathias Velho", 2026),
+    ("Oficina de música", 2026),
+    ("Clube de leitura", 2026),
+)
+FALTOSOS: tuple[str, ...] = ("Enzo Duarte Ficticio",)

@@ -416,4 +416,17 @@ def atualizar_crianca(
     if parecidas:
         detalhes["duplicidade_confirmada"] = parecidas
     registrar(db, autor_id, acao, "crianca", crianca.id, detalhes)
+    if acao == "desativar":
+        # Spec 005: a crianca desativada sai das matriculas ativas na mesma
+        # transacao, senao continuaria aparecendo na chamada. Import local:
+        # matriculas -> fila -> criancas faria um ciclo de import.
+        from app.services import matriculas
+
+        matriculas.encerrar_ativas_da_crianca(
+            db,
+            autor_id=autor_id,
+            crianca_id=crianca.id,
+            data=crianca.desativado_em,
+            motivo=crianca.motivo_desativacao,
+        )
     return crianca, True
