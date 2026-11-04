@@ -1,13 +1,13 @@
 # Estado do sistema — módulo pessoas
 
-> Retrato de **2026-10-29**: o que já foi construído no módulo de gestão de pessoas da MDCA, o que cada parte faz e o que falta. Escrito para quem chega agora no time, para quem revisa o trabalho e para quem vai manter o sistema depois do semestre. Para o *porquê* de cada regra, as fontes continuam sendo `../CONTEXTO_MDCA.md`, `../specs/` e `PADROES_TECNICOS.md`; este documento é o mapa do que existe.
+> Retrato de **2026-10-29**, atualizado em **2026-11-04** com as specs 003, 005 e 006: o que já foi construído no módulo de gestão de pessoas da MDCA, o que cada parte faz e o que falta. Escrito para quem chega agora no time, para quem revisa o trabalho e para quem vai manter o sistema depois do semestre. Para o *porquê* de cada regra, as fontes continuam sendo `../CONTEXTO_MDCA.md`, `../specs/` e `PADROES_TECNICOS.md`; este documento é o mapa do que existe.
 
 ## 1. Em poucas linhas
 
-- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, numa segunda branch, o cadastro de **crianças, famílias e responsáveis**. São 23 rotas de API e **299 testes automatizados passando**.
+- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, em branches próprias, o cadastro de **crianças, famílias e responsáveis**, a **fila de espera**, as **matrículas** e a **frequência** (sessões, chamada e relatório). São 23 rotas de API e **299 testes automatizados passando**.
 - O **frontend** (React + TypeScript) está publicado e tem 5 telas: login, painel, projetos, pessoas e acessos, e perfil.
 - O **banco** está na migration `0007` na branch de escrita e `0008` na branch de crianças (14 tabelas), no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
-- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está **implementada na branch `feat/pessoas/004-criancas-familias`**, mas a spec ainda é rascunho: o PR só abre depois que o time aprovar (constituição §2).
+- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está **implementada na branch `feat/pessoas/004-criancas-familias`**, e as specs **003** (fila de espera), **005** (matrículas) e **006** (frequência), na branch `feat/pessoas/003-005-006-fila-matriculas-frequencia`, criada a partir dela. As quatro ainda são rascunho: os PRs só abrem depois que o time aprovar (constituição §2).
 - **Onde está cada coisa:** a `main` (e o que está publicado) tem a parte de leitura e desativação. As rotas de **escrita** (criar e editar) estão na branch `feat/pessoas/001-002-rotas-de-escrita`, aguardando PR.
 
 ## 2. Como o sistema está montado
@@ -118,13 +118,45 @@ Na branch `feat/pessoas/004-criancas-familias`, com as decisões provisórias da
 
 **Um defeito pego pelos testes antes de chegar a qualquer ambiente:** a regra "inativo precisa de motivo", como estava no plano, aceitava motivo `NULL` (no Postgres, uma regra que dá `NULL` passa). Corrigida na migration e registrada no plano.
 
-### 3.8 Fronteira com o módulo financeiro
+### 3.8 Fila de espera (spec 003, US-09, US-10, US-11)
+
+Na branch `feat/pessoas/003-005-006-fila-matriculas-frequencia`.
+
+- **Candidato com dado mínimo:** só o nome é obrigatório (decisão do cliente); contato do responsável e projeto de interesse são opcionais. A data de entrada é a do fato, nunca futura.
+- **A fila sai por ordem de chegada**, com os **dias de espera** calculados. `?status=aguardando` é a fila ativa.
+- **Aprovação externa (CRAS):** `nao_depende`, `aguardando`, `aprovada` ou `dispensada`, com data e observação. Enquanto está `aguardando`, a criança pode ser cadastrada, mas **não pode ser matriculada** (RN11).
+- **Promover** cria o cadastro da criança já com o nome da fila, passando pela checagem de duplicidade da spec 004, e marca o candidato como `admitido`. A resposta avisa quando a pendência externa ainda está aberta.
+- **Encerrar** (desistiu, não pôde ser admitido) exige data e motivo; o candidato sai da fila ativa, mas não é apagado.
+- **Quem usa:** só admin e coordenação. Educador e psicólogo recebem 403.
+
+### 3.9 Matrículas (spec 005, US-16 a US-19)
+
+- **Matrícula** liga uma criança **ativa** a um ciclo **não encerrado**, com data de entrada dentro da vigência. Uma só matrícula ativa por criança e ciclo, garantida também no banco; depois de sair, a criança pode voltar.
+- **Vagas:** `GET /ciclos/{id}/vagas` mostra totais, ocupadas e disponíveis. Ciclo cheio responde 409 `ciclo_sem_vagas` (alerta, não bloqueio): reenviar com `confirmarSemVaga` grava, e a auditoria marca que passou do limite. O ciclo é travado durante a matrícula, para duas pessoas não ocuparem a última vaga ao mesmo tempo.
+- **Desligar** exige data (não futura, não anterior à entrada) e motivo; a vaga volta na hora.
+- **Transferir** encerra a matrícula de origem e abre a de destino numa única operação: se o destino falhar, nada muda.
+- **Rematrícula em bloco** no ciclo que renova outro: a coordenação vê as crianças do ciclo anterior e escolhe quem continua.
+- **A consulta da criança** passa a trazer todas as matrículas, atuais e passadas, com o projeto e o ano (fecha o último critério da US-13).
+- **Desativar a criança** encerra as matrículas ativas dela na mesma operação, senão ela continuaria aparecendo na chamada.
+- **Quem usa:** admin e coordenação escrevem; psicólogo lê; educador vê as matrículas do seu ciclo pela chamada.
+
+### 3.10 Frequência (spec 006, US-20, US-21, US-22, US-24)
+
+- **Educadores do ciclo:** a coordenação define quais educadores (contas ativas com papel `educador`) atendem cada ciclo. É esse vínculo que libera a chamada para o educador.
+- **Sessões:** geradas a partir da grade de dias ao longo da vigência; gerar de novo só acrescenta. Feriado é **cancelado com motivo** (não apagado); sessão com chamada lançada não se cancela. Dá para criar sessão avulsa (reposição).
+- **Chamada:** lista só as crianças com matrícula ativa **na data da sessão**. Presente, falta ou falta justificada; lançar de novo corrige sem duplicar. Quem lançou fica gravado, e **o momento do lançamento é gravado pelo banco**: a aplicação não consegue forjar.
+- **Lançamento retroativo (US-22):** conta na data da sessão. Com mais de 7 dias de atraso, a resposta sinaliza e a auditoria guarda o atraso, sem impedir.
+- **Recusas:** sessão futura, sessão cancelada, ciclo encerrado e matrícula que não estava ativa naquela data.
+- **Relatório (US-24):** por criança, presenças, faltas, justificadas e percentual no período, com destaque para quem tem faltas seguidas acima do limite (padrão 3).
+- **Quem usa:** coordenação tudo; educador só a chamada e as sessões dos **seus** ciclos (403 nos outros); psicólogo nada.
+
+### 3.11 Fronteira com o módulo financeiro
 
 - A migration `0007` dá à role do financeiro leitura **somente** de `projeto` e `ciclo` (a superfície do contrato), das colunas `id, nome, email, ativo` de `usuario` — sem a senha — e dos papéis, que ele usa para autorizar com o mesmo login. Ela não lê nada de criança, família ou atendimento, e um teste confere isso.
 - Pendente do contrato: a spec 002 trocou `projeto.eixo` (texto) por `eixo_atuacao_id`, e o financeiro ainda não tem leitura de `eixo_atuacao` nem registrou o aceite dessa mudança no contrato.
 - O financeiro valida o mesmo token de login deste módulo.
 
-### 3.9 Regras comuns a todas as rotas (contrato de API)
+### 3.12 Regras comuns a todas as rotas (contrato de API)
 
 - Prefixo `/api/v1`, recursos em português no plural.
 - **Erro sempre no mesmo formato:** `{"erro": {"codigo", "mensagem", "detalhes"}}`. O frontend reage pelo `codigo`.
@@ -134,7 +166,7 @@ Na branch `feat/pessoas/004-criancas-familias`, com as decisões provisórias da
 - **Sem `DELETE` de pessoa ou projeto.** O único `DELETE` da API é o de papel de usuário.
 - A documentação interativa (`/docs`) fica disponível em staging e desligada em produção.
 
-### 3.10 Todas as rotas
+### 3.13 Todas as rotas
 
 | Rota | Quem usa | Na `main`? |
 |---|---|---|
@@ -155,8 +187,13 @@ Na branch `feat/pessoas/004-criancas-familias`, com as decisões provisórias da
 | `GET`/`POST /familias`, `GET`/`PATCH /familias/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
 | `POST /familias/{id}/responsaveis`, `PATCH /responsaveis/{id}` | admin, coordenacao | branch 004 |
 | `GET`/`POST /criancas`, `GET`/`PATCH /criancas/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
+| `GET`/`POST /fila-espera`, `GET`/`PATCH /fila-espera/{id}`, `POST /fila-espera/{id}/promover`, `POST /fila-espera/{id}/encerrar` | admin, coordenacao | branch 003-005-006 |
+| `POST /matriculas`, `GET /matriculas/{id}`, `POST /matriculas/{id}/desligar`, `POST /matriculas/{id}/transferir` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 003-005-006 |
+| `GET /ciclos/{id}/matriculas`, `GET /ciclos/{id}/vagas`, `GET`/`POST /ciclos/{id}/rematricula` | idem | branch 003-005-006 |
+| `GET`/`PUT /ciclos/{id}/educadores`, `POST /ciclos/{id}/sessoes/gerar`, `POST /ciclos/{id}/sessoes`, `PATCH /sessoes/{id}`, `GET /ciclos/{id}/frequencia` | admin, coordenacao | branch 003-005-006 |
+| `GET /ciclos/{id}/sessoes`, `GET`/`PUT /sessoes/{id}/chamada` | admin, coordenacao e o educador do ciclo | branch 003-005-006 |
 
-"Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada. "Branch 004" = `feat/pessoas/004-criancas-familias`, criada a partir dela; o PR espera a aprovação da spec 004.
+"Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada. "Branch 004" = `feat/pessoas/004-criancas-familias`, criada a partir dela; o PR espera a aprovação da spec 004. "Branch 003-005-006" = `feat/pessoas/003-005-006-fila-matriculas-frequencia`, criada a partir da 004.
 
 ## 4. Banco de dados
 
@@ -170,6 +207,9 @@ Na branch `feat/pessoas/004-criancas-familias`, com as decisões provisórias da
 | 0006 | projeto, ciclo e grade semanal |
 | 0007 | leitura do financeiro sobre projeto, ciclo, usuário (sem senha) e papéis |
 | 0008 | família, responsável e criança (branch 004), sem `DELETE` e sem leitura do financeiro |
+| 0009 | fila de espera (branch 003-005-006) |
+| 0010 | matrícula, com uma só ativa por criança e ciclo garantida no banco |
+| 0011 | educadores do ciclo, sessões e presenças; o momento do lançamento é do banco |
 
 **Proteções que estão no banco, e não só no código:**
 
@@ -206,7 +246,7 @@ As telas para as rotas novas (criar projeto e ciclo, grade, criar usuário, orga
 
 ## 7. Qualidade
 
-- **299 testes** no backend (**355** na branch 004), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
+- **299 testes** no backend (**355** na branch 004 e **398** na branch 003-005-006), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
 - **20 testes** no frontend.
 - Lint limpo (`ruff` e `eslint`), `alembic check` sem diferença entre o código e o banco, e a checagem de privilégios do banco toda OK.
 - O projeto passou por várias rodadas de **revisão adversarial**; cada correção tem um teste, conferido por mutação (desfazer a correção faz o teste falhar).
@@ -226,6 +266,7 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | 20/10 | Suíte completa rodada: 298 testes passando, com a 0007 |
 | 29/10 | Datas em UTC, trava de `DELETE` por catálogo, spec 004 em rascunho, este documento |
 | 29/10 | Spec 004 implementada na branch `feat/pessoas/004-criancas-familias`: migration 0008, 10 rotas, seed de famílias e crianças fictícias, 355 testes |
+| 04/11 | Specs 003 (fila de espera), 005 (matrículas) e 006 (frequência) escritas e implementadas na branch `feat/pessoas/003-005-006-fila-matriculas-frequencia`: migrations 0009 a 0011, 37 rotas novas, seed de fila, matrículas e chamadas fictícias, 398 testes |
 
 ## 9. Situação por história (Jira, projeto SCRUM)
 
@@ -236,8 +277,11 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | US-03 Auditoria (SCRUM-26) | backend pronto na branch; falta tela |
 | US-04 Entrada e saída de usuários (SCRUM-34) | revogação pronta na `main`; falta só a sinalização de inatividade, que depende do cliente definir o prazo |
 | US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita na branch; falta combinar com o PR #1, que implementa as mesmas rotas |
-| US-40 Dados fictícios (SCRUM-55) | pronto para as tabelas atuais; cresce a cada spec |
-| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend pronto na branch 004; spec aguardando aprovação do time; falta tela. A seção "matrículas da criança" da US-13 depende da spec 005 |
+| US-40 Dados fictícios (SCRUM-55) | crianças, famílias, fila, matrículas, sessões e chamadas fictícias no seed (branch 003-005-006) |
+| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend pronto na branch 004 (e as matrículas da criança, na branch 003-005-006); spec aguardando aprovação do time; falta tela |
+| US-09, US-10, US-11 Fila de espera e CRAS (SCRUM-40, 50, 41) | backend pronto na branch 003-005-006; spec aguardando aprovação; falta tela |
+| US-16, US-17, US-18 Matrícula, vagas, desligamento e transferência (SCRUM-42, 44, 52) | backend pronto na branch 003-005-006, com a rematrícula (US-19) junto; spec aguardando aprovação; falta tela |
+| US-20, US-21, US-22 Sessões, chamada e lançamento retroativo (SCRUM-45, 46, 47) | backend pronto na branch 003-005-006, com o relatório (US-24) junto; spec aguardando aprovação; falta tela |
 
 ## 10. O que falta
 
@@ -251,6 +295,6 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 - Terceiro tipo de projeto; dois ciclos no mesmo ano; nome de projeto único; desativação de projeto com data e motivo.
 - Transições permitidas de situação do ciclo.
 - Prazo de inatividade que sinaliza uma conta para revisão.
-- As perguntas em aberto da spec 004 (o que o educador vê, endereço, parentesco, campos da ficha).
+- As perguntas em aberto das specs 003 a 006: o que o educador vê, endereço, parentesco, campos da ficha, critérios de prioridade da fila, limite de faltas seguidas e de dias de atraso.
 
-**Próximas specs do backend**, na ordem de dependência: 004 crianças e famílias (implementada, aguardando aprovação) → 003 fila de espera → 005 matrículas → 006 frequência → 007 psicossocial → benefícios, consentimento, RH e exportação completa.
+**Próximas specs do backend**, na ordem de dependência: 003, 004, 005 e 006 estão implementadas e aguardam aprovação → 007 psicossocial → benefícios, consentimento, RH, alertas e exportação completa.
