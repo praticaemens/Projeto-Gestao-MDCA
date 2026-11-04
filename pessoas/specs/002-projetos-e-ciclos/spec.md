@@ -87,14 +87,15 @@ dia_atividade  (id, ciclo_id, dia_semana, hora_inicio, hora_fim, criado_em)
 
 ## Perguntas em aberto
 
-Estas quatro precisam de resposta **antes** de a spec virar definitiva. As três primeiras são do cliente; a última é do time do financeiro.
+Estas perguntas precisam de resposta **antes** de a spec virar definitiva. As numeradas de 1 a 4 vêm da versão original; as marcadas com `P-` vêm das revisões dos PRs, e cada uma diz qual é o comportamento **provisório** do código até a resposta. Todas são do cliente (MDCA); as do time do financeiro estão no `CONTRATO-PROJETO-CICLO.md`.
 
 1. **Um projeto pode ter dois ciclos no mesmo ano?** Se não puder, entra um `UNIQUE (projeto_id, ano)`. Não foi perguntado ao cliente, e a resposta muda o schema — por isso a restrição **não** está no DDL.
 2. **Desativar um projeto exige data e motivo?** RN01 e RN13 exigem isso para criança e para pessoal; para projeto, nenhum documento diz. Hoje só existe `ativo`.
 3. **Dois projetos podem ter o mesmo nome?** Sem resposta, não há `UNIQUE (nome)`.
 4. **Qual é o terceiro tipo de projeto?** (`CONTEXTO_MDCA.md` §5.6 #1, e pergunta #1 do contrato.) O valor `a_definir` existe justamente para não travar o cadastro enquanto isso não vem.
-P-1. **Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
 
-P-2. **O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
+- **P-1. Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
+- **P-2. O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
+- **P-8. Pode abrir um ciclo novo em projeto desativado?** *Comportamento provisório até a resposta:* pode — `criar_ciclo` só confere que o projeto existe. (Revisão do PR #1, S-1-2.)
 
-5. Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).
+Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente).

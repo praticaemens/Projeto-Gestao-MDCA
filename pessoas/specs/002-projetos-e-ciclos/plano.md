@@ -111,9 +111,9 @@ GRANT SELECT ON pessoas.projeto, pessoas.ciclo, pessoas.eixo_atuacao TO <role_do
 
 ## 5. Serviços e auditoria
 
-Mesmo desenho da spec 001, em `app/services/projetos.py` (ainda não escrito):
+Mesmo desenho da spec 001, em `app/services/projetos.py`:
 
-- `criar_projeto`, `atualizar_projeto`, `definir_ativo_projeto`, `criar_ciclo`, `atualizar_ciclo`, `mudar_status_ciclo`, `definir_dias_atividade`;
+- `criar_projeto`, `atualizar_dados` (nome/tipo/eixo/descrição), `definir_ativo`, `criar_ciclo`, `atualizar_ciclo` (vigência, vagas e status, pela `TRANSICOES_DE_STATUS`), `definir_dias_atividade`, `listar_dias_atividade`;
 - toda escrita chama `registrar()` na **mesma transação** (`plano.md` da 001, §5), com `entidade` = `projeto` | `ciclo` (a grade de dias é auditada no `ciclo`, ver abaixo);
 - nenhum serviço commita: quem chama faz um commit só;
 - `definir_dias_atividade` substitui a grade inteira (`DELETE` + `INSERT` na mesma transação) e audita uma vez, como `acao = 'definir_dias_atividade'` sobre `entidade = 'ciclo'` (`entidade_id` = id do ciclo), com `{"antes": [...], "depois": [...]}` em `detalhes_json`; grade idêntica à atual não é regravada nem auditada (revisão do PR #1, D-1-3) — é o único lugar desta spec em que "substituir tudo" é o desenho certo, porque a grade é um conjunto, não linhas com vida própria.

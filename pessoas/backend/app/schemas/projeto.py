@@ -134,6 +134,11 @@ class DiaDaGrade(ModeloDaApi):
 
     @model_validator(mode="after")
     def _horario_valido(self) -> "DiaDaGrade":
+        # Horario de parede, sem fuso: a coluna e `time` sem fuso, e misturar
+        # "14:00:00-03:00" com horarios sem fuso faz a comparacao e a
+        # ordenacao da grade estourarem TypeError (500).
+        if self.hora_inicio.tzinfo is not None or self.hora_fim.tzinfo is not None:
+            raise ValueError("horaInicio e horaFim nao aceitam fuso horario")
         if self.hora_fim <= self.hora_inicio:
             raise ValueError("hora_fim deve ser depois de hora_inicio")
         return self
