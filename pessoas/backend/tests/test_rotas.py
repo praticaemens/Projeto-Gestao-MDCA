@@ -1030,6 +1030,44 @@ def test_grade_aceita_horarios_encostados_e_mesmo_horario_em_dias_diferentes(
     assert len(resposta.json()) == 3
 
 
+def test_resposta_do_put_da_grade_vem_na_ordem_do_get(cliente, papeis, ciclo_id):
+    cabecalhos = _cabecalhos(cliente, "ana")
+    gravacao = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 5, "horaInicio": "08:00:00", "horaFim": "10:00:00"},
+                {"diaSemana": 2, "horaInicio": "14:00:00", "horaFim": "17:00:00"},
+                {"diaSemana": 2, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+            ]
+        },
+        headers=cabecalhos,
+    )
+    assert gravacao.status_code == 200
+    leitura = cliente.get(f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade", headers=cabecalhos)
+    chave = [(d["diaSemana"], d["horaInicio"]) for d in gravacao.json()]
+    assert chave == [(2, "09:00:00"), (2, "14:00:00"), (5, "08:00:00")]
+    assert chave == [(d["diaSemana"], d["horaInicio"]) for d in leitura.json()]
+
+
+@pytest.mark.parametrize(
+    "inicio, fim",
+    [("14:00:00-03:00", "17:00:00"), ("14:00:00", "17:00:00Z"), ("14:00:00+00:00", "17:00:00+00:00")],
+)
+def test_grade_com_horario_com_fuso_da_422(cliente, papeis, ciclo_id, inicio, fim):
+    resposta = cliente.put(
+        f"/api/v1/ciclos/{ciclo_id}/dias-de-atividade",
+        json={
+            "dias": [
+                {"diaSemana": 2, "horaInicio": "09:00:00", "horaFim": "11:00:00"},
+                {"diaSemana": 2, "horaInicio": inicio, "horaFim": fim},
+            ]
+        },
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 422
+
+
 @pytest.mark.parametrize("conta", ["carlos", "ana", "rafael", "marina"])
 def test_todo_papel_le_grade_de_dias_em_ordem(cliente, papeis, ciclo_id, conta):
     gravacao = cliente.put(

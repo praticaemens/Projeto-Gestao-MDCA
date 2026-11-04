@@ -108,26 +108,18 @@ Estas perguntas precisam de resposta **antes** de a spec virar definitiva. As nu
 2. **Desativar um projeto exige data e motivo?** RN01 e RN13 exigem isso para criança e para pessoal; para projeto, nenhum documento diz. Hoje só existe `ativo`.
 3. **Dois projetos podem ter o mesmo nome?** Sem resposta, não há `UNIQUE (nome)`.
 4. **Qual é o terceiro tipo de projeto?** (`CONTEXTO_MDCA.md` §5.6 #1, e pergunta #1 do contrato.) O valor `a_definir` existe justamente para não travar o cadastro enquanto isso não vem.
-P-1. **Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
 
-P-2. **O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
-
-P-5. **Quem pode ser responsável por um projeto: qualquer pessoa da equipe ou só a coordenação?** (US-05.) *Comportamento provisório até a resposta:* qualquer conta ativa, de qualquer papel. Se só `coordenacao` puder, é uma checagem a mais no serviço. (Revisão do PR #12, D-12-1.)
-
-P-5b. **Um projeto pode ficar temporariamente sem responsável** (por exemplo, quando a pessoa sai)? *Comportamento provisório até a resposta:* não. O responsável pode ser trocado, mas não removido; `responsavelId: null` explícito no PATCH dá `422`. (Revisão do PR #12, D-12-1.)
-
-P-6. **Um ciclo pode ter mais de uma continuação** (duas turmas a partir do mesmo ciclo)? (US-07.) *Comportamento provisório até a resposta:* não — a continuidade é uma cadeia. A regra fica **só no serviço** (`criar_ciclo`, conferida depois do `FOR UPDATE` no ciclo anterior); não há índice único no banco, para ser fácil de desfazer. (Revisão do PR #12, D-12-1.)
-
-P-7. **Dá para renovar (abrir o ciclo do ano seguinte com vínculo) antes de o ciclo atual terminar?** *Comportamento provisório até a resposta:* só ciclo `encerrado` pode ser renovado; os outros dão `409 renovacao_invalida`. (Revisão do PR #12, D-12-1.)
-
-P-9. **Um ciclo que nunca começou (`planejado`) e cuja data passou deve virar `encerrado`, ou outra coisa ("não realizado")?** (US-06.) *Comportamento provisório até a resposta:* a rotina diária encerra **só** ciclos `em_execucao`; `planejado` vencido fica como está — o financeiro pode ler `encerrado` como gatilho (pergunta #5 do contrato). (Revisão do PR #12, D-12-1.)
-
-P-11. **Projeto desativado continua com "pendência de renovação"?** *Comportamento provisório até a resposta:* sim — `pendenteRenovacao` não olha se o projeto está ativo. (Revisão do PR #12, D-12-2.)
-
-P-12. **Quando o responsável é desligado, para quem vai a pendência de renovação?** Hoje o projeto mantém o id antigo, e a pendência só aparece para quem listar sem filtro de responsável.
-
-P-14. **O ciclo renovado precisa começar depois do fim do anterior? E o `ano` precisa bater com a vigência?** *Comportamento provisório até a resposta:* nenhum dos dois é conferido. (Revisão do PR #12, S-12-1.)
-
-P-16. **"Data final ultrapassada" significa a partir do dia seguinte à `data_fim`, ou no próprio dia?** *Comportamento provisório até a resposta:* dia seguinte à `data_fim`, no fuso `America/Sao_Paulo`. (Revisão do PR #12, D-12-1.)
+- **P-1. Um ciclo pode voltar de status?** Por exemplo `em_execucao → planejado` marcado por engano, ou reabrir um `encerrado` fechado por engano. Se puder, quem pode fazer isso, e com motivo registrado? *Comportamento provisório até a resposta:* a máquina de estados só anda para frente, um passo por vez (`TRANSICOES_DE_STATUS` em `app/services/projetos.py`); qualquer volta dá `409`. (Revisão do PR #1, D-1-2.)
+- **P-2. O tipo e o eixo de um projeto podem mudar depois que ele já teve ciclos?** Se mudar, vale retroativamente para os ciclos antigos (o financeiro lê o tipo atual)? *Comportamento provisório até a resposta:* `tipo` e `eixo` são editáveis a qualquer momento por `admin`/`coordenacao`, com auditoria `editar`, sem histórico além da auditoria. (Revisão do PR #1, D-1-4.)
+- **P-5. Quem pode ser responsável por um projeto: qualquer pessoa da equipe ou só a coordenação?** (US-05.) *Comportamento provisório até a resposta:* qualquer conta ativa, de qualquer papel. Se só `coordenacao` puder, é uma checagem a mais no serviço. (Revisão do PR #12, D-12-1.)
+- **P-5b. Um projeto pode ficar temporariamente sem responsável** (por exemplo, quando a pessoa sai)? *Comportamento provisório até a resposta:* não. O responsável pode ser trocado, mas não removido; `responsavelId: null` explícito no PATCH dá `422`. (Revisão do PR #12, D-12-1.)
+- **P-6. Um ciclo pode ter mais de uma continuação** (duas turmas a partir do mesmo ciclo)? (US-07.) *Comportamento provisório até a resposta:* não — a continuidade é uma cadeia. A regra fica **só no serviço** (`criar_ciclo`, conferida depois do `FOR UPDATE` no ciclo anterior); não há índice único no banco, para ser fácil de desfazer. (Revisão do PR #12, D-12-1.)
+- **P-7. Dá para renovar (abrir o ciclo do ano seguinte com vínculo) antes de o ciclo atual terminar?** *Comportamento provisório até a resposta:* só ciclo `encerrado` pode ser renovado; os outros dão `409 renovacao_invalida`. (Revisão do PR #12, D-12-1.)
+- **P-8. Pode abrir um ciclo novo em projeto desativado?** *Comportamento provisório até a resposta:* pode — `criar_ciclo` só confere que o projeto existe. (Revisão do PR #1, S-1-2.)
+- **P-9. Um ciclo que nunca começou (`planejado`) e cuja data passou deve virar `encerrado`, ou outra coisa ("não realizado")?** (US-06.) *Comportamento provisório até a resposta:* a rotina diária encerra **só** ciclos `em_execucao`; `planejado` vencido fica como está — o financeiro pode ler `encerrado` como gatilho (pergunta #5 do contrato). (Revisão do PR #12, D-12-1.)
+- **P-11. Projeto desativado continua com "pendência de renovação"?** *Comportamento provisório até a resposta:* sim — `pendenteRenovacao` não olha se o projeto está ativo. (Revisão do PR #12, D-12-2.)
+- **P-12. Quando o responsável é desligado, para quem vai a pendência de renovação?** Hoje o projeto mantém o id antigo, e a pendência só aparece para quem listar sem filtro de responsável.
+- **P-14. O ciclo renovado precisa começar depois do fim do anterior? E o `ano` precisa bater com a vigência?** *Comportamento provisório até a resposta:* nenhum dos dois é conferido. (Revisão do PR #12, S-12-1.)
+- **P-16. "Data final ultrapassada" significa a partir do dia seguinte à `data_fim`, ou no próprio dia?** *Comportamento provisório até a resposta:* dia seguinte à `data_fim`, no fuso `America/Sao_Paulo`. (Revisão do PR #12, D-12-1.)
 
 Ver também as perguntas #3, #4 e #5 do `CONTRATO-PROJETO-CICLO.md` (ano fiscal, relevância de `vagas` para o financeiro, e se o encerramento de ciclo precisa notificar o financeiro ativamente) e as perguntas para o financeiro registradas lá (P-13, P-15, P-17, P-18, P-19).

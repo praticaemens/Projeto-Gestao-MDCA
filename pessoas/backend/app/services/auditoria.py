@@ -15,6 +15,12 @@ sistema). A troca de responsavel de projeto entra em `editar`, com
 `definir_dias_atividade` e registrada com `entidade="ciclo"` e
 `entidade_id` = id do ciclo (a grade e do ciclo; os ids de `dia_atividade`
 mudam a cada PUT), e detalhe `{"antes": [...], "depois": [...]}`.
+
+Excecao conhecida: o seed de dados ficticios (`seeds/dados_ficticios.py`)
+audita a grade como `criar` sobre `dia_atividade`, uma linha por dia
+criado — ele insere dia a dia, de forma idempotente, e nao passa pelo
+servico. So existe em banco de desenvolvimento; quem consultar auditoria de
+grade em producao procura `definir_dias_atividade`.
 """
 
 from typing import Any

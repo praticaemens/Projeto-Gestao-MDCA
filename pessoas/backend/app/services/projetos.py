@@ -529,9 +529,11 @@ def definir_dias_atividade(
         return atuais
 
     db.execute(delete(DiaAtividade).where(DiaAtividade.ciclo_id == ciclo_id))
+    # Na ordem de `ordenados` (dia, inicio): a resposta do PUT sai na mesma
+    # ordem do GET e do caminho "grade identica" acima.
     novos = [
         DiaAtividade(ciclo_id=ciclo_id, dia_semana=dia_semana, hora_inicio=hora_inicio, hora_fim=hora_fim)
-        for dia_semana, hora_inicio, hora_fim in dias
+        for dia_semana, hora_inicio, hora_fim in ordenados
     ]
     db.add_all(novos)
     db.flush()
