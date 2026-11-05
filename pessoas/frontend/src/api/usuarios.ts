@@ -10,8 +10,9 @@ import type { Usuario } from "@/types/usuario";
 
 export const chaveUsuarios = (parametros: ParametrosDePagina) => ["usuarios", parametros] as const;
 
-export function useUsuarios(parametros: ParametrosDePagina = {}) {
+export function useUsuarios(parametros: ParametrosDePagina = {}, habilitado = true) {
   return useQuery({
+    enabled: habilitado,
     queryKey: chaveUsuarios(parametros),
     queryFn: () => requisitar<Pagina<Usuario>>(`/usuarios${query({ ...parametros })}`),
   });

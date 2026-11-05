@@ -160,3 +160,79 @@
     gap: var(--space-1) 0;
   }
 }
+
+/* ===== Cartão de projeto (Painel) — portado do protótipo ===== */
+.ds-projeto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-5);
+}
+.ds-projeto-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3);
+  overflow: hidden;
+}
+.ds-projeto-card:hover { background: var(--bg-hover); }
+.ds-projeto-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+/* A faixa de cor identifica o tipo; o texto do tipo está sempre no cartão. */
+.ds-projeto-card__capa {
+  height: 72px;
+  display: flex;
+  align-items: flex-end;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-on-accent);
+  background: var(--neutral-600);
+}
+.ds-projeto-card__capa--edital_externo { background: var(--logo-blue); }
+.ds-projeto-card__capa--projeto_da_casa { background: var(--logo-green); }
+.ds-projeto-card__capa--inativo { background: var(--neutral-400); }
+.ds-projeto-card__corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.ds-projeto-card__nome {
+  font-family: var(--font-heading);
+  font-weight: var(--weight-semibold);
+  font-size: var(--font-size-t3);
+  color: var(--text-primary);
+}
+.ds-projeto-card__linha {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+}
+
+/* Barra de filtros do painel. */
+.ds-filtros {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ds-lista-projetos {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ds-filtros > .ds-select { width: auto; min-width: 10rem; }
+.ds-filtros > .ds-search { width: 16rem; }

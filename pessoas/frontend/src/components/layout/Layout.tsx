@@ -21,8 +21,10 @@ export function Layout() {
     return () => clearTimeout(t);
   }, [aviso]);
 
-  const titulo = TITULO_DA_ROTA[local.pathname];
-  const trilha = ["MDCA Pessoas", titulo ?? ""].filter(Boolean);
+  // Rota com parâmetro (/projetos/12): a trilha mostra o pai e "Detalhe".
+  const emDetalheDeProjeto = /^\/projetos\/[^/]+$/.test(local.pathname);
+  const titulo = emDetalheDeProjeto ? "Projetos" : TITULO_DA_ROTA[local.pathname];
+  const trilha = ["MDCA Pessoas", titulo ?? "", ...(emDetalheDeProjeto ? ["Detalhe"] : [])].filter(Boolean);
 
   return (
     <AvisoContext value={setAviso}>

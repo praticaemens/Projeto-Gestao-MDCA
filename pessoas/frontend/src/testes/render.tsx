@@ -68,3 +68,19 @@ export function responderApi(status: number, corpo: unknown) {
 export function pagina<T>(itens: T[]) {
   return { itens, total: itens.length, pagina: 1, tamanho: 100 };
 }
+
+/** Responde cada chamada pela URL: o primeiro trecho que casar vence. */
+export function responderPorRota(rotas: Record<string, { status?: number; corpo: unknown }>) {
+  const naoEncontrado = { status: 404, corpo: { erro: { codigo: "nao_encontrado", mensagem: "x" } } };
+  return vi.spyOn(globalThis, "fetch").mockImplementation((entrada) => {
+    const url = String(entrada instanceof Request ? entrada.url : entrada);
+    const chave = Object.keys(rotas).find((trecho) => url.includes(trecho));
+    const { status = 200, corpo } = chave ? rotas[chave]! : naoEncontrado;
+    return Promise.resolve(
+      new Response(JSON.stringify(corpo), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
+}

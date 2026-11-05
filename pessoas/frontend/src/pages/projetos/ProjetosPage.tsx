@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ATIVO_NA_TELA,
   Button,
@@ -20,6 +21,7 @@ export default function ProjetosPage() {
   const definirAtivo = useDefinirProjetoAtivo();
   const { temPapel } = useSessao();
   const avisar = useAviso();
+  const navegar = useNavigate();
   const [confirmando, setConfirmando] = useState<Projeto | null>(null);
 
   const podeEditar = temPapel("admin", "coordenacao");
@@ -90,6 +92,7 @@ export default function ProjetosPage() {
         urlNs="proj"
         rows={projetos}
         getId={(p) => p.id}
+        onRowClick={(p) => navegar(`/projetos/${p.id}`)}
         loading={isPending}
         columns={colunas}
         searchPlaceholder="Buscar por nome ou tipo"

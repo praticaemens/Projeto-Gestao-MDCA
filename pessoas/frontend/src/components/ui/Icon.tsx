@@ -45,6 +45,7 @@ const MAPA = {
   moon: Ph.Moon,
   monitor: Ph.Monitor,
   check: Ph.Check,
+  calendar: Ph.CalendarBlank,
   info: Ph.Info,
   "circle-dashed": Ph.CircleDashed,
   power: Ph.Power,

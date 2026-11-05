@@ -29,6 +29,14 @@ export function useCiclos(projetoId?: number) {
   });
 }
 
+/** Todos os ciclos (até 100), para o painel agrupar por projeto sem N chamadas. */
+export function useTodosOsCiclos() {
+  return useQuery({
+    queryKey: ["ciclos", "todos"],
+    queryFn: () => requisitar<Pagina<Ciclo>>(`/ciclos${query({ pagina: 1, tamanho: 100 })}`),
+  });
+}
+
 export function useEixos() {
   return useQuery({
     queryKey: ["eixos"],
