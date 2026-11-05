@@ -5,8 +5,8 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from app.schemas.comum import EntradaDaApi, ModeloDaApi
-from app.schemas.crianca import DetalheDeCrianca, _aparar, _aparar_opcional, _sem_nulos
+from app.schemas.comum import EntradaDaApi, ModeloDaApi, aparar, aparar_opcional, sem_nulos
+from app.schemas.crianca import DetalheDeCrianca
 
 AprovacaoExterna = Literal["nao_depende", "aguardando", "aprovada", "dispensada"]
 
@@ -31,10 +31,10 @@ class CandidatoNaLista(ModeloDaApi):
 
 
 class _CamposDoCandidato(EntradaDaApi):
-    _textos = field_validator("nome", mode="before", check_fields=False)(_aparar)
+    _textos = field_validator("nome", mode="before", check_fields=False)(aparar)
     _opcionais = field_validator(
         "contato_responsavel", "aprovacao_externa_obs", mode="before", check_fields=False
-    )(_aparar_opcional)
+    )(aparar_opcional)
 
 
 class CriacaoDeCandidato(_CamposDoCandidato):
@@ -64,7 +64,7 @@ class AtualizacaoDeCandidato(_CamposDoCandidato):
 
     @model_validator(mode="after")
     def _parcial(self) -> "AtualizacaoDeCandidato":
-        _sem_nulos(self, "nome", "entrou_em", "aprovacao_externa")
+        sem_nulos(self, "nome", "entrou_em", "aprovacao_externa")
         return self
 
 
@@ -77,7 +77,7 @@ class Promocao(EntradaDaApi):
     nome: str | None = Field(default=None, min_length=1, max_length=200)
     confirmar_duplicidade: bool = False
 
-    _nome = field_validator("nome", mode="before")(_aparar_opcional)
+    _nome = field_validator("nome", mode="before")(aparar_opcional)
 
 
 class ResultadoDaPromocao(ModeloDaApi):
@@ -92,4 +92,4 @@ class Encerramento(EntradaDaApi):
     encerrado_em: date
     motivo: str = Field(min_length=1, max_length=500)
 
-    _motivo = field_validator("motivo", mode="before")(_aparar)
+    _motivo = field_validator("motivo", mode="before")(aparar)

@@ -136,7 +136,8 @@ def _detalhe_de_familia(db: Session, familia: Familia) -> DetalheDeFamilia:
     )
 
 
-def _detalhe_de_crianca(db: Session, crianca: Crianca) -> DetalheDeCrianca:
+def detalhe_de_crianca(db: Session, crianca: Crianca) -> DetalheDeCrianca:
+    """Publica: a promocao da fila (routers/fila.py) devolve o mesmo detalhe."""
     familia = db.get(Familia, crianca.familia_id)
     assert familia is not None  # FK NOT NULL
     return DetalheDeCrianca(
@@ -302,7 +303,7 @@ def criar_crianca(
         )
     db.commit()
     db.refresh(crianca)
-    return _detalhe_de_crianca(db, crianca)
+    return detalhe_de_crianca(db, crianca)
 
 
 @router.get("/criancas/{crianca_id}", response_model=DetalheDeCrianca, dependencies=[PodeLer])
@@ -310,7 +311,7 @@ def obter_crianca(crianca_id: int, db: Annotated[Session, Depends(get_db)]) -> D
     crianca = db.get(Crianca, crianca_id)
     if crianca is None:
         raise _erro(404, "crianca_nao_encontrada", "Crianca nao encontrada.")
-    return _detalhe_de_crianca(db, crianca)
+    return detalhe_de_crianca(db, crianca)
 
 
 @router.patch(
@@ -335,4 +336,4 @@ def atualizar_crianca(
         )
     db.commit()
     db.refresh(crianca)
-    return _detalhe_de_crianca(db, crianca)
+    return detalhe_de_crianca(db, crianca)

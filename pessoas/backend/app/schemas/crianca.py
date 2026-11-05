@@ -13,7 +13,13 @@ from datetime import date, datetime
 
 from pydantic import Field, field_validator, model_validator
 
-from app.schemas.comum import EntradaDaApi, ModeloDaApi, sem_byte_nulo
+from app.schemas.comum import (
+    EntradaDaApi,
+    ModeloDaApi,
+    aparar,
+    aparar_opcional,
+    sem_nulos,
+)
 from app.schemas.matricula import MatriculaComContexto
 
 # Digitos, espaco e a pontuacao usual de telefone. Entre 8 (fixo sem DDD) e
@@ -21,37 +27,14 @@ from app.schemas.matricula import MatriculaComContexto
 _CARACTERES_DE_TELEFONE = re.compile(r"^[0-9+() .-]+$")
 
 
-def _aparar(valor: object) -> object:
-    # `mode="before"`: chega o valor bruto. Nao-texto segue para a validacao
-    # de tipo do Pydantic, que da o 422 certo.
-    if not isinstance(valor, str):
-        return valor
-    return sem_byte_nulo(valor.strip())
-
-
-def _aparar_opcional(valor: object) -> object:
-    valor = _aparar(valor)
-    return None if valor == "" else valor
-
-
 def _telefone(valor: object) -> object:
-    valor = _aparar_opcional(valor)
+    valor = aparar_opcional(valor)
     if not isinstance(valor, str):
         return valor
     digitos = sum(c.isdigit() for c in valor)
     if not _CARACTERES_DE_TELEFONE.match(valor) or not 8 <= digitos <= 15:
         raise ValueError("Telefone invalido.")
     return valor
-
-
-def _sem_nulos(modelo: EntradaDaApi, *obrigatorios: str) -> None:
-    """Edicao parcial: campo ausente nao mexe; `null` explicito so onde o
-    banco aceita NULL."""
-    if not modelo.model_fields_set:
-        raise ValueError("Envie ao menos um campo para alterar.")
-    for campo in obrigatorios:
-        if campo in modelo.model_fields_set and getattr(modelo, campo) is None:
-            raise ValueError(f"{campo} nao pode ser nulo.")
 
 
 # ------------------------------------------------------------------ familia
@@ -68,20 +51,20 @@ class CriacaoDeFamilia(EntradaDaApi):
     nome_referencia: str = Field(min_length=1, max_length=200)
     endereco: str | None = Field(default=None, max_length=300)
 
-    _nome = field_validator("nome_referencia", mode="before")(_aparar)
-    _endereco = field_validator("endereco", mode="before")(_aparar_opcional)
+    _nome = field_validator("nome_referencia", mode="before")(aparar)
+    _endereco = field_validator("endereco", mode="before")(aparar_opcional)
 
 
 class AtualizacaoDeFamilia(EntradaDaApi):
     nome_referencia: str | None = Field(default=None, min_length=1, max_length=200)
     endereco: str | None = Field(default=None, max_length=300)
 
-    _nome = field_validator("nome_referencia", mode="before")(_aparar)
-    _endereco = field_validator("endereco", mode="before")(_aparar_opcional)
+    _nome = field_validator("nome_referencia", mode="before")(aparar)
+    _endereco = field_validator("endereco", mode="before")(aparar_opcional)
 
     @model_validator(mode="after")
     def _parcial(self) -> "AtualizacaoDeFamilia":
-        _sem_nulos(self, "nome_referencia")
+        sem_nulos(self, "nome_referencia")
         return self
 
 
@@ -108,8 +91,8 @@ class CriacaoDeResponsavel(EntradaDaApi):
     telefone: str | None = Field(default=None, max_length=30)
     email: str | None = Field(default=None, max_length=320)
 
-    _textos = field_validator("nome", "parentesco", mode="before")(_aparar)
-    _email = field_validator("email", mode="before")(_aparar_opcional)
+    _textos = field_validator("nome", "parentesco", mode="before")(aparar)
+    _email = field_validator("email", mode="before")(aparar_opcional)
     _fone = field_validator("telefone", mode="before")(_telefone)
 
     @model_validator(mode="after")
@@ -128,7 +111,7 @@ class _CamposDeSituacao(EntradaDaApi):
     desativado_em: date | None = None
     motivo_desativacao: str | None = Field(default=None, max_length=500)
 
-    _motivo = field_validator("motivo_desativacao", mode="before")(_aparar_opcional)
+    _motivo = field_validator("motivo_desativacao", mode="before")(aparar_opcional)
 
 
 class AtualizacaoDeResponsavel(_CamposDeSituacao):
@@ -137,13 +120,13 @@ class AtualizacaoDeResponsavel(_CamposDeSituacao):
     telefone: str | None = Field(default=None, max_length=30)
     email: str | None = Field(default=None, max_length=320)
 
-    _textos = field_validator("nome", "parentesco", mode="before")(_aparar)
-    _email = field_validator("email", mode="before")(_aparar_opcional)
+    _textos = field_validator("nome", "parentesco", mode="before")(aparar)
+    _email = field_validator("email", mode="before")(aparar_opcional)
     _fone = field_validator("telefone", mode="before")(_telefone)
 
     @model_validator(mode="after")
     def _parcial(self) -> "AtualizacaoDeResponsavel":
-        _sem_nulos(self, "nome", "parentesco", "ativo")
+        sem_nulos(self, "nome", "parentesco", "ativo")
         return self
 
 
@@ -170,7 +153,7 @@ class CriacaoDeCrianca(EntradaDaApi):
     data_nascimento: date
     confirmar_duplicidade: bool = False
 
-    _nome = field_validator("nome", mode="before")(_aparar)
+    _nome = field_validator("nome", mode="before")(aparar)
 
 
 class AtualizacaoDeCrianca(_CamposDeSituacao):
@@ -183,13 +166,13 @@ class AtualizacaoDeCrianca(_CamposDeSituacao):
     data_nascimento: date | None = None
     confirmar_duplicidade: bool = False
 
-    _nome = field_validator("nome", mode="before")(_aparar)
+    _nome = field_validator("nome", mode="before")(aparar)
 
     @model_validator(mode="after")
     def _parcial(self) -> "AtualizacaoDeCrianca":
         if self.model_fields_set <= {"confirmar_duplicidade"}:
             raise ValueError("Envie ao menos um campo para alterar.")
-        _sem_nulos(self, "familia_id", "nome", "data_nascimento", "ativo")
+        sem_nulos(self, "familia_id", "nome", "data_nascimento", "ativo")
         return self
 
 

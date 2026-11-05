@@ -139,6 +139,18 @@ def test_so_educador_ativo_entra_no_ciclo(cliente, db, ana, papeis, ciclo_id):  
     assert cliente.put(url, json={"usuarioIds": []}, headers=rafael).status_code == 403
 
 
+def test_ciclo_encerrado_nao_muda_educadores(cliente, db, ana, papeis, projeto_id):  # noqa: F811
+    """Revisao do PR #19: ciclo encerrado e so leitura (US-06) tambem aqui."""
+    encerrado = _ciclo(db, projeto_id, status="encerrado")
+    resposta = cliente.put(
+        f"{API}/ciclos/{encerrado}/educadores",
+        json={"usuarioIds": [papeis["educador"].id]},
+        headers=ana,
+    )
+    assert resposta.status_code == 422
+    assert resposta.json()["erro"]["codigo"] == "ciclo_encerrado"
+
+
 # ------------------------------------------------------------------ sessoes
 def test_gerar_sessoes_pela_grade_e_idempotente(cliente, db, ana, ciclo_id):  # noqa: F811
     esperado = sum(

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import UsuarioLogado, exige_papeis
 from app.core.db import get_db
 from app.models.fila_espera import FilaEspera
-from app.routers.criancas import _detalhe_de_crianca
+from app.routers.criancas import detalhe_de_crianca
 from app.schemas.comum import Pagina
 from app.schemas.fila import (
     AtualizacaoDeCandidato,
@@ -182,7 +182,7 @@ def promover_candidato(
     db.refresh(crianca)
     return ResultadoDaPromocao(
         candidato=_saida(candidato),
-        crianca=_detalhe_de_crianca(db, crianca),
+        crianca=detalhe_de_crianca(db, crianca),
         pendencia_externa=candidato.aprovacao_externa == "aguardando",
     )
 

@@ -4,13 +4,7 @@ from datetime import date
 
 from pydantic import Field, field_validator
 
-from app.schemas.comum import EntradaDaApi, ModeloDaApi, sem_byte_nulo
-
-
-def _aparar(valor: object) -> object:
-    # Local, e nao importado de schemas/crianca: aquele modulo importa este
-    # (a consulta da crianca traz as matriculas, US-13).
-    return sem_byte_nulo(valor.strip()) if isinstance(valor, str) else valor
+from app.schemas.comum import EntradaDaApi, ModeloDaApi, aparar
 
 
 class MatriculaNaLista(ModeloDaApi):
@@ -49,7 +43,7 @@ class Desligamento(EntradaDaApi):
     data_saida: date
     motivo: str = Field(min_length=1, max_length=500)
 
-    _motivo = field_validator("motivo", mode="before")(_aparar)
+    _motivo = field_validator("motivo", mode="before")(aparar)
 
 
 class Transferencia(EntradaDaApi):
@@ -61,7 +55,7 @@ class Transferencia(EntradaDaApi):
     motivo: str = Field(min_length=1, max_length=500)
     confirmar_sem_vaga: bool = False
 
-    _motivo = field_validator("motivo", mode="before")(_aparar)
+    _motivo = field_validator("motivo", mode="before")(aparar)
 
 
 class ResultadoDaTransferencia(ModeloDaApi):

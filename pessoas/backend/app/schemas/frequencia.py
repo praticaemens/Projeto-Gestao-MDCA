@@ -5,8 +5,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from app.schemas.comum import EntradaDaApi, ModeloDaApi
-from app.schemas.crianca import _aparar_opcional
+from app.schemas.comum import EntradaDaApi, ModeloDaApi, aparar_opcional
 
 StatusDePresenca = Literal["presente", "falta", "falta_justificada"]
 
@@ -46,7 +45,7 @@ class SituacaoDaSessao(EntradaDaApi):
     status: Literal["prevista", "cancelada"]
     motivo_cancelamento: str | None = Field(default=None, max_length=500)
 
-    _motivo = field_validator("motivo_cancelamento", mode="before")(_aparar_opcional)
+    _motivo = field_validator("motivo_cancelamento", mode="before")(aparar_opcional)
 
 
 class SessoesGeradas(ModeloDaApi):

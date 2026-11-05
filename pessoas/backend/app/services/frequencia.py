@@ -127,8 +127,9 @@ def definir_educadores(
     db: Session, *, autor_id: int | None, ciclo_id: int, usuario_ids: list[int]
 ) -> tuple[list[Usuario], bool]:
     """Substitui a lista inteira (como a grade de dias). So entra conta
-    ATIVA com papel `educador`: o vinculo e o que libera a chamada do ciclo."""
-    _travar_ciclo(db, ciclo_id)
+    ATIVA com papel `educador`: o vinculo e o que libera a chamada do ciclo.
+    Ciclo encerrado e so leitura (US-06), como em toda escrita daqui."""
+    _nao_encerrado(_travar_ciclo(db, ciclo_id))
     pedidos = sorted(set(usuario_ids))
     validos = set(
         db.scalars(
