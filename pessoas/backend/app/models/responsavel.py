@@ -17,16 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-
-# O mesmo desenho em `crianca`: ou ativo sem data/motivo, ou inativo com os
-# dois. Impede "inativo sem motivo" e "ativo com data de desativacao".
-# O `IS NOT NULL` explicito nao e redundante: `length(btrim(NULL)) > 0` da
-# NULL, e CHECK que da NULL PASSA — inativo sem motivo entraria.
-SITUACAO_COERENTE = (
-    "(ativo AND desativado_em IS NULL AND motivo_desativacao IS NULL) "
-    "OR (NOT ativo AND desativado_em IS NOT NULL "
-    "AND motivo_desativacao IS NOT NULL AND length(btrim(motivo_desativacao)) > 0)"
-)
+from app.models.constantes import SITUACAO_COERENTE
 
 
 class Responsavel(Base):
