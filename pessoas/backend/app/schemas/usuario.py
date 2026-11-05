@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from app.schemas.comum import EntradaDaApi, ModeloDaApi
+from app.core.security import TAMANHO_MINIMO_SENHA
+from app.schemas.comum import EntradaDaApi, ModeloDaApi, sem_byte_nulo
 
 
 class UsuarioNaLista(ModeloDaApi):
@@ -28,16 +29,29 @@ class AtualizacaoDeUsuario(ModeloDaApi):
 
 class CriacaoDeUsuario(EntradaDaApi):
     """US-02, so `admin`. A senha e a inicial, definida por quem cria; as
-    regras dela (12 caracteres a 72 bytes) sao do `validar_senha_nova`, nao
-    daqui, para nao existirem duas politicas de senha.
+    regras completas dela (12 caracteres a 72 bytes, depois da normalizacao)
+    sao do `validar_senha_nova`. O `min_length` aqui e defesa em profundidade
+    e usa a MESMA constante, para nao existirem duas politicas de senha
+    (revisao do PR #17).
+
+    O e-mail tambem e normalizado e validado no servico; aqui so se barra o
+    obviamente invalido (sem `@`, byte nulo) com 422 antes de chegar la.
 
     `papeis` e opcional: um usuario sem papel loga, mas nao ve nada alem do
     proprio perfil — o RBAC e por papel."""
 
     nome: str = Field(min_length=1, max_length=200)
     email: str = Field(min_length=3, max_length=254)
-    senha: str = Field(min_length=1, max_length=200)
+    senha: str = Field(min_length=TAMANHO_MINIMO_SENHA, max_length=200)
     papeis: list[str] = Field(default_factory=list, max_length=4)
+
+    @field_validator("email")
+    @classmethod
+    def _email_minimo(cls, valor: str) -> str:
+        sem_byte_nulo(valor)
+        if "@" not in valor:
+            raise ValueError("E-mail invalido.")
+        return valor
 
 
 class ConcessaoDePapel(EntradaDaApi):
