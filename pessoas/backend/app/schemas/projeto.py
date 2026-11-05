@@ -121,6 +121,10 @@ class AtualizacaoDeCiclo(EntradaDaApi):
         for campo in self.model_fields_set:
             if getattr(self, campo) is None:
                 raise ValueError(f"{campo} nao pode ser nulo.")
+        # Quando as duas datas vem no corpo, da para recusar aqui com
+        # mensagem clara; com uma so, o servico confere contra o gravado.
+        if self.data_inicio and self.data_fim and self.data_fim < self.data_inicio:
+            raise ValueError("dataFim nao pode ser anterior a dataInicio.")
         return self
 
 

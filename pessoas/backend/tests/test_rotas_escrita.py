@@ -384,8 +384,33 @@ def test_senha_curta_e_recusada_sem_ecoar_a_senha(cliente, papeis):  # noqa: F81
         headers=_cabecalhos(cliente, "carlos"),
     )
     assert resposta.status_code == 422
-    assert resposta.json()["erro"]["codigo"] == "senha_invalida"
+    # Barrada ja no schema (defesa em profundidade, revisao do PR #17).
+    assert resposta.json()["erro"]["codigo"] == "dados_invalidos"
+    assert [d["campo"] for d in resposta.json()["erro"]["detalhes"]] == ["senha"]
     assert "curta-xyz" not in resposta.text
+
+
+@pytest.mark.parametrize("email", ["sem-arroba", "nulo\x00@exemplo.example"])
+def test_email_obviamente_invalido_e_recusado_no_schema(cliente, papeis, email):  # noqa: F811
+    resposta = cliente.post(
+        "/api/v1/usuarios",
+        json={**NOVO, "email": email},
+        headers=_cabecalhos(cliente, "carlos"),
+    )
+    assert resposta.status_code == 422
+    assert "email" in [d["campo"] for d in resposta.json()["erro"]["detalhes"]]
+
+
+def test_ciclo_com_as_duas_datas_invertidas_e_recusado_no_schema(
+    cliente, papeis, ciclo_id  # noqa: F811
+):
+    resposta = cliente.patch(
+        f"/api/v1/ciclos/{ciclo_id}",
+        json={"dataInicio": "2026-12-01", "dataFim": "2026-03-01"},
+        headers=_cabecalhos(cliente, "ana"),
+    )
+    assert resposta.status_code == 422
+    assert resposta.json()["erro"]["codigo"] == "dados_invalidos"
 
 
 def test_conceder_e_revogar_papel_valem_no_proximo_request(cliente, db, papeis):  # noqa: F811
