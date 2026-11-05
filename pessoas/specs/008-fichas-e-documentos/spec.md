@@ -41,9 +41,9 @@ O protótipo permite ao portal Administrativo ver a evolução — **isso contra
 ## Dados
 
 ```
-modelo_ficha    (codigo, titulo, alvo, recorrente, cria, documento_base_chave, versao)
-ficha           (id, modelo, crianca_id | pessoa_id, valores_json, data_atividade,
-                 registrado_em, autor_id)
+modelo_ficha    (codigo, titulo, alvo, recorrente, documento_base_chave, versao)
+ficha           (id, modelo, crianca_id, valores_json, data_atividade,
+                 registrado_em, autor_id)   -- pessoa_id entra com o EP-13
 ```
 
 Os campos de cada modelo vivem no backend (versionados), não em constante do frontend. `valores_json` de ficha psicossocial é protegido como `atendimento_conteudo`. Documentos-base ficam em armazenamento privado.

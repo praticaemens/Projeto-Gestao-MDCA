@@ -9,13 +9,15 @@ No **backend**, em código versionado (`app/fichas/modelos/`), não em constante
 ## 2. Dados
 
 ```sql
-ficha (id, modelo VARCHAR, modelo_versao INT, crianca_id NULL, pessoa_id NULL,
+ficha (id, modelo VARCHAR, modelo_versao INT, crianca_id BIGINT NOT NULL REFERENCES pessoas.crianca(id),
        valores_json JSONB, data_atividade DATE, registrado_em TIMESTAMPTZ DEFAULT now(), autor_id)
--- CHECK: exatamente um de crianca_id / pessoa_id
 -- UNIQUE parcial (modelo, crianca_id) para modelos não recorrentes
+-- A migration inicial NÃO cria pessoa_id nem o CHECK de "exatamente um dono": a
+-- coluna e o CHECK entram em migration própria quando a tabela alvo (EP-13) existir,
+-- para não nascer FK pendente nem CHECK sem sentido.
 ```
 
-Sem `UPDATE` nem `DELETE` para `pessoas_app` (imutável). Fichas psicossociais ⏳ vão para a estrutura da spec 007 (RN08) em vez de `ficha` genérica, se a pergunta 1 confirmar que evolução é conteúdo de atendimento. `pessoa_id` fica fora até o EP-13.
+Sem `UPDATE` nem `DELETE` para `pessoas_app` (imutável). Fichas psicossociais ⏳ vão para a estrutura da spec 007 (RN08) em vez de `ficha` genérica, se a pergunta 1 confirmar que evolução é conteúdo de atendimento. `pessoa_id` fica fora até o EP-13 (ver nota no DDL acima).
 
 ## 3. Documentos-base
 

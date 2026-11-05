@@ -52,10 +52,10 @@ Aniversários são **derivados** de `crianca.data_nascimento` e do cadastro de p
 
 - [ ] Evento aceita 0, 1 ou N projetos.
 - [ ] `educador` não vê eventos de projetos que não são dele.
-- [ ] Aniversário de criança não é exposto a quem não pode ver a criança, **também na API** (não só escondido na tela).
+- [ ] Aniversário de criança não é exposto a quem não pode ver a criança, **também na API** (não só escondido na tela), e a resposta traz só primeiro nome e dia/mês — **sem `crianca_id` e sem idade**.
 - [ ] "Eventos futuros" vem de endpoint paginado e ordenado; não calcula no cliente.
-- [ ] Cancelar evento exige motivo e gera auditoria.
-- [ ] Preferência de camadas fica no backend (o frontend não usa `localStorage` para isso — regra do projeto).
+- [ ] ⏳ (pergunta 4) Cancelar evento exige motivo e gera auditoria. Se evento puder ser excluído, este critério muda (e a ausência de `DELETE` também).
+- [ ] ⏳ (pergunta 6) Preferência de camadas fica no backend (o frontend não usa `localStorage` para isso — regra do projeto). Se a equipe aceitar `usePreferencia`, este critério muda.
 
 ## Perguntas em aberto
 

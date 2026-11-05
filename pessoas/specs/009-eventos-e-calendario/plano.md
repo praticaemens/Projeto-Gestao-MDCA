@@ -18,7 +18,7 @@ Sem `DELETE` em `evento` ⏳ (pergunta 4). Categoria de evento ⏳ (pergunta 1):
 
 ## 2. Aniversários são derivados
 
-`GET /calendario?de=&ate=&camadas=` monta no servidor: eventos visíveis ao usuário + aniversários (de `crianca.data_nascimento` só se o usuário pode ver a criança; de pessoal só se não ocultou). Resposta de aniversário de criança traz **dia/mês e primeiro nome ⏳** (pergunta 2), sem idade nem id de criança além do necessário para linkar. Camada padrão desligada.
+`GET /calendario?de=&ate=&camadas=` monta no servidor: eventos visíveis ao usuário + aniversários (de `crianca.data_nascimento` só se o usuário pode ver a criança; de pessoal só se não ocultou). Resposta de aniversário de criança traz **dia/mês e primeiro nome ⏳** (pergunta 2), sem idade e **sem `crianca_id`**: a resposta não traz identificador que permita cruzar com outros endpoints. Consequência assumida: o aniversário **não abre o perfil** ao clicar. Se a MDCA quiser o atalho, é decisão a registrar na spec (retornar o id só a quem já tem acesso ao perfil). Camada padrão desligada.
 
 ## 3. Eventos futuros
 
