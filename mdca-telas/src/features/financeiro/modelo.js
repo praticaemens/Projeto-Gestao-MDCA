@@ -1,4 +1,5 @@
 import { intervaloPeriodo, isoDeDM } from "../../lib/datas.js";
+import { RUBRICAS } from "../../demo/financeiro.js";
 
 export const arquivoComprovanteValido = (arquivo) => ["application/pdf", "image/jpeg", "image/png"].includes(arquivo?.type) && arquivo.size <= 10 * 1024 * 1024;
 
@@ -19,3 +20,17 @@ export const filtrarLancamentosPorCampos = (registros, filtros) => {
     .filter((l) => !fim || dataFinanceira(l) <= fim);
 };
 export const eixoBRL = (valor) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 0 }).format(valor);
+
+/* Prestação de contas da demonstração: agrupa pelas rubricas que aparecem nos
+   lançamentos — inclusive as que não estão na lista fixa —, na ordem conhecida. */
+export function agruparPorRubrica(lancamentos) {
+  const grupos = new Map();
+  for (const l of lancamentos) {
+    const grupo = grupos.get(l.rubrica) || { rubrica: l.rubrica, total: 0, registros: 0 };
+    grupo.total += l.valor;
+    grupo.registros += 1;
+    grupos.set(l.rubrica, grupo);
+  }
+  const ordem = (r) => (RUBRICAS.includes(r) ? RUBRICAS.indexOf(r) : RUBRICAS.length);
+  return [...grupos.values()].sort((a, b) => ordem(a.rubrica) - ordem(b.rubrica) || a.rubrica.localeCompare(b.rubrica));
+}

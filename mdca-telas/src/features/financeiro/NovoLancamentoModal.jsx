@@ -2,24 +2,24 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { type } from "../../design/tokens.js";
 import { dataLocalISO } from "../../lib/datas.js";
-import { CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, STATUS_CADASTRO, FONTES_RECURSO, FORMAS_PAGAMENTO, contasDoProjeto } from "../../demo/financeiro.js";
+import { CATEGORIAS_DEMO, STATUS_CADASTRO, FONTES_RECURSO, FORMAS_PAGAMENTO, contasDoProjeto } from "../../demo/financeiro.js";
 import { Field } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { Modal } from "../../components/Modal.jsx";
 import { arquivoComprovanteValido } from "./modelo.js";
 
-function NovoLancamentoModal({ projetos, contasFinanceiras, projetoInicial, onProjetoEscolhido, onCancel, onCreate }) {
+function NovoLancamentoModal({ projetos, contasFinanceiras, categorias: categoriasPorTipo = CATEGORIAS_DEMO, projetoInicial, onProjetoEscolhido, onCancel, onCreate }) {
   const [f, setF] = useState({
     tipo: "saida", status: "Pago", descricao: "", valor: "", rubrica: "",
     dataISO: dataLocalISO(), vencimentoISO: "", projetoId: projetoInicial ? String(projetoInicial.id) : "",
     fonteRecurso: "", contaFinanceiraId: "", contato: "", formaPagamento: "", observacoes: "", comprovante: null,
   });
   const [erro, setErro] = useState(false);
-  useEffect(() => { onProjetoEscolhido?.(f.projetoId); }, [f.projetoId]);
+  useEffect(() => { onProjetoEscolhido?.(f.projetoId); }, [f.projetoId, onProjetoEscolhido]);
   const [erroArquivo, setErroArquivo] = useState("");
   const valorNum = Number(String(f.valor).replace(",", "."));
   const pendente = ["A pagar", "A receber"].includes(f.status);
-  const categorias = f.tipo === "saida" ? CATEGORIAS_SAIDA : CATEGORIAS_ENTRADA;
+  const categorias = categoriasPorTipo[f.tipo] ?? [];
   const dataLancamento = pendente ? f.vencimentoISO : f.dataISO;
   const contasDisponiveis = contasDoProjeto(contasFinanceiras, f.projetoId);
   const contaValida = contasDisponiveis.some((conta) => String(conta.id) === String(f.contaFinanceiraId));

@@ -64,16 +64,19 @@ export async function entrar(email, senha) {
     if (!eu.permissoes.ver) {
       throw new ErroDaApi(403, "sem_permissao", "Sua conta não tem acesso ao portal financeiro. Peça a quem administra o portal.");
     }
-    const [projetos, contasFinanceiras, lancamentos] = await Promise.all([
+    const [projetos, contasFinanceiras, lancamentos, opcoes] = await Promise.all([
       requisitar(`${API_FINANCEIRO}/projetos`),
       requisitar(`${API_FINANCEIRO}/contas-financeiras`),
       listarLancamentos(),
+      requisitar(`${API_FINANCEIRO}/opcoes`),
     ]);
     return {
       usuario: { ...usuarioDaApi(eu), projetos: projetos.map((p) => p.id) },
       projetos: projetos.map(projetoDaApi),
       contasFinanceiras,
       lancamentos,
+      // Categorias ativas do banco, por tipo — as listas dos formulários e filtros.
+      categorias: opcoes.categorias,
     };
   } catch (erro) {
     definirToken(null);
@@ -94,8 +97,18 @@ export async function criarLancamento(novo) {
   }
 }
 
+/** Edição parcial: manda só os campos que mudaram, para não regravar o que a pessoa não tocou. */
+export function camposAlterados(alterado, original) {
+  const novo = corpoDoLancamento(alterado);
+  const antigo = corpoDoLancamento(original);
+  return Object.fromEntries(Object.entries(novo).filter(([campo, valor]) => valor !== antigo[campo]));
+}
+
 export async function salvarLancamento(alterado, original) {
-  const salvo = await requisitar(`${API_FINANCEIRO}/lancamentos/${alterado.id}`, { metodo: "PATCH", corpo: corpoDoLancamento(alterado) });
+  const mudancas = camposAlterados(alterado, original);
+  const salvo = Object.keys(mudancas).length
+    ? await requisitar(`${API_FINANCEIRO}/lancamentos/${alterado.id}`, { metodo: "PATCH", corpo: mudancas })
+    : original;
   try {
     if (alterado.comprovante instanceof File) return { lancamento: await enviarComprovante(salvo.id, alterado.comprovante) };
     if (!alterado.comprovante && original.comprovante) {
@@ -106,6 +119,9 @@ export async function salvarLancamento(alterado, original) {
   }
   return { lancamento: salvo };
 }
+
+/** Total por rubrica, calculado no servidor com todas as categorias do banco. */
+export const buscarPrestacaoContas = () => requisitar(`${API_FINANCEIRO}/prestacao-contas`);
 
 export const excluirLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}`, { metodo: "DELETE" });
 export const restaurarLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}/restaurar`, { metodo: "POST" });

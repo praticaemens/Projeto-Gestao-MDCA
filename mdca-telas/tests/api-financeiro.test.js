@@ -26,6 +26,7 @@ test("login usa pessoas, e o resto vai ao financeiro com o token", async () => {
     [`GET ${FIN}/projetos`]: json([{ id: 1, nome: "P", tipo: "x", ativo: true }]),
     [`GET ${FIN}/contas-financeiras`]: json([{ id: 3, projetoId: 1, nome: "Caixa", ativa: true }]),
     [`GET ${FIN}/lancamentos`]: json({ itens: [{ id: 9 }], total: 1, pagina: 1, tamanho: 500 }),
+    [`GET ${FIN}/opcoes`]: json({ categorias: { saida: ["Alimentação"], entrada: ["Doação PF"] } }),
   });
   const carga = await api.entrar(" c@x.test ", "s");
 
@@ -36,6 +37,7 @@ test("login usa pessoas, e o resto vai ao financeiro com o token", async () => {
   expect(carga.usuario).toMatchObject({ id: 2, acessos: ["financeiro"], projetos: [1] });
   expect(carga.projetos[0]).toMatchObject({ status: "Em andamento", coordenador: "—" });
   expect(carga.lancamentos).toEqual([{ id: 9 }]);
+  expect(carga.categorias.saida).toEqual(["Alimentação"]);
 });
 
 test("busca todas as páginas de lançamentos", async () => {
@@ -50,6 +52,7 @@ test("busca todas as páginas de lançamentos", async () => {
       paginas.push(pagina);
       return json({ itens: pagina === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }], total: 3, pagina, tamanho: 2 });
     },
+    [`GET ${FIN}/opcoes`]: json({ categorias: { saida: [], entrada: [] } }),
   });
   const carga = await api.entrar("c@x.test", "s");
   expect(paginas).toEqual([1, 2]);
@@ -108,21 +111,54 @@ test("comprovante vai depois do lançamento; falha nele não perde o lançamento
 
 test("salvar sem comprovante remove o que estava no servidor", async () => {
   rotas({
-    [`PATCH ${FIN}/lancamentos/7`]: json({ id: 7 }),
     [`DELETE ${FIN}/lancamentos/7/comprovante`]: json({ id: 7, comprovante: null }),
   });
-  const { lancamento } = await api.salvarLancamento({ ...NOVO, id: 7, comprovante: null }, { id: 7, comprovante: { nome: "nf.pdf" } });
+  const { lancamento } = await api.salvarLancamento({ ...NOVO, id: 7, comprovante: null }, { ...NOVO, id: 7, comprovante: { nome: "nf.pdf" } });
+  expect(fetch.mock.calls.map(([, o]) => o.method)).toEqual(["DELETE"]); // nada mudou além do arquivo
   expect(lancamento.comprovante).toBeNull();
 });
 
-test("manter o comprovante salvo não reenvia nada", async () => {
+test("edição manda só os campos alterados", async () => {
   rotas({ [`PATCH ${FIN}/lancamentos/7`]: json({ id: 7 }) });
+  const original = { ...NOVO, id: 7, vencimentoISO: "2026-08-01", comprovante: null };
+  await api.salvarLancamento({ ...original, descricao: "Kit novo" }, original);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ descricao: "Kit novo" });
+});
+
+test("manter o comprovante salvo e nada mais não chama a API", async () => {
+  rotas({});
   const meta = { nome: "nf.pdf" };
-  await api.salvarLancamento({ ...NOVO, id: 7, comprovante: meta }, { id: 7, comprovante: meta });
-  expect(fetch).toHaveBeenCalledTimes(1);
-  const corpo = JSON.parse(fetch.mock.calls[0][1].body);
-  expect(corpo.valor).toBe(-150.5);
-  expect(corpo).not.toHaveProperty("comprovante");
+  const original = { ...NOVO, id: 7, comprovante: meta };
+  const { lancamento } = await api.salvarLancamento({ ...original }, original);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(lancamento).toBe(original);
+});
+
+test("401 atrasado da sessão anterior não derruba a sessão nova", async () => {
+  const perdeu = jest.fn();
+  aoExpirarSessao(perdeu);
+  definirToken("sessao-a");
+  let liberar;
+  global.fetch = jest.fn((url) => (url.endsWith("/lancamentos/1")
+    ? new Promise((resolve) => { liberar = () => resolve(json({ erro: { codigo: "nao_autenticado" } }, 401)); })
+    : Promise.resolve(json({ id: 2 }, 201))));
+  const antiga = api.excluirLancamento(1);
+  definirToken("sessao-b"); // saiu de A, entrou com B
+  liberar();
+  await expect(antiga).rejects.toMatchObject({ codigo: "sessao_encerrada" });
+  expect(perdeu).not.toHaveBeenCalled();
+  await api.criarLancamento(NOVO);
+  expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe("Bearer sessao-b");
+});
+
+test("sair cancela as chamadas em andamento", async () => {
+  definirToken("sessao-a");
+  global.fetch = jest.fn((_, opcoes) => new Promise((_, reject) => {
+    opcoes.signal.addEventListener("abort", () => reject(new DOMException("abortado", "AbortError")));
+  }));
+  const pendente = api.excluirLancamento(1);
+  api.sair();
+  await expect(pendente).rejects.toMatchObject({ codigo: "sessao_encerrada" });
 });
 
 test("financeiro geral sem conta ganha as duas contas padrão", async () => {

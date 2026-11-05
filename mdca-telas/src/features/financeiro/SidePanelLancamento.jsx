@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { X, Trash2 } from "lucide-react";
 import { col, shadow, sp, type } from "../../design/tokens.js";
-import { contasDoProjeto, CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, STATUS_GASTO, STATUS_ENTRADA, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
+import { contasDoProjeto, CATEGORIAS_DEMO, STATUS_GASTO, STATUS_ENTRADA, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
 import { Button, Field } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { arquivoComprovanteValido } from "./modelo.js";
 
-function SidePanelLancamento({ record, projetos, contasFinanceiras, podeEditar, onClose, onSave, onRequestDelete, onProjetoEscolhido, onBaixarComprovante }) {
+function SidePanelLancamento({ record, projetos, contasFinanceiras, categorias = CATEGORIAS_DEMO, podeEditar, onClose, onSave, onRequestDelete, onProjetoEscolhido, onBaixarComprovante }) {
   const [f, setF] = useState({ ...record, valorTexto: String(Math.abs(record.valor)).replace(".", ",") });
   const [error, setError] = useState(false);
-  useEffect(() => { if (podeEditar) onProjetoEscolhido?.(f.projetoId); }, [f.projetoId]);
+  useEffect(() => { if (podeEditar) onProjetoEscolhido?.(f.projetoId); }, [f.projetoId, podeEditar, onProjetoEscolhido]);
   const [erroArquivo, setErroArquivo] = useState("");
   const precisaVencimento = ["A pagar", "A receber"].includes(f.status);
   const contasDisponiveis = contasDoProjeto(contasFinanceiras, f.projetoId);
@@ -19,12 +19,15 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, podeEditar, 
 
   function salvar() {
     const n = Number(String(f.valorTexto).replace(",", "."));
-    const dataISO = precisaVencimento ? f.vencimentoISO : f.dataISO;
-    if (!Number.isFinite(n) || n <= 0 || !dataISO || !f.rubrica || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setError(true); return; }
+    // O campo mostra o vencimento quando a conta está prevista, mas a data do
+    // registro e o vencimento continuam separados: editar um não muda o outro.
+    const dataVisivel = precisaVencimento ? f.vencimentoISO : f.dataISO;
+    const dataISO = f.dataISO || dataVisivel;
+    if (!Number.isFinite(n) || n <= 0 || !dataVisivel || !f.rubrica || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setError(true); return; }
     setError(false);
     onSave({ ...record, descricao: f.descricao.trim() || `${record.valor < 0 ? "Despesa" : "Entrada"} — ${f.rubrica}`,
       dataISO, data: `${dataISO.slice(8, 10)}/${dataISO.slice(5, 7)}`, rubrica: f.rubrica, status: f.status,
-      projetoId: f.projetoId ? Number(f.projetoId) : null, vencimentoISO: precisaVencimento ? f.vencimentoISO : undefined,
+      projetoId: f.projetoId ? Number(f.projetoId) : null, vencimentoISO: f.vencimentoISO || undefined,
       fonteRecurso: f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato?.trim() || "", formaPagamento: f.formaPagamento,
       observacoes: f.observacoes?.trim() || "", comprovante: f.comprovante || null,
       valor: record.valor < 0 ? -Math.abs(n) : Math.abs(n) });
@@ -52,7 +55,7 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, podeEditar, 
         </Field>
         <Field label="Categoria" error={error && !f.rubrica ? "Selecione uma categoria." : undefined}>
           <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.rubrica} onChange={(e) => setF({ ...f, rubrica: e.target.value })}>
-            {[...new Set([...(record.valor < 0 ? CATEGORIAS_SAIDA : CATEGORIAS_ENTRADA), f.rubrica])].map((r) => <option key={r} value={r}>{r}</option>)}
+            {[...new Set([...(categorias[record.valor < 0 ? "saida" : "entrada"] ?? []), f.rubrica])].map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </Field>
         <Field label="Status">

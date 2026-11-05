@@ -12,11 +12,19 @@ export class ErroDaApi extends Error {
   }
 }
 
-let tokenAtual = null;
+/* Cada login abre uma sessão nova. Trocar de sessão cancela as chamadas da
+   anterior, e um 401 só derruba a sessão que fez a chamada — uma resposta
+   atrasada da conta que saiu não pode deslogar a que entrou. */
+let sessao = { token: null, controle: new AbortController() };
 let aoPerderSessao = null;
 
-export function definirToken(token) { tokenAtual = token; }
+export function definirToken(token) {
+  sessao.controle.abort();
+  sessao = { token, controle: new AbortController() };
+}
 export function aoExpirarSessao(callback) { aoPerderSessao = callback; }
+
+export const cancelada = (erro) => erro?.codigo === "sessao_encerrada";
 
 /** O que mostrar ao usuário: o motivo do campo, quando o servidor disser qual. */
 export function mensagemDeErro(erro) {
@@ -24,9 +32,10 @@ export function mensagemDeErro(erro) {
 }
 
 async function enviar(url, { metodo = "GET", corpo, arquivo, semAutenticacao = false } = {}) {
+  const minha = sessao;
   const headers = {};
   if (corpo !== undefined) headers["Content-Type"] = "application/json";
-  if (!semAutenticacao && tokenAtual) headers.Authorization = `Bearer ${tokenAtual}`;
+  if (!semAutenticacao && minha.token) headers.Authorization = `Bearer ${minha.token}`;
   let body;
   if (corpo !== undefined) body = JSON.stringify(corpo);
   if (arquivo) {
@@ -37,10 +46,12 @@ async function enviar(url, { metodo = "GET", corpo, arquivo, semAutenticacao = f
 
   let resposta;
   try {
-    resposta = await fetch(url, { method: metodo, headers, body });
+    resposta = await fetch(url, { method: metodo, headers, body, signal: minha.controle.signal });
   } catch {
+    if (minha.controle.signal.aborted) throw new ErroDaApi(0, "sessao_encerrada", "A sessão foi encerrada.");
     throw new ErroDaApi(0, "rede_indisponivel", "Não foi possível falar com o servidor.");
   }
+  if (minha !== sessao) throw new ErroDaApi(0, "sessao_encerrada", "A sessão foi encerrada.");
 
   if (resposta.status === 401 && !semAutenticacao) {
     // Token expirado ou acesso revogado no módulo pessoas.

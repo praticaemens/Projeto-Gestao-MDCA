@@ -3,8 +3,8 @@ import logo2 from "./assets/logo2.jpeg";
 import { PALETA_CLARA, PALETA_ESCURA, col, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
 import { isoDe, isoDeDM, hoje } from "./lib/datas.js";
 import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/gestao.js";
-import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS } from "./demo/financeiro.js";
-import { aoExpirarSessao, mensagemDeErro } from "./api/cliente.js";
+import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS, CATEGORIAS_DEMO } from "./demo/financeiro.js";
+import { aoExpirarSessao, cancelada, mensagemDeErro } from "./api/cliente.js";
 import * as apiFinanceiro from "./api/financeiro.js";
 import { ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
 import { EVENTOS_INICIAIS } from "./demo/calendario.js";
@@ -23,7 +23,7 @@ import { ConfiguracoesScreen } from "./features/configuracoes/ConfiguracoesScree
 import { prepararFotoPerfil } from "./features/configuracoes/foto.js";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
 import {
-  CheckCircle2, Moon, Sun,
+  Moon, Sun,
 } from "lucide-react";
 
 /* =================================================================
@@ -49,8 +49,9 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState(aviso);
   const [enviando, setEnviando] = useState(false);
-  // O portal financeiro usa conta real; os demais portais ainda são demonstração.
-  const contasDemo = contas.filter((c) => !c.acessos.includes("financeiro"));
+  // A conta de demonstração do Financeiro deu lugar à conta real; as demais seguem
+  // entrando aqui, inclusive quem recebeu acesso ao Financeiro dentro da demonstração.
+  const contasDemo = contas.filter((c) => c.perfil !== "financeiro");
 
   async function entrar(e) {
     e.preventDefault();
@@ -104,19 +105,9 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
             </form>
           )}
           {mode === "recover" && (
+            // Ainda não há envio de link de redefinição: dizer isso, em vez de simular o envio.
             <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
-              <p style={{ ...type.corpoCompacto, color: col.n600, margin: 0 }}>Informe seu e-mail para receber o link de redefinição.</p>
-              <Field label="E-mail">
-                <input className="mdca-focus" style={inputStyle(false)} value={email} onChange={(e) => setEmail(e.target.value)} />
-              </Field>
-              <Button variant="primario" full onClick={() => setMode("sent")}>Enviar link de recuperação</Button>
-              <button type="button" onClick={() => setMode("login")} style={{ background: "none", border: "none", color: col.n600, cursor: "pointer", ...type.corpoCompacto, alignSelf: "center" }}>Voltar para o login</button>
-            </div>
-          )}
-          {mode === "sent" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: sp.s4, alignItems: "center", textAlign: "center" }}>
-              <CheckCircle2 size={28} color={col.g600} />
-              <p style={{ ...type.corpo, color: col.n700, margin: 0 }}>Se o e-mail estiver cadastrado, o link chega em instantes.</p>
+              <p style={{ ...type.corpoCompacto, color: col.n600, margin: 0 }}>A redefinição de senha ainda não é feita por aqui. Peça a quem administra o sistema para redefinir a sua senha.</p>
               <Button variant="secundario" full onClick={() => setMode("login")}>Voltar para o login</Button>
             </div>
           )}
@@ -172,6 +163,13 @@ export default function App() {
   const [avisoLogin, setAvisoLogin] = useState(null);
   const salvando = useRef(false);
   const contasEmCriacao = useRef(new Set());
+  const [categorias, setCategorias] = useState(CATEGORIAS_DEMO);
+  const [prestacao, setPrestacao] = useState({ estado: "ok", relatorio: null });
+  // Cada entrada e saída abre uma sessão nova. Resposta que chega depois da troca é descartada.
+  const sessaoRef = useRef(0);
+  const daSessao = () => { const id = sessaoRef.current; return () => id === sessaoRef.current; };
+  // Estado da demonstração guardado enquanto a conta real usa o app; volta intacto na saída.
+  const demoGuardado = useRef(null);
 
   const [showConfig, setShowConfig] = useState(false);
   const [configTab, setConfigTab] = useState("perfil");
@@ -241,10 +239,15 @@ export default function App() {
   }
 
   async function entrarPelaApi(email, senha) {
+    const id = ++sessaoRef.current;
     const carga = await apiFinanceiro.entrar(email, senha);
+    if (id !== sessaoRef.current) return;
+    demoGuardado.current = { contas, projetos, contasFinanceiras, lancamentos, atendimentos, criancas, eventos, solicitacoes, fichasPreenchidas };
     setProjetos(carga.projetos);
     setContasFinanceiras(carga.contasFinanceiras);
     setLancamentos(carga.lancamentos);
+    setCategorias(carga.categorias);
+    setPrestacao({ estado: "ok", relatorio: null });
     // Pessoas, crianças, eventos e atendimentos de demonstração não pertencem aos projetos reais.
     setContas([carga.usuario]); setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
     setAvisoLogin(null);
@@ -256,11 +259,19 @@ export default function App() {
   }
 
   function logout() {
+    sessaoRef.current += 1;
+    salvando.current = false;
+    contasEmCriacao.current.clear();
     apiFinanceiro.sair();
     setUsuario(null); setPortal(null); setSection(null); setProjetoAberto(null); setFichaProjeto(null); setLancamentoAberto(null);
     setModal(null); setConfirm(null); setDesfazer(null); setToast(null);
-    setContas(CONTAS_INICIAIS); setProjetos(PROJETOS_INICIAIS); setContasFinanceiras(CONTAS_FINANCEIRAS_INICIAIS); setLancamentos(LANCAMENTOS_INICIAIS);
-    setAtendimentos(ATENDIMENTOS_INICIAIS); setCriancas(CRIANCAS_INICIAIS); setEventos(EVENTOS_INICIAIS); setSolicitacoes([]); setFichasPreenchidas([]);
+    // Saída da demonstração não mexe em nada: pedidos e acessos concedidos continuam para a próxima conta.
+    const demo = demoGuardado.current;
+    if (!demo) return;
+    demoGuardado.current = null;
+    setContas(demo.contas); setProjetos(demo.projetos); setContasFinanceiras(demo.contasFinanceiras); setLancamentos(demo.lancamentos);
+    setAtendimentos(demo.atendimentos); setCriancas(demo.criancas); setEventos(demo.eventos); setSolicitacoes(demo.solicitacoes); setFichasPreenchidas(demo.fichasPreenchidas);
+    setCategorias(CATEGORIAS_DEMO); setPrestacao({ estado: "ok", relatorio: null });
   }
 
   function navegar(p, s) { setPortal(p); setSection(s); setProjetoAberto(null); setFichaProjeto(null); setShowConfig(false); }
@@ -276,15 +287,17 @@ export default function App() {
     if (sessaoApi) {
       if (salvando.current) return;
       salvando.current = true;
+      const ativa = daSessao();
       try {
         const { lancamento, erroComprovante } = await apiFinanceiro.criarLancamento(novo);
+        if (!ativa()) return;
         setLancamentos((l) => [lancamento, ...l]);
         setModal(null);
         showToast(erroComprovante ? `Lançamento registrado, mas o comprovante não foi enviado: ${mensagemDeErro(erroComprovante)}` : "Lançamento registrado.");
       } catch (erro) {
-        showToast(mensagemDeErro(erro));
+        if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
       } finally {
-        salvando.current = false;
+        if (ativa()) salvando.current = false;
       }
       return;
     }
@@ -296,15 +309,17 @@ export default function App() {
     if (sessaoApi) {
       if (salvando.current) return;
       salvando.current = true;
+      const ativa = daSessao();
       try {
         const { lancamento, erroComprovante } = await apiFinanceiro.salvarLancamento(up, lancamentoAberto);
+        if (!ativa()) return;
         setLancamentos((l) => l.map((x) => (x.id === lancamento.id ? lancamento : x)));
         setLancamentoAberto(null);
         showToast(erroComprovante ? `Alterações salvas, mas o comprovante não foi atualizado: ${mensagemDeErro(erroComprovante)}` : "Alterações salvas.");
       } catch (erro) {
-        showToast(mensagemDeErro(erro));
+        if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
       } finally {
-        salvando.current = false;
+        if (ativa()) salvando.current = false;
       }
       return;
     }
@@ -314,10 +329,11 @@ export default function App() {
   }
 
   async function baixarComprovante(lancamento) {
+    const ativa = daSessao();
     try {
       await apiFinanceiro.baixarComprovante(lancamento.id, lancamento.comprovante.nome);
     } catch (erro) {
-      showToast(mensagemDeErro(erro));
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
     }
   }
   async function garantirContas(projetoId) {
@@ -325,15 +341,33 @@ export default function App() {
     const id = projetoId ? Number(projetoId) : null;
     if (contasFinanceiras.some((conta) => conta.projetoId === id) || contasEmCriacao.current.has(id)) return;
     contasEmCriacao.current.add(id);
+    const ativa = daSessao();
     try {
       const novas = await apiFinanceiro.criarContasPadrao(id);
-      setContasFinanceiras((l) => [...l.filter((conta) => conta.projetoId !== id), ...novas]);
+      if (ativa()) setContasFinanceiras((l) => [...l.filter((conta) => conta.projetoId !== id), ...novas]);
     } catch (erro) {
-      showToast(mensagemDeErro(erro));
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
     } finally {
-      contasEmCriacao.current.delete(id);
+      if (ativa()) contasEmCriacao.current.delete(id);
     }
   }
+
+  /* ---- prestação de contas: na sessão integrada, o total vem do servidor ---- */
+  const verPrestacao = sessaoApi && podePrestacao && portal === "financeiro" && section === "prestacao";
+  async function carregarPrestacao() {
+    const ativa = daSessao();
+    try {
+      const relatorio = await apiFinanceiro.buscarPrestacaoContas();
+      if (ativa()) setPrestacao({ estado: "ok", relatorio });
+    } catch (erro) {
+      if (!ativa() || cancelada(erro)) return;
+      setPrestacao({ estado: erro.status === 403 ? "sem_acesso" : "erro", relatorio: null });
+    }
+  }
+  // Recarrega ao abrir a tela e depois de cada mudança nos lançamentos. O estado só
+  // muda quando a resposta chega (depois do await): é sincronização com o servidor.
+  // oxlint-disable-next-line react/set-state-in-effect
+  useEffect(() => { if (verPrestacao) carregarPrestacao(); }, [verPrestacao, lancamentos]);
 
   /* ---- pessoas ---- */
   function salvarPessoa(p) {
@@ -442,13 +476,16 @@ export default function App() {
     const { tipo, alvo } = confirm;
     if (tipo === "lancamento") {
       if (sessaoApi) {
+        const ativa = daSessao();
         try {
           await apiFinanceiro.excluirLancamento(alvo.id);
         } catch (erro) {
+          if (!ativa() || cancelada(erro)) return;
           setConfirm(null);
           showToast(mensagemDeErro(erro));
           return;
         }
+        if (!ativa()) return;
       }
       setDesfazer({ tipo, dados: [alvo] });
       setLancamentos((l) => l.filter((x) => x.id !== alvo.id));
@@ -469,10 +506,13 @@ export default function App() {
   async function undo() {
     if (!desfazer) return;
     if (desfazer.tipo === "lancamento" && sessaoApi) {
+      const ativa = daSessao();
       try {
         const restaurado = await apiFinanceiro.restaurarLancamento(desfazer.dados[0].id);
+        if (!ativa()) return;
         setLancamentos((l) => [...l, restaurado].sort((a, b) => a.id - b.id));
       } catch (erro) {
+        if (!ativa() || cancelada(erro)) return;
         setDesfazer(null);
         showToast(mensagemDeErro(erro));
         return;
@@ -562,16 +602,22 @@ export default function App() {
               <PainelFinanceiro nome={usuario.nome} demonstrativo={!sessaoApi} lancamentos={lancamentos} projetos={projetos} onVerLancamentos={() => navegar("financeiro", "lancamentos")} onAbrirLancamento={setLancamentoAberto} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "lancamentos" && (
-              <LancamentosScreen lancamentos={lancamentos} projetos={projetos} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
+              <LancamentosScreen lancamentos={lancamentos} projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "projetos" && (
               <ProjetosScreen projetos={projetos} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={ehAdm} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "prestacao" && (
               <PrestacaoContasScreen
-                lancamentos={lancamentos} permitido={podePrestacao} onToast={showToast}
+                lancamentos={lancamentos} permitido={podePrestacao && prestacao.estado !== "sem_acesso"} onToast={showToast}
+                relatorio={sessaoApi ? prestacao.relatorio || { itens: [] } : undefined}
+                // Sem relatório ainda, e sem erro: a primeira carga está a caminho.
+                estado={!sessaoApi ? "ok" : prestacao.estado === "ok" && !prestacao.relatorio ? "carregando" : prestacao.estado}
+                onTentarNovamente={() => { setPrestacao({ estado: "ok", relatorio: null }); carregarPrestacao(); }}
                 solicitado={solicitacoes.some((s) => s.email === usuario.email && s.acesso === "administrativo" && s.status === "Pendente")}
-                onSolicitar={() => solicitarAcesso("administrativo", "Acesso à prestação de contas")}
+                // Pedido de acesso só existe na demonstração; conta real é orientada a falar com a administração.
+                onSolicitar={sessaoApi ? undefined : () => solicitarAcesso("administrativo", "Acesso à prestação de contas")}
+                textoSemAcesso={sessaoApi ? "Seu perfil não inclui a prestação de contas. Para ter acesso, fale com quem administra o portal financeiro." : undefined}
               />
             )}
 
@@ -676,7 +722,7 @@ export default function App() {
 
         {lancamentoAberto && (
           <SidePanelLancamento
-            record={lancamentoAberto} projetos={projetos} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
+            record={lancamentoAberto} projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
             onClose={() => setLancamentoAberto(null)} onSave={salvarLancamento}
             onProjetoEscolhido={garantirContas} onBaixarComprovante={baixarComprovante}
             onRequestDelete={(r) => setConfirm({ tipo: "lancamento", alvo: r })}
@@ -684,7 +730,7 @@ export default function App() {
         )}
 
         {modal?.tipo === "lancamento" && (
-          <NovoLancamentoModal projetos={projetos} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
+          <NovoLancamentoModal projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
         )}
         {modal?.tipo === "pessoa" && (
           <NovaPessoaModal projetos={projetos} pessoa={modal.payload} onCancel={() => setModal(null)} onSave={salvarPessoa} />
@@ -738,7 +784,7 @@ export default function App() {
         {confirm && (
           <Modal
             title={confirm.tipo === "lancamento" ? "Excluir este lançamento?" : confirm.tipo === "evento" ? `Excluir o evento "${confirm.alvo.titulo}"?` : `Remover ${confirm.alvo.nome}?`}
-            message={confirm.tipo === "evento" ? "O evento sai do calendário. Você poderá desfazer logo em seguida." : "A ação não pode ser desfeita."}
+            message={confirm.tipo === "evento" ? "O evento sai do calendário. Você poderá desfazer logo em seguida." : confirm.tipo === "lancamento" ? "O lançamento sai da lista e dos totais. Você poderá desfazer logo em seguida." : "Você poderá desfazer logo em seguida."}
             confirmLabel={confirm.tipo === "lancamento" || confirm.tipo === "evento" ? "Excluir" : "Remover"}
             onCancel={() => setConfirm(null)} onConfirm={confirmarExclusao}
           />

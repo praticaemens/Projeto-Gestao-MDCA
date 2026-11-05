@@ -4,7 +4,7 @@ import { col, sp } from "../../design/tokens.js";
 import { fmtBRL } from "../../lib/formatacao.js";
 import { periodoInicial, resumoPeriodo } from "../../lib/datas.js";
 import { exportCSV } from "../../lib/csv.js";
-import { CATEGORIAS_SAIDA, CATEGORIAS_ENTRADA, RUBRICAS, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
+import { CATEGORIAS_DEMO, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
 import { Button, PageHeader } from "../../components/ui.jsx";
 import { Tag } from "../../components/status.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
@@ -12,7 +12,7 @@ import { Modal } from "../../components/Modal.jsx";
 import { SeletorPeriodo } from "./SeletorPeriodo.jsx";
 import { dataFinanceira, filtrarLancamentosPorCampos } from "./modelo.js";
 
-function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, podeLancar = true, onOpen, onNovo, onToast }) {
+function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, categorias = CATEGORIAS_DEMO, podeLancar = true, onOpen, onNovo, onToast }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 700); return () => clearTimeout(t); }, []);
   const filtrosIniciais = () => ({ projeto: "todos", conta: "todas", tipo: "todos", status: "todos", categoria: "todas", fonte: "todas", pagamento: "todas", periodo: periodoInicial("todos") });
@@ -23,7 +23,9 @@ function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, podeLanca
   const atualizarRascunho = (campo, valor) => setRascunho((atual) => ({ ...atual, [campo]: valor }));
   const quantidadeFiltros = [filtros.projeto !== "todos", filtros.conta !== "todas", filtros.tipo !== "todos", filtros.status !== "todos", filtros.categoria !== "todas", filtros.fonte !== "todas", filtros.pagamento !== "todas", filtros.periodo.tipo !== "todos"].filter(Boolean).length;
   const contasDisponiveis = contasFinanceiras.filter((conta) => rascunho.projeto === "todos" || String(conta.projetoId ?? "geral") === rascunho.projeto);
-  const categoriasDisponiveis = rascunho.tipo === "entrada" ? CATEGORIAS_ENTRADA : rascunho.tipo === "saida" ? CATEGORIAS_SAIDA : RUBRICAS;
+  // Categorias ativas mais as históricas que ainda aparecem em algum lançamento.
+  const doTipo = (tipo) => [...(categorias[tipo] ?? []), ...lancamentos.filter((l) => (tipo === "entrada" ? l.valor > 0 : l.valor < 0)).map((l) => l.rubrica)];
+  const categoriasDisponiveis = [...new Set(rascunho.tipo === "todos" ? [...doTipo("saida"), ...doTipo("entrada")] : doTipo(rascunho.tipo))];
   const statusDisponiveis = rascunho.tipo === "entrada" ? STATUS_ENTRADA : rascunho.tipo === "saida" ? STATUS_GASTO : STATUS_LANCAMENTO;
   const nomeProjeto = (id) => projetos.find((p) => p.id === id)?.nome || "—";
   const nomeConta = (id) => contasFinanceiras.find((conta) => conta.id === Number(id))?.nome || "—";
