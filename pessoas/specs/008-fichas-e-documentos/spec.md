@@ -19,7 +19,7 @@ A MDCA registra evolução, cadastro e admissão em fichas de papel. O protótip
 - **RN07**: data da atividade e data do registro são campos distintos.
 - Ficha preenchida é **imutável**; correção é nova ficha referenciando a anterior (a decidir, pergunta 3).
 - Modelo `recorrente = false`: uma por pessoa; a segunda é recusada **no backend**.
-- Modelo com `cria = true` (Cadastro de Educandos) cria a criança — é a mesma operação da spec 004, não uma segunda via.
+- **Ajuste após ler a spec 004 do time (`004-cadastro-crianca-familia`):** a ficha "Cadastro de Educandos" **não cria** a criança. A criança nasce na spec 004 com o mínimo declarado (minimização, constituição §1); a ficha é um **complemento** preenchido depois, e só os campos com uso declarado migram para `crianca`/`familia`. O `cria = true` do protótipo não é portado.
 
 ## Comportamento esperado
 
@@ -59,7 +59,7 @@ Os campos de cada modelo vivem no backend (versionados), não em constante do fr
 
 ## Perguntas em aberto
 
-1. **Bloqueante:** Ficha de Evolução é "conteúdo de atendimento" (RN08, só psicólogo)? Se a MDCA quer que a coordenação veja, isso muda a RN08 e é decisão do cliente.
+1. **Assumido até o cliente confirmar** (o responsável pelo protótipo não soube responder em 2026-11-05): vale a RN08 como escrita — conteúdo só para `psicologo`, metadado para coordenação. Pergunta original: Ficha de Evolução é "conteúdo de atendimento" (RN08, só psicólogo)? Se a MDCA quer que a coordenação veja, isso muda a RN08 e é decisão do cliente.
 2. Os documentos-base do parceiro podem ser versionados no repositório? Têm dado real?
 3. Correção de ficha: nova ficha ligada à anterior, ou campo de retificação com motivo?
 4. "Relatório" nas notas = a ficha preenchida em PDF, ou um relatório agregado? São coisas diferentes.

@@ -60,7 +60,7 @@ Aniversários são **derivados** de `crianca.data_nascimento` e do cadastro de p
 ## Perguntas em aberto
 
 1. Os eventos são do tipo (reunião, passeio, prazo)? Há categorias fixas?
-2. **A MDCA quer aniversário de criança no calendário?** É dado de menor; pode ser mostrado só o dia/mês, sem idade. Decisão do cliente.
+2. ~~A MDCA quer aniversário de criança no calendário?~~ **Respondida (2026-11-05, pelo responsável do protótipo):** sim, com um controle de **mostrar / não mostrar** por camada (crianças e funcionários, separadas). Fica **desligado por padrão**, só dia/mês e nome, sem idade. Pendente apenas a confirmação formal da MDCA, por ser dado de menor.
 3. Educador pode criar evento do próprio projeto?
 4. Evento pode ser excluído (não envolve pessoa) ou segue "só cancelar"?
 5. Evento recorrente existe, ou cada ocorrência é criada à mão?
