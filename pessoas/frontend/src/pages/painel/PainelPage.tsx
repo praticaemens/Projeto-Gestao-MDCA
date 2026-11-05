@@ -18,11 +18,12 @@ import { ProjetoCard } from "./ProjetoCard";
 type Situacao = "ativos" | "inativos" | "todos";
 
 /** Entre os ciclos de um projeto, mostra o que está em execução; senão o planejado; senão o mais recente. */
-function cicloEmDestaque(ciclos: Ciclo[]): Ciclo | undefined {
+export function cicloEmDestaque(ciclos: Ciclo[]): Ciclo | undefined {
   return (
     ciclos.find((c) => c.status === "em_execucao") ??
     ciclos.find((c) => c.status === "planejado") ??
-    [...ciclos].sort((a, b) => b.ano - a.ano)[0]
+    // Mesmo ano: o de início mais recente, para não depender da ordem da API.
+    [...ciclos].sort((a, b) => b.ano - a.ano || b.dataInicio.localeCompare(a.dataInicio))[0]
   );
 }
 
@@ -50,6 +51,13 @@ export default function PainelPage() {
       .filter((p) => situacao === "todos" || p.ativo === (situacao === "ativos"))
       .filter((p) => !q || p.nome.toLocaleLowerCase("pt-BR").includes(q));
   }, [projetos.data, situacao, busca]);
+
+  // Agrupa uma vez, em vez de varrer todos os ciclos para cada cartão.
+  const ciclosPorProjeto = useMemo(() => {
+    const mapa = new Map<number, Ciclo[]>();
+    for (const c of ciclos.data?.itens ?? []) mapa.set(c.projetoId, [...(mapa.get(c.projetoId) ?? []), c]);
+    return mapa;
+  }, [ciclos.data]);
 
   const ativos = projetos.data?.itens.filter((p) => p.ativo).length;
   const emExecucao = ciclos.data?.itens.filter((c) => c.status === "em_execucao").length;
@@ -115,7 +123,7 @@ export default function PainelPage() {
             <ProjetoCard
               key={p.id}
               projeto={p}
-              ciclo={cicloEmDestaque((ciclos.data?.itens ?? []).filter((c) => c.projetoId === p.id))}
+              ciclo={cicloEmDestaque(ciclosPorProjeto.get(p.id) ?? [])}
               eixo={nomeDoEixo.get(p.eixoAtuacaoId)}
               aoAbrir={() => navegar(`/projetos/${p.id}`)}
             />

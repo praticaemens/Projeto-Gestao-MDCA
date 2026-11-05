@@ -61,4 +61,14 @@ describe("ProjetoDetalhePage", () => {
     renderizar(tela(), { rota: "/projetos/1", papeis: ["educador"] });
     expect(await screen.findByText("Não foi possível carregar o projeto.")).toBeInTheDocument();
   });
+
+  it("trata id que não é número como projeto não encontrado, sem chamar ciclos", async () => {
+    const espiao = responderPorRota({
+      "/eixos-de-atuacao": { corpo: pagina([]) },
+      "/projetos": { corpo: pagina([PROJETO]) },
+    });
+    renderizar(tela(), { rota: "/projetos/abc", papeis: ["educador"] });
+    expect(await screen.findByText("Projeto não encontrado.")).toBeInTheDocument();
+    expect(espiao.mock.calls.some(([u]) => String(u).includes("/ciclos"))).toBe(false);
+  });
 });

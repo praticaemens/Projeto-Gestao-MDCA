@@ -23,9 +23,11 @@ import { TIPO_NA_TELA, type Ciclo } from "@/types/projeto";
  */
 export default function ProjetoDetalhePage() {
   const { id } = useParams();
-  const projetoId = Number(id);
+  // Só dígitos: "abc" ou ausente é id inválido de propósito, não "não encontrado" por acaso.
+  const idValido = id !== undefined && /^\d+$/.test(id);
+  const projetoId = idValido ? Number(id) : undefined;
   const projetos = useProjetos({ pagina: 1, tamanho: 100 });
-  const ciclos = useCiclos(Number.isInteger(projetoId) ? projetoId : undefined);
+  const ciclos = useCiclos(projetoId);
   const eixos = useEixos();
 
   const projeto = projetos.data?.itens.find((p) => p.id === projetoId);
@@ -49,7 +51,7 @@ export default function ProjetoDetalhePage() {
     );
   }
   if (projetos.isPending) return <p className="ds-page ds-text-secondary">Carregando…</p>;
-  if (!projeto) {
+  if (!idValido || !projeto) {
     return (
       <div className="ds-page">
         {voltar}

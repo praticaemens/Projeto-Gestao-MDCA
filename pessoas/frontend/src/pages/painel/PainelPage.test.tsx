@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { pagina, renderizar, responderPorRota } from "@/testes/render";
-import PainelPage from "@/pages/painel/PainelPage";
+import PainelPage, { cicloEmDestaque } from "@/pages/painel/PainelPage";
 import type { Ciclo, Projeto } from "@/types/projeto";
 
 afterEach(() => vi.restoreAllMocks());
@@ -76,5 +76,28 @@ describe("PainelPage", () => {
     responderPorRota({ "/projetos": { status: 500, corpo: { erro: { codigo: "erro_interno", mensagem: "x" } } } });
     renderizar(<PainelPage />, { papeis: ["coordenacao"] });
     expect(await screen.findByText("Não foi possível carregar os projetos.")).toBeInTheDocument();
+  });
+});
+
+describe("cicloEmDestaque", () => {
+  const ciclo = (id: number, ano: number, dataInicio: string, status: Ciclo["status"]): Ciclo => ({
+    ...CICLO,
+    id,
+    ano,
+    dataInicio,
+    status,
+  });
+
+  it("prefere em execução, depois planejado", () => {
+    const lista = [ciclo(1, 2027, "2027-02-01", "planejado"), ciclo(2, 2026, "2026-02-01", "em_execucao")];
+    expect(cicloEmDestaque(lista)?.id).toBe(2);
+    expect(cicloEmDestaque([lista[0]!, ciclo(3, 2025, "2025-02-01", "encerrado")])?.id).toBe(1);
+  });
+
+  it("desempata ciclos encerrados do mesmo ano pelo início mais recente, em qualquer ordem", () => {
+    const a = ciclo(1, 2025, "2025-02-01", "encerrado");
+    const b = ciclo(2, 2025, "2025-08-01", "encerrado");
+    expect(cicloEmDestaque([a, b])?.id).toBe(2);
+    expect(cicloEmDestaque([b, a])?.id).toBe(2);
   });
 });
