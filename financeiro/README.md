@@ -48,14 +48,14 @@ financeiro/
 └── frontend/
 ```
 
-## Estado em 2026-09-30
+## Estado em 2026-10-27
 
-**Existe um esqueleto de backend em `backend/`**, escrito por quem mantém o módulo `pessoas` para este módulo não precisar reinventar infraestrutura. Ele sobe, responde `/saude`, devolve erro no mesmo envelope do outro módulo e tem o Alembic já escopado ao schema `financeiro`. São 6 testes passando e **nenhuma linha de domínio** — lançamento, rubrica e prestação de contas são deste time.
+**O backend do portal financeiro está em `backend/`**, construído a partir das telas que já existem no frontend (`mdca-telas/src/features/financeiro`): painel, lançamentos (com filtros, CSV, comprovante e "desfazer" da exclusão), prestação de contas, contas financeiras por projeto, categorias, acessos e trilha de auditoria. O mapa tela → rota está em **[`docs/API.md`](docs/API.md)**.
 
-Duas coisas dependem de decisão deste time antes da primeira rota:
-
-1. ~~Django ou FastAPI~~ — **decidido em 2026-10-02: FastAPI**, a mesma do módulo pessoas.
-2. ~~Como este módulo autentica~~ — **decidido e implementado em 2026-10-06**: valida localmente o token emitido por pessoas e confere `ativo` e papéis no banco a cada requisição. Falta só pôr o `JWT_SECRET` no Render (`docs/DEPLOY.md` §3).
+- Schema `financeiro`: migration `0001` (categorias, contas, lançamentos, comprovantes, acessos, auditoria imutável por gatilho), com GRANT mínimo para a `financeiro_app` — lançamento e conta sem `DELETE`, trilha só `SELECT`/`INSERT`.
+- Autenticação: valida o token emitido por pessoas e confere `ativo` e papéis no banco a cada requisição (`docs/PADROES_TECNICOS.md` §3). Papéis próprios do módulo (`tesouraria`, `diretoria`, `admin`) em `financeiro.acesso_usuario`.
+- Projeto continua sendo de pessoas: aqui só se lê `pessoas.projeto` (contrato), sem FK entre schemas.
+- Falta, fora do código: pôr o `JWT_SECRET` no Render (`docs/DEPLOY.md` §3), rodar a `0001` no Supabase e publicar o frontend. O portal financeiro de `../mdca-telas` já consome estas rotas; os demais portais de lá seguem com dados de demonstração.
 
 Leia `CLAUDE.md` antes de codificar aqui, e `docs/DEPLOY.md` para publicar.
 
@@ -114,20 +114,17 @@ Ele lê a `.env` pelo mesmo caminho da aplicação, confere a forma da URL, tent
 
 ```bash
 cd financeiro/backend
-.venv/bin/pytest -q                  # 6 testes do esqueleto
+.venv/bin/alembic upgrade head      # depois do `alembic upgrade head` de pessoas
+.venv/bin/pytest -q                  # 67 testes; precisa do banco local migrado
 .venv/bin/ruff check app/ tests/
 .venv/bin/uvicorn app.main:app --reload --port 8001
 curl -s localhost:8001/saude
 ```
 
+**Dados fictícios** (local/staging; recusa produção e banco que já tem lançamento):
+
+```bash
+.venv/bin/python -m scripts.semear_demo --usuario-id <id de pessoas.usuario>
+```
+
 Porta **8001** de propósito: o backend de pessoas usa a 8000, e os dois rodam ao mesmo tempo.
-
-## O que bloqueia o início do domínio
-
-Três coisas, nesta ordem, e nenhuma é código:
-
-1. ~~Django ou FastAPI~~ — **decidido: FastAPI** (2026-10-02).
-2. ~~Como este módulo autentica~~ — **feito** (2026-10-06).
-3. ~~Role `financeiro_app` no Supabase~~ — **criada em 2026-10-06**, com a leitura do contrato concedida pela migration `0007` do módulo pessoas.
-
-Sobrou um item, e ele é de domínio, não de infraestrutura: **escrever a spec da primeira funcionalidade** (lançamento? rubrica?) antes de criar a primeira tabela no schema `financeiro`.

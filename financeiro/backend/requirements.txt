@@ -14,3 +14,6 @@ pydantic-settings==2.6.1
 # proposito: os dois leem o mesmo token, e divergencia de versao na biblioteca
 # de JWT entre eles e um bug que ninguem vai procurar ali.
 pyjwt==2.10.1
+
+# Upload do comprovante (multipart/form-data). O FastAPI exige para `File()`.
+python-multipart==0.0.20

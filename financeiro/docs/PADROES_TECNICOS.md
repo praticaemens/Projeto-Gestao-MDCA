@@ -51,10 +51,10 @@ O que já está feito do lado de pessoas (migration `0007`, aplicada no Supabase
 
 - [x] `app/auth/jwt.py` — valida com `algorithms=["HS256"]` fixo (sem a lista, a biblioteca aceita o algoritmo declarado dentro do próprio token) e lê só o `sub`. Nunca levanta por token ruim: expirado, assinado com outra chave ou lixo são todos 401.
 - [x] `app/auth/dependencies.py` — com o `sub`, uma consulta a `pessoas.usuario` + `usuario_papel` + `papel`. 401 se `ativo = false` ou se o usuário não existe; `exige_papeis(...)` devolve 403. **Lê a cada requisição, sem cache** — é o que mantém a revogação de acesso imediata também aqui.
-- [x] `app/routers/contrato.py` — `GET /auth/eu` (diagnóstico: diz de qual lado está o problema quando o login funciona no outro portal e não aqui), `GET /projetos-disponiveis` e `GET /ciclos-disponiveis`, que são o consumo da superfície do contrato.
+- [x] `GET /auth/eu` — diz quem o serviço acha que você é e as permissões calculadas (substituiu as rotas `projetos-disponiveis`/`ciclos-disponiveis` do esqueleto; projetos agora vêm em `GET /projetos`, com os totais financeiros).
 - [x] 19 testes, verificados por mutação: tirar a checagem de `ativo`, desligar a verificação de assinatura ou liberar `exige_papeis` derruba um teste cada.
 - [ ] **`JWT_SECRET` nas variáveis do serviço no Render** — o mesmo valor do serviço de pessoas. **Enquanto não estiver lá, a autenticação responde 503** com código `servico_sem_configuracao`, nomeando a variável; `/saude` continua de pé.
-- [ ] Os papéis deste módulo (Diretoria, Tesouraria, Coordenador, Admin) não são os de `pessoas.papel`. Como os dois convivem é decisão deste time — o caminho natural é uma tabela de mapeamento no schema `financeiro`, que é dele.
+- [x] Papéis deste módulo em `financeiro.acesso_usuario` (`tesouraria`, `diretoria`, `admin`), somados aos de `pessoas.papel` em `app/auth/permissoes.py` — tabela em `docs/API.md`. O papel "Coordenador de projeto" do E1 ainda não existe: restringir alguém aos próprios projetos depende de `responsavel` em `pessoas.projeto` (pergunta em aberto #2 do contrato).
 
 ### Duas decisões de implementação que valem saber
 
@@ -73,7 +73,7 @@ O código de pessoas serve de referência direta: `pessoas/backend/app/auth/`.
 
 ## 5. O que ainda não existe
 
-- Modelo de dados e migrations — nada foi modelado; é o primeiro trabalho deste time.
-- Autenticação (seção 3).
-- Papéis próprios: o README cita Diretoria, Tesouraria, Coordenador e Admin, que **não** são os papéis do schema `pessoas` (`admin`, `coordenacao`, `educador`, `psicologo`). Como os dois convivem é parte da decisão da seção 3.
 - CI.
+- Orçamento por projeto e alerta de estouro (E1, US 3/US 4) e inventário/patrimônio (E1, US 7 a 12): não há tela para eles ainda.
+- Comprovante em R2/S3: hoje fica no Postgres (`financeiro.comprovante`, até 10 MB). Trocar mexe só nessa tabela e em `app/services/comprovantes.py`.
+- Painel público de transparência (E1, US 15).

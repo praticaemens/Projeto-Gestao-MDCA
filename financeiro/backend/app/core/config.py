@@ -1,13 +1,13 @@
-"""Configuracao por variavel de ambiente. Nunca `os.environ` espalhado pelo
-codigo — um `Settings` so, igual ao modulo pessoas."""
+"""Configuracao por variavel de ambiente. Um `Settings` so, nunca
+`os.environ` espalhado pelo codigo."""
 
 import os
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
-from sqlalchemy.engine import make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 ARQUIVO_ENV = Path(__file__).resolve().parents[2] / ".env"
 IGNORAR_ARQUIVO_ENV = os.environ.get("MDCA_IGNORAR_ENV_FILE") == "1"
@@ -18,8 +18,8 @@ class Settings(BaseSettings):
         env_file=None if IGNORAR_ARQUIVO_ENV else ARQUIVO_ENV, extra="ignore"
     )
 
-    # Sem default de proposito: um default "local" seria fail-open — esquecer
-    # de definir em producao ligaria o /docs e afrouxaria o CORS.
+    # Sem default: um default "local" seria fail-open em producao (/docs
+    # ligado, CORS frouxo).
     environment: Literal["local", "staging", "production"]
 
     database_url: str
@@ -27,15 +27,9 @@ class Settings(BaseSettings):
 
     cors_allowed_origins: str = ""
 
-    # O MESMO valor do serviço de pessoas: é ele que emite o token, e este
-    # módulo só valida (CONTRATO-PROJETO-CICLO.md, ampliação de 2026-10-06).
-    #
-    # Opcional, ao contrário do módulo pessoas, e de propósito: se fosse
-    # obrigatório, o serviço no Render nem subiria enquanto a variável não
-    # existisse — e aí `/saude` cairia, o health check falharia e o deploy
-    # seria revertido, com erro que não menciona JWT. Assim o serviço sobe,
-    # `/saude` responde, e quem tenta autenticar recebe um 503 que nomeia
-    # exatamente a variável que falta. Falha fechada, e diagnosticável.
+    # O MESMO valor do servico de pessoas, que emite o token; aqui so se
+    # valida. Opcional para o servico subir e `/saude` responder mesmo sem
+    # ela — quem tenta autenticar recebe 503 nomeando a variavel.
     jwt_secret: str | None = None
 
     # O banco Free tem 60 conexoes para os DOIS modulos.
@@ -52,19 +46,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _conferir(self) -> "Settings":
-        # Trava contra o erro mais facil de cometer aqui: copiar o `.env` do
-        # modulo pessoas inteiro, porque o JWT_SECRET esta nele. O
-        # `DATABASE_URL` de la conecta como `pessoas_app`, que tem ESCRITA em
-        # crianca, familia e atendimento; e o `DATABASE_URL_MIGRATIONS` e a
-        # role DONA de todas as tabelas de `pessoas` — com ela, uma falha
-        # neste servico le `senha_hash` e altera `log_auditoria`, que a RN14
-        # diz que ninguem pode.
-        #
-        # A migration 0007 do modulo pessoas existe exatamente para este
-        # servico NAO ter esse poder (GRANT por coluna, somente leitura,
-        # `senha_hash` de fora). Copiar o `.env` entregaria o que ela nega.
-        #
-        # O JWT_SECRET e o UNICO valor compartilhado entre os dois modulos.
+        # Trava contra copiar o `.env` de pessoas inteiro por causa do
+        # JWT_SECRET: as URLs de la conectam como roles com escrita em dado de
+        # crianca, ou como a dona de todas as tabelas de `pessoas` — o que a
+        # migration 0007 de pessoas existe para este servico nao ter.
         for variavel, url in (
             ("DATABASE_URL", self.database_url),
             ("DATABASE_URL_MIGRATIONS", self.database_url_migrations),
@@ -74,35 +59,23 @@ class Settings(BaseSettings):
             try:
                 analisada = make_url(url)
             except Exception as erro:  # noqa: BLE001
-                # `ArgumentError` do SQLAlchemy NAO e subclasse de ValueError,
-                # entao o pydantic nao o converte em ValidationError: um erro
-                # de digitacao na URL matava o processo com traceback cru na
-                # importacao, em vez da mensagem guiada que este validador
-                # existe para dar.
+                # `ArgumentError` nao e ValueError: sem isto, URL mal digitada
+                # matava o processo com traceback cru.
                 raise ValueError(f"{variavel} nao e uma URL de conexao valida.") from erro
             usuario = analisada.username or ""
             if usuario.startswith("pessoas_") or usuario == "pessoas":
                 raise ValueError(
                     f"{variavel} conecta como '{usuario}', que e role do modulo pessoas. "
-                    "Este modulo usa `financeiro_app`. Copiar o .env de pessoas para ca "
-                    "anula a separacao de privilegio da migration 0007 — ver "
-                    "../../CONTRATO-PROJETO-CICLO.md."
+                    "Este modulo usa `financeiro_app` — ver ../../CONTRATO-PROJETO-CICLO.md."
                 )
 
         if self.database_url_migrations and self.database_url == self.database_url_migrations:
-            # Rodar a aplicacao com a role dona das tabelas anula a separacao
-            # de privilegio: uma falha na aplicacao passa a poder apagar
-            # tabela, nao so ler dado.
             raise ValueError(
                 "DATABASE_URL e DATABASE_URL_MIGRATIONS nao podem ser iguais: "
                 "sao roles diferentes, com privilegios diferentes."
             )
         if self.is_production and not self.cors_origins_list:
-            raise ValueError(
-                "CORS_ALLOWED_ORIGINS e obrigatorio em producao. Sem ele o frontend "
-                "falha de um jeito que parece backend fora do ar, e a 'correcao' "
-                "obvia sob pressao e liberar tudo."
-            )
+            raise ValueError("CORS_ALLOWED_ORIGINS e obrigatorio em producao.")
         return self
 
     @property
