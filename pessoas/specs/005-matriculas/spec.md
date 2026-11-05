@@ -87,10 +87,10 @@ matricula (id, crianca_id, ciclo_id, data_entrada, data_saida,
 
 > Proposta para revisão do time. Não altera a matrícula já implementada.
 
-**Uma criança em vários projetos ao mesmo tempo** já é atendido por esta spec (uma matrícula ativa por ciclo, sem limite entre ciclos). A emenda só pede que o critério fique explícito: *criança com matrícula ativa em dois ciclos de projetos diferentes aparece nos dois*.
+**Uma criança em vários projetos ao mesmo tempo** já é atendido por esta spec (uma matrícula ativa por ciclo, sem limite entre ciclos). Critério de aceite novo, testável: **criança com matrícula ativa em dois ciclos de projetos distintos aparece na listagem de matrículas de ambos os ciclos e na consulta da própria criança.**
 
-**Vínculo de equipe ao ciclo** (adicionar funcionário/educador ao projeto, como no protótipo) **não existe** em nenhuma spec e é o vínculo que a spec 004 cita para liberar leitura ao `educador`. Proposta: `vinculo_equipe (id, ciclo_id, usuario_id, funcao, data_inicio, data_fim)`, índice parcial para vínculo ativo, **encerra-se com `data_fim`, nunca se exclui** (RN13), auditado. Só `usuario` por enquanto; `funcionario`/voluntário esperam o EP-13 e a definição do papel Administrativo/RH. Exige spec própria se o time preferir; fica registrado aqui para não se perder.
+**Vínculo de equipe ao ciclo** (adicionar funcionário/educador ao projeto, como no protótipo) **não existe** em nenhuma spec. Fica registrado aqui apenas como *necessidade identificada*; a modelagem, o SQL e os critérios de aceite estão na **spec própria `010-equipe-no-ciclo`**.
 
-**Data de fim do projeto.** O protótipo tem a pendência "configuração do projeto deve poder alterar a data de fim". Projeto é permanente (RN03); a data é `ciclo.data_fim`, editada pela rota de ciclo da spec 002, com auditoria. Rematrícula (US-19) e vagas continuam valendo com a data nova.
+**Data de fim do projeto.** O protótipo tem a pendência "configuração do projeto deve poder alterar a data de fim". Projeto é permanente (RN03); a data é `ciclo.data_fim`, editada por `PATCH /api/v1/ciclos/{id}` da **spec 002** (rota já implementada em `feat/pessoas/002-rotas-criacao-edicao-projeto-ciclo`), com auditoria. Rematrícula (US-19) e vagas continuam valendo com a data nova.
 
-**Pergunta nova:** educador e psicólogo entram como "equipe do projeto", ou o psicólogo é transversal a todos os ciclos?
+**Pergunta nova:** o psicólogo é "equipe do projeto" ou transversal a todos os ciclos? Vale também para a spec 004 e está na spec 010.
