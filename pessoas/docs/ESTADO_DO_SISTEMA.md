@@ -4,7 +4,7 @@
 
 ## 1. Em poucas linhas
 
-- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, numa segunda branch, o cadastro de **crianças, famílias e responsáveis**. São 23 rotas de API e **299 testes automatizados passando**.
+- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, numa segunda branch, o cadastro de **crianças, famílias e responsáveis**. Na branch de crianças são **32 rotas de API** e **358 testes automatizados passando** (a branch de escrita sozinha tem 302).
 - O **frontend** (React + TypeScript) está publicado e tem 5 telas: login, painel, projetos, pessoas e acessos, e perfil.
 - O **banco** está na migration `0007` na branch de escrita e `0008` na branch de crianças (14 tabelas), no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
 - As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está **implementada na branch `feat/pessoas/004-criancas-familias`**, mas a spec ainda é rascunho: o PR só abre depois que o time aprovar (constituição §2).
@@ -206,7 +206,7 @@ As telas para as rotas novas (criar projeto e ciclo, grade, criar usuário, orga
 
 ## 7. Qualidade
 
-- **299 testes** no backend (**355** na branch 004), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
+- **302 testes** na branch de escrita (**358** na branch 004), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
 - **20 testes** no frontend.
 - Lint limpo (`ruff` e `eslint`), `alembic check` sem diferença entre o código e o banco, e a checagem de privilégios do banco toda OK.
 - O projeto passou por várias rodadas de **revisão adversarial**; cada correção tem um teste, conferido por mutação (desfazer a correção faz o teste falhar).
