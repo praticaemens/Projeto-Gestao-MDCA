@@ -82,3 +82,15 @@ matricula (id, crianca_id, ciclo_id, data_entrada, data_saida,
 2. Data de saída depois do fim do ciclo faz sentido? Esta spec só exige que não seja futura nem anterior à entrada.
 3. Na rematrícula, a matrícula do ciclo anterior deve ser encerrada automaticamente na data de fim dele? Hoje fica como está.
 4. `vagas` importa para o financeiro (pergunta #4 do contrato)?
+
+## Emenda proposta (2026-11-05) — equipe no ciclo e tela do projeto
+
+> Proposta para revisão do time. Não altera a matrícula já implementada.
+
+**Uma criança em vários projetos ao mesmo tempo** já é atendido por esta spec (uma matrícula ativa por ciclo, sem limite entre ciclos). A emenda só pede que o critério fique explícito: *criança com matrícula ativa em dois ciclos de projetos diferentes aparece nos dois*.
+
+**Vínculo de equipe ao ciclo** (adicionar funcionário/educador ao projeto, como no protótipo) **não existe** em nenhuma spec e é o vínculo que a spec 004 cita para liberar leitura ao `educador`. Proposta: `vinculo_equipe (id, ciclo_id, usuario_id, funcao, data_inicio, data_fim)`, índice parcial para vínculo ativo, **encerra-se com `data_fim`, nunca se exclui** (RN13), auditado. Só `usuario` por enquanto; `funcionario`/voluntário esperam o EP-13 e a definição do papel Administrativo/RH. Exige spec própria se o time preferir; fica registrado aqui para não se perder.
+
+**Data de fim do projeto.** O protótipo tem a pendência "configuração do projeto deve poder alterar a data de fim". Projeto é permanente (RN03); a data é `ciclo.data_fim`, editada pela rota de ciclo da spec 002, com auditoria. Rematrícula (US-19) e vagas continuam valendo com a data nova.
+
+**Pergunta nova:** educador e psicólogo entram como "equipe do projeto", ou o psicólogo é transversal a todos os ciclos?
