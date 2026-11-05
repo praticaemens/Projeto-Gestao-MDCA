@@ -78,7 +78,10 @@ def criar_app() -> FastAPI:
             CORSMiddleware,
             allow_origins=settings.cors_origins_list,
             allow_credentials=False,  # o token vai no header, nao em cookie
-            allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+            # PUT: so a grade de dias de atividade a usa (substituicao
+            # completa, spec 002) — nao e exclusao, "nunca DELETE" continua
+            # valendo (RN01/RN03), so nao entra na lista de CORS.
+            allow_methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
 
