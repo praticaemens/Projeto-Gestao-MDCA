@@ -23,6 +23,20 @@ O risco desta spec é diferente do das outras. Num cadastro comum, um bug de per
 - ao backup;
 - e a quem tem acesso ao painel do banco.
 
+### Relação com o que já existe ou está em PR (conferido em 2026-11-05)
+
+- **Spec 008, fichas e documentos (PR #14, `feat/pessoas/008-009-specs`).** A 008 diz que a Ficha de Evolução "é conteúdo psicossocial", que "spec 007 manda" em conteúdo e permissões, e que a RN08 vale para "qualquer download/impressão". O plano dela já prevê que as fichas psicossociais vão "para a estrutura da spec 007 (RN08) em vez de `ficha` genérica". **Resposta desta spec à 008:**
+  - **Classe de proteção.** O texto da Ficha de Evolução tem a mesma proteção do conteúdo do atendimento: camadas A, B e C da seção "Dados", 403 com auditoria de tentativa para quem não é `psicologo`, e nada na auditoria nem no log.
+  - **Onde fica.** A proposta é gravar o texto **na estrutura desta spec** (`atendimento_conteudo`), não em `ficha.valores_json`. O motivo é técnico: `registrar()` descarta os detalhes **pelo nome da entidade**. Uma ficha auditada como `ficha` teria o `valores_json` gravado na auditoria, e a role `pessoas_app` (que lê `ficha`) leria o texto. Se a 008 precisar de tabela própria, o nome dela entra em `ENTIDADES_CONFIDENCIAIS` e recebe as mesmas camadas, na mesma PR. A decisão final depende da P-3.
+  - **Download e impressão.** Do PDF da Ficha de Evolução: nenhum até a P-5. O critério da 008 "download de PDF de ficha gera auditoria" vale, até lá, só para fichas que não são psicossociais.
+  - **Correção.** A 008 trata a ficha como imutável e pergunta sobre correção. Esta spec tem a mesma pergunta (P-4); a resposta deve ser uma só.
+- **Auditoria (PR #17, `feat/pessoas/001-002-rotas-de-escrita`).** `GET /auditoria` é só de `admin` e `coordenacao`. A constante `ENTIDADES_CONFIDENCIAIS`, em `app/services/auditoria.py`, é usada tanto na gravação (`registrar()` descarta `detalhes_json`) quanto na leitura (a rota de auditoria importa a mesma constante). Na revisão do PR #17 ficou pedido que, "quando a spec 007 chegar", as entidades dela entrem ali. **Entidades desta spec na lista:**
+  - `atendimento_conteudo` **entra** (já está, via `ENTIDADE_ATENDIMENTO_CONTEUDO`);
+  - `atendimento_psicossocial` (o metadado) **não entra**. Ver em "Regras de negócio" como evitar que o texto entre pela auditoria do metadado;
+  - qualquer tabela futura que guarde conteúdo psicossocial (por exemplo, uma tabela própria da Ficha de Evolução, P-3) **entra** na mesma PR que a cria.
+- **Spec 004, criança e família (PR #18, pasta `004-cadastro-crianca-familia`; emendas no PR #15).** A 004 diz que o psicossocial "pendura na `crianca`", que o `psicologo` **lê** criança e família (não escreve), e que o `educador` recebe 403 em todas as rotas dela. Esta spec é coerente com isso: o atendimento referencia `crianca`, o `psicologo` não precisa de escrita na 004, e o `educador` também não vê o metadado do atendimento.
+- **Arquivo em bucket privado (emenda de foto à 004, PR #15).** Esta spec não tem upload (ver "Fora de escopo"). Se um dia houver anexo de atendimento, ele segue aquele padrão (chave opaca, URL assinada, auditoria sem nome de arquivo), **mais** as camadas desta spec. Uma URL assinada entregue a quem não é `psicologo` é vazamento, mesmo com bucket privado.
+
 ## Fora de escopo
 
 - **Sucessão de acesso** quando o profissional deixa a MDCA (US-27, Should/Fase 2). O comportamento provisório desta spec já deixa o histórico legível a outro psicólogo (ver P-2 e P-6), mas a regra de transferência com autor, data e justificativa é da US-27.
@@ -48,6 +62,7 @@ Todas vêm do `CONTEXTO_MDCA.md` §6, da constituição ou do backlog. Nenhuma �
 - **US-25, critério 3:** um registro de atendimento **não pode ser excluído** por ninguém. Mesmo princípio da constituição §4.
 - **RN07:** a **data do atendimento** e a **data do registro** são campos distintos. Registro retroativo é normal.
 - **RN09 / RN14:** toda escrita relevante é auditada, e o log é imutável.
+- **Auditoria do metadado:** a entrada de auditoria do `atendimento_psicossocial` monta `detalhes_json` a partir de uma **lista explícita** de campos de metadado (criança, profissional, data do atendimento), nunca a partir do corpo da requisição inteiro. `ENTIDADES_CONFIDENCIAIS` filtra pelo **nome da entidade**. Um corpo com o texto, auditado sob o nome do metadado, passaria pelo filtro.
 - **Constituição §1:** nunca há dado pessoal em log de aplicação. Para esta spec, isso inclui o **texto do conteúdo**, que é mais sensível que nome ou documento.
 - **`docs/PADROES_TECNICOS.md` §1** (Definition of Done de qualquer spec que crie a tabela de conteúdo):
   - nome da tabela em `ENTIDADES_CONFIDENCIAIS`, na mesma PR;
@@ -197,6 +212,8 @@ Outras restrições:
 - [ ] `coordenacao` recebe **403** ao ler o conteúdo, idem.
 - [ ] `educador` recebe **403** ao ler o conteúdo **e** ao listar o metadado.
 - [ ] Toda leitura negada de conteúdo gera **uma** entrada em `log_auditoria` (`tentativa_negada`, entidade `atendimento_conteudo`, id do atendimento, usuário), com `detalhes_json` nulo.
+- [ ] A auditoria de criação de `atendimento_psicossocial` tem em `detalhes_json` só os campos de metadado da lista explícita, e nenhuma chave com o texto.
+- [ ] `GET /auditoria` (PR #17), chamado por `admin` e `coordenacao`, não devolve o sentinela em nenhuma entrada.
 - [ ] **Auditoria sem texto:** depois de criar atendimentos com um conteúdo-sentinela único (ex.: `SENTINELA-7f3a`), uma busca por esse texto em **todas** as colunas de `log_auditoria` não encontra nada.
 - [ ] **Log de aplicação sem texto:** o mesmo conteúdo-sentinela não aparece no log capturado durante o teste. Isso inclui:
   - um erro forçado de banco no registro (por exemplo, criança inexistente);
@@ -234,7 +251,7 @@ Todas são do **cliente** (MDCA), exceto onde está indicado. Cada uma diz o que
 - **P-2. Política de acesso entre psicólogos** (US-25: "conforme a política de acesso definida"). Todo psicólogo lê todos os atendimentos, ou só o autor (e um sucessor designado)? *Provisório:* todo usuário ativo com o papel `psicologo` lê tudo (leitura literal da RN08 e do §10).
 - **P-6. Quando o psicólogo sai, quem herda o acesso ao histórico?** (US-27, SPIKE-06, `CONTEXTO_MDCA.md` §5.6 #6.) E se a MDCA ficar um período **sem nenhum** psicólogo ativo, alguém precisa conseguir ler, e quem? *Provisório:* pela P-2, qualquer psicólogo que entrar depois lê o histórico; sem psicólogo ativo, ninguém lê pelo sistema. **Ligada à camada B:** quem guarda a chave de cifra, e quem a recebe quando a equipe muda?
 - **P-7. Brecha do admin.**
-  - Como o `admin` concede papéis, ele pode conceder `psicologo` a si mesmo e ler o conteúdo. A MDCA aceita que a única proteção seja a auditoria imutável da concessão?
+  - Como o `admin` concede papéis, ele pode conceder `psicologo` a si mesmo e ler o conteúdo. Para a "conta fantasma", a equipe já decidiu não ter controle técnico na v1 e aceitar a auditoria como mitigação, com a sugestão de notificar a lista institucional (`CONTEXTO_MDCA.md` §5.6 #9 e §15). Aqui o alvo é o sigilo profissional, então a pergunta volta: a MDCA aceita que a única proteção seja a auditoria imutável da concessão?
   - Ou quer algo a mais, por exemplo aviso automático à lista institucional sempre que alguém ganha o papel `psicologo`, ou concessão desse papel só com um segundo aprovador?
   - Pergunta derivada: uma pessoa da coordenação pode acumular o papel `psicologo`?
   - Qualquer mudança aqui altera a spec 001 e o `PERSONAS.md`, não esta. *Provisório:* união de papéis, como hoje.
