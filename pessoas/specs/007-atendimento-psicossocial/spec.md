@@ -35,6 +35,7 @@ O risco desta spec é diferente do das outras. Num cadastro comum, um bug de per
   - `atendimento_psicossocial` (o metadado) **não entra**. Ver em "Regras de negócio" como evitar que o texto entre pela auditoria do metadado;
   - qualquer tabela futura que guarde conteúdo psicossocial (por exemplo, uma tabela própria da Ficha de Evolução, P-3) **entra** na mesma PR que a cria.
 - **Spec 004, criança e família (PR #18, pasta `004-cadastro-crianca-familia`; emendas no PR #15).** A 004 diz que o psicossocial "pendura na `crianca`", que o `psicologo` **lê** criança e família (não escreve), e que o `educador` recebe 403 em todas as rotas dela. Esta spec é coerente com isso: o atendimento referencia `crianca`, o `psicologo` não precisa de escrita na 004, e o `educador` também não vê o metadado do atendimento.
+  - **Psicólogo transversal aos ciclos.** A emenda à 004 (PR #15, pergunta 0) e a spec 010 (pergunta 1) perguntam se o `psicologo` enxerga todas as crianças ou só as dos ciclos em que atua. Esta spec **depende** dessa resposta. O provisório dela ("qualquer criança cadastrada", para registrar e para ler) só vale enquanto a 004 der ao `psicologo` leitura de todas as crianças, como o PR #18 faz hoje. Se a 004/010 restringirem por ciclo, o mesmo escopo passa a valer aqui.
 - **Arquivo em bucket privado (emenda de foto à 004, PR #15).** Esta spec não tem upload (ver "Fora de escopo"). Se um dia houver anexo de atendimento, ele segue aquele padrão (chave opaca, URL assinada, auditoria sem nome de arquivo), **mais** as camadas desta spec. Uma URL assinada entregue a quem não é `psicologo` é vazamento, mesmo com bucket privado.
 
 ## Fora de escopo
@@ -93,6 +94,7 @@ Todas vêm do `CONTEXTO_MDCA.md` §6, da constituição ou do backlog. Nenhuma �
   - a resposta não contém nenhum trecho do conteúdo;
   - fica gravada uma entrada de auditoria de **tentativa negada**, com quem, qual atendimento e quando, sem o texto.
   - É o mecanismo que a spec 001 já previu: `tentativa_negada` em rota marcada como sensível (`specs/001-cadastro-usuario-acesso/plano.md` §5).
+  - **O papel é conferido antes de buscar o atendimento.** A resposta é o mesmo 403 exista ou não o id pedido, para a rota não servir de sonda de existência. A `tentativa_negada` grava o id pedido mesmo que ele não exista. É o padrão do PR #3 em `GET /usuarios/{id}`, e vale também para o `educador` na rota de metadado.
 - Dado um usuário com o papel `psicologo` que teve o acesso revogado (`usuario.ativo = false`), quando tenta ler o conteúdo, então é recusado já na autenticação, como em qualquer rota (constituição §1, revogação imediata).
 
 **Metadado (US-26, critério 1)**
@@ -105,7 +107,10 @@ Todas vêm do `CONTEXTO_MDCA.md` §6, da constituição ou do backlog. Nenhuma �
 **Vias indiretas: todas fecham para o conteúdo**
 - **Auditoria:** nenhuma entrada de `log_auditoria` ligada a esta spec contém o texto do conteúdo. Isso vale para criação, leitura negada e qualquer edição futura (P-4). É garantido pelo `registrar()` (descarta `detalhes_json` de entidade confidencial), e não pela disciplina de quem escreve o endpoint.
 - **Log de aplicação:** o texto nunca aparece em stdout, em exceção, em stack trace ou em log de request/response.
-  - Inclui erro de banco: a mensagem de erro do SQLAlchemy carrega os parâmetros do comando, e hoje o engine já usa `hide_parameters=True`.
+  - Inclui erro de banco. São dois caminhos:
+    - os **parâmetros** do comando, que o engine já esconde com `hide_parameters=True`;
+    - a **mensagem do servidor**. Uma violação de `NOT NULL`/`CHECK` traz no `DETAIL` "Failing row contains (...)" com a linha inteira, inclusive o texto, e `hide_parameters` **não** esconde isso. O handler genérico (`logger.exception` em `main.py`) mandaria a linha para o stdout.
+  - Por isso, as rotas de conteúdo capturam `DBAPIError` e registram no log só o tipo do erro, sem a mensagem da exceção, e a tabela de conteúdo não tem restrição que dependa do texto (ver "Dados"). Com a camada B, a linha teria cifra em vez de texto: é mais um argumento para B.
   - Inclui erro de validação (422): o handler atual já não devolve o `input`.
 - **Exportação completa (US-35):** a exportação pedida pela coordenação leva **o metadado, e não o conteúdo**. Como o conteúdo sobrevive ao fim do semestre fica para a P-5.
 - **Exportação e impressão pelo próprio psicólogo:** ver P-5.
@@ -140,12 +145,13 @@ O modelo do `CONTEXTO_MDCA.md` §9.5 é o ponto de partida: **metadado** e **con
 
 ```
 atendimento_psicossocial  (id, crianca_id, profissional_usuario_id,
-                           data_atendimento, registrado_em, criado_em)
+                           data_atendimento, criado_em)
 atendimento_conteudo      (atendimento_id, conteudo, criado_em)
 ```
 
 - `profissional_usuario_id` vem **sempre** do usuário autenticado, nunca do corpo da requisição (US-25: "o sistema grava minha autoria").
-- `data_atendimento` (quando aconteceu) e `registrado_em` (quando foi lançado) são campos distintos (RN07).
+- `data_atendimento` (quando aconteceu) e `criado_em` (quando foi lançado, preenchido pelo banco) são campos distintos (RN07). É o mesmo par do `CONTEXTO_MDCA.md` §9.5, sem um terceiro campo de data.
+- `atendimento_conteudo` está 1:1 com o atendimento **neste rascunho**. Se a P-4 vier como adendo ou retificação, vira 1:N (vários textos por atendimento, cada um com autor e data). O plano não deve travar a PK em `atendimento_id` sem a resposta da P-4: uma PK própria com FK para o atendimento serve aos dois casos.
 - **Campos que esta spec não cria, por falta de definição** (ver P-1, P-3, P-8):
   - `familia_id`, para atendimento à família;
   - `tipo` (Individual/Familiar, do protótipo);
@@ -181,6 +187,7 @@ As três camadas propostas abaixo são independentes; o plano decide quais entra
 - O conteúdo é gravado cifrado (cifra autenticada) pela aplicação, com uma chave que vive só na variável de ambiente do serviço no Render, nunca no banco nem no repositório.
 - É a mitigação que o próprio `CONTRATO-PROJETO-CICLO.md` pediu para decidir **antes** desta spec ("o conteúdo psicossocial (spec 007) deveria ser cifrado na aplicação, com a chave fora do banco: é a única mitigação que sobrevive a esta decisão"). A decisão de 2026-09-22 (um projeto Supabase só, compartilhado com o financeiro) significa que qualquer membro da organização no painel lê todo o schema `pessoas`. Também significa que o backup (`docs/BACKUP.md`, role `pessoas_backup`, que lê toda tabela nova) carrega o conteúdo, e quem guarda a chave do backup o leria.
 - Com a camada B, o painel, o backup e a role `postgres` só veem texto cifrado.
+- **Limite conhecido:** o tamanho da cifra revela o tamanho aproximado do texto a quem lê o banco (painel, backup). O risco é baixo, mas contradiz o "nem tamanho do texto" de "Comportamento esperado", que vale para a **aplicação**. O plano decide entre aceitar o limite ou preencher o texto até um tamanho fixo por faixa antes de cifrar.
 - O custo, que é decisão do cliente e não técnica (P-6): **perder a chave é perder 20 anos de prontuário**. Quem guarda a chave, como ela é rotacionada e como ela sobrevive ao fim do semestre precisa de dono antes da implementação.
 
 **Camada C — o que já existe e continua valendo.**
@@ -196,14 +203,20 @@ A **proposta** desta spec é **A + B + C**, com a decisão final no plano.
 
 Outras restrições:
 - Sem `DELETE` em `atendimento_psicossocial` nem em `atendimento_conteudo` para a role de runtime. Já é o default da 0002; não conceder.
-- O metadado segue o padrão das outras tabelas: privilégio por coluna, `criado_em` e `registrado_em` preenchidos pelo banco.
+- **`UPDATE` e `SELECT` por default.** A 0001 deu `SELECT`, `INSERT` e `UPDATE` por default a `pessoas_app` (a 0002 só tirou `DELETE`), e a 0005 dá `SELECT` por default a `pessoas_backup`. Sem nada explícito, `pessoas_app` nasceria com `UPDATE` no conteúdo (contradizendo "sem rota de edição até a P-4") e o backup leria o conteúdo (a P-18 nasceria respondida "sim" sem decisão). Por isso, a migration desta spec faz `REVOKE` **explícito**, com asserção em `scripts/testa_privilegios.py`:
+  - `UPDATE` de `pessoas_app` em `atendimento_conteudo` **em qualquer caso**, mesmo sem a camada A;
+  - `SELECT` de `pessoas_backup` em `atendimento_conteudo` conforme a resposta da P-18. Até ela, o plano registra qual escolha fez e por quê.
+- **Nenhum `CHECK` nem `NOT NULL` que dependa do texto** em `atendimento_conteudo.conteudo`. A validação (vazio, tamanho máximo) fica no schema Pydantic. Motivo: a violação de `CHECK`/`NOT NULL` traz no `DETAIL` do Postgres a linha inteira (`Failing row contains (...)`), com o texto. Isso vem na mensagem do servidor, não nos parâmetros, e `hide_parameters=True` não esconde.
+- **Atomicidade (com a camada A).** Metadado e auditoria ficam na sessão de `pessoas_app`, e o conteúdo na conexão de `pessoas_psicossocial`: são duas transações. Uma falha numa delas não pode deixar metadado sem conteúdo (a coordenação veria um "houve atendimento" vazio) nem conteúdo sem metadado. O mecanismo fica para o plano. **Cuidado:** tornar `pessoas_app` membro de `pessoas_psicossocial` (para usar `SET ROLE` numa transação só) anula a camada A, porque a role de runtime passaria a poder ler o conteúdo.
+- O metadado segue o padrão das outras tabelas: privilégio por coluna, `criado_em` preenchido pelo banco.
 
 ## Critérios de aceite
 
 **Registro**
-- [ ] `psicologo` registra um atendimento com data e conteúdo; o metadado guarda criança, profissional (o usuário logado) e data do atendimento; `registrado_em` vem do banco.
+- [ ] `psicologo` registra um atendimento com data e conteúdo; o metadado guarda criança, profissional (o usuário logado) e data do atendimento; `criado_em` vem do banco.
+- [ ] Uma falha ao gravar o conteúdo não deixa metadado nem auditoria órfãos, e uma falha ao gravar o metadado não deixa conteúdo órfão (teste com a falha forçada em cada lado).
 - [ ] Um `profissional_usuario_id` enviado no corpo da requisição é ignorado ou recusado: a autoria é sempre o usuário autenticado.
-- [ ] Registro retroativo é aceito, e `data_atendimento` ≠ `registrado_em`.
+- [ ] Registro retroativo é aceito, e `data_atendimento` ≠ `criado_em`.
 - [ ] `admin`, `coordenacao` e `educador` recebem 403 ao tentar **criar** atendimento.
 - [ ] Não existe rota de exclusão de atendimento (`DELETE` → 405), e a role de runtime não tem `DELETE` em nenhuma tabela desta spec (checado por catálogo).
 
@@ -211,18 +224,20 @@ Outras restrições:
 - [ ] `admin` recebe **403** ao ler o conteúdo de um atendimento, e a resposta não contém nenhum trecho do texto.
 - [ ] `coordenacao` recebe **403** ao ler o conteúdo, idem.
 - [ ] `educador` recebe **403** ao ler o conteúdo **e** ao listar o metadado.
+- [ ] Para quem não é `psicologo`, a rota de conteúdo devolve o mesmo 403 com um id existente e com um id inexistente; para o `educador`, a rota de metadado também.
 - [ ] Toda leitura negada de conteúdo gera **uma** entrada em `log_auditoria` (`tentativa_negada`, entidade `atendimento_conteudo`, id do atendimento, usuário), com `detalhes_json` nulo.
 - [ ] A auditoria de criação de `atendimento_psicossocial` tem em `detalhes_json` só os campos de metadado da lista explícita, e nenhuma chave com o texto.
 - [ ] `GET /auditoria` (PR #17), chamado por `admin` e `coordenacao`, não devolve o sentinela em nenhuma entrada.
 - [ ] **Auditoria sem texto:** depois de criar atendimentos com um conteúdo-sentinela único (ex.: `SENTINELA-7f3a`), uma busca por esse texto em **todas** as colunas de `log_auditoria` não encontra nada.
 - [ ] **Log de aplicação sem texto:** o mesmo conteúdo-sentinela não aparece no log capturado durante o teste. Isso inclui:
-  - um erro forçado de banco no registro (por exemplo, criança inexistente);
+  - um erro forçado de banco **na própria `atendimento_conteudo`** (por exemplo, uma violação de restrição na gravação do conteúdo). Uma criança inexistente bate na FK do metadado e não exercita o caminho em que a linha com o texto aparece no `DETAIL`;
   - um 422 de validação;
   - um 500 não tratado.
 - [ ] **Metadado sem conteúdo:** a resposta da listagem de atendimentos para `coordenacao` e `admin` não contém o sentinela, nem um campo de tamanho ou resumo.
 - [ ] **Exportação:** a exportação completa da coordenação (quando a US-35 existir) não contém o sentinela. O teste nasce nesta spec e passa a valer quando a exportação existir.
 - [ ] `financeiro_app` não tem `SELECT` em nenhuma tabela desta spec (allowlist existente de `testa_privilegios.py`).
 - [ ] Usuário `psicologo` desativado recebe 401/403 na rota de conteúdo já na próxima requisição.
+- [ ] `pessoas_app` não tem `UPDATE` em `atendimento_conteudo`, com ou sem a camada A (checado por catálogo em `testa_privilegios.py`). O privilégio de `pessoas_backup` nessa tabela é o que o plano registrou para a P-18, e não o default da 0005.
 - [ ] **Se a camada A entrar:**
   - `pessoas_app` não tem nenhum privilégio em `atendimento_conteudo`;
   - uma consulta ao conteúdo feita com a sessão normal da aplicação falha com erro de permissão;
@@ -279,3 +294,4 @@ Todas são do **cliente** (MDCA), exceto onde está indicado. Cada uma diz o que
 - **P-18. Backup:** o `pg_dump` diário (`docs/BACKUP.md`) deve incluir a tabela de conteúdo?
   - Sem ela, uma perda de banco perde o prontuário.
   - Com ela, e sem a camada B, os guardiões da chave do backup leem o conteúdo, o que a RN08 não permite.
+  - Atenção: a 0005 dá `SELECT` por default a `pessoas_backup` em toda tabela nova. Sem um `REVOKE` explícito, esta pergunta já sai respondida "sim" sem ninguém decidir (ver "Dados").
