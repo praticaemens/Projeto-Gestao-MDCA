@@ -1,6 +1,6 @@
 """Guardas da suite e fixtures.
 
-A suite INSERE em `pessoas.usuario`/`pessoas.projeto` (com a role dona, nao
+A suite INSERE em `public.usuario`/`public.projeto` (com a role dona, nao
 com a `financeiro_app`) para ter contra quem autenticar, e APAGA todo o dado
 do schema `financeiro` entre um teste e outro. Por isso se recusa a rodar em
 banco que nao seja local e marcado como descartavel — estar em localhost nao
@@ -57,38 +57,47 @@ def engine_dono() -> Iterator[Engine]:
     if not (marca or "").startswith(MARCA_DESCARTAVEL + ":"):
         pytest.exit("Banco sem a marca 'descartavel:'. Rode infra/postgres-init/01-schemas.sql.", returncode=2)
     yield engine
-    # A trilha e imutavel por gatilho ate para a dona; no banco descartavel,
-    # desliga-se o gatilho so para limpar o que a suite gravou.
-    with engine.begin() as c:
-        c.execute(text("ALTER TABLE financeiro.log_auditoria DISABLE TRIGGER USER"))
-        c.execute(text("DELETE FROM financeiro.log_auditoria"))
-        c.execute(text("ALTER TABLE financeiro.log_auditoria ENABLE TRIGGER USER"))
     engine.dispose()
+
+
+def apagar_trilha(c, condicao: str, parametros: dict) -> None:
+    """A trilha e imutavel por gatilho ate para a dona (RN14). So no banco
+    descartavel, e so nesta transacao, o gatilho sai para limpar o que a suite
+    gravou — inclusive para poder apagar o usuario de teste (FK da trilha)."""
+    c.execute(text("ALTER TABLE public.log_auditoria DISABLE TRIGGER log_auditoria_imutavel"))
+    c.execute(text(f"DELETE FROM public.log_auditoria WHERE {condicao}"), parametros)
+    c.execute(text("ALTER TABLE public.log_auditoria ENABLE TRIGGER log_auditoria_imutavel"))
 
 
 @pytest.fixture(autouse=True)
 def banco_financeiro_limpo(engine_dono: Engine) -> Iterator[None]:
     def limpar() -> None:
         with engine_dono.begin() as c:
-            c.execute(text("DELETE FROM financeiro.comprovante"))
-            c.execute(text("DELETE FROM financeiro.lancamento"))
-            c.execute(text("DELETE FROM financeiro.conta_financeira"))
-            c.execute(text("DELETE FROM financeiro.acesso_usuario"))
-            # As categorias da migration sao as primeiras, na ordem de
-            # `CATEGORIAS_INICIAIS`; um teste pode ter renomeado ou inativado.
-            iniciais = c.execute(
-                text("SELECT id FROM financeiro.categoria ORDER BY id LIMIT :n"), {"n": len(NOMES_INICIAIS)}
-            ).scalars().all()
-            c.execute(text("DELETE FROM financeiro.categoria WHERE NOT (id = ANY(:i))"), {"i": iniciais})
-            for categoria_id, nome in zip(iniciais, NOMES_INICIAIS, strict=True):
-                c.execute(
-                    text("UPDATE financeiro.categoria SET nome = :n, ativa = true WHERE id = :i"),
-                    {"n": nome, "i": categoria_id},
-                )
+            limpar_financeiro(c)
 
     limpar()
     yield
     limpar()
+
+
+def limpar_financeiro(c) -> None:
+    """Esvazia as tabelas do financeiro e volta as categorias ao estado da
+    migration. Roda tambem antes de apagar usuario ou projeto de teste: com
+    FK real, lancamento e conta prendem os dois."""
+    for tabela in ("comprovante", "item", "orcamento", "lancamento", "conta_financeira"):
+        c.execute(text(f"DELETE FROM public.{tabela}"))
+    apagar_trilha(c, "modulo = 'financeiro'", {})
+    # As categorias da migration sao as primeiras, na ordem de
+    # `CATEGORIAS_INICIAIS`; um teste pode ter renomeado ou inativado.
+    iniciais = c.execute(
+        text("SELECT id FROM public.categoria ORDER BY id LIMIT :n"), {"n": len(NOMES_INICIAIS)}
+    ).scalars().all()
+    c.execute(text("DELETE FROM public.categoria WHERE NOT (id = ANY(:i))"), {"i": iniciais})
+    for categoria_id, nome in zip(iniciais, NOMES_INICIAIS, strict=True):
+        c.execute(
+            text("UPDATE public.categoria SET nome = :n, ativa = true WHERE id = :i"),
+            {"n": nome, "i": categoria_id},
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -119,10 +128,12 @@ def cabecalhos(usuario_id: int) -> dict[str, str]:
 
 @pytest.fixture
 def usuario_de_teste(engine_dono: Engine):
-    """Cria um usuario em `pessoas.usuario` e devolve o id.
+    """Cria um usuario em `usuario` e devolve o id.
 
-    `papel_financeiro` grava em `financeiro.acesso_usuario`. O `senha_hash` e
-    literal porque este modulo nunca verifica senha."""
+    `papeis` vao para a `usuario_papel` unica — os de pessoas (`admin`,
+    `coordenacao`...) e os do financeiro (`tesouraria`, `diretoria`).
+    `papel_financeiro` e atalho para um papel so. O `senha_hash` e literal
+    porque este modulo nunca verifica senha."""
     criados: list[int] = []
     contador = iter(range(1, 10_000))
 
@@ -131,23 +142,18 @@ def usuario_de_teste(engine_dono: Engine):
         with engine_dono.begin() as c:
             usuario_id = c.execute(
                 text(
-                    "INSERT INTO pessoas.usuario (nome, email, senha_hash, ativo) "
+                    "INSERT INTO public.usuario (nome, email, senha_hash, ativo) "
                     "VALUES (:n, :e, 'nao-e-hash-de-verdade', :a) RETURNING id"
                 ),
                 {"n": nome, "e": email, "a": ativo},
             ).scalar_one()
-            for codigo in papeis:
+            for codigo in (*papeis, *([papel_financeiro] if papel_financeiro else [])):
                 c.execute(
                     text(
-                        "INSERT INTO pessoas.usuario_papel (usuario_id, papel_id) "
-                        "SELECT :u, id FROM pessoas.papel WHERE codigo = :c"
+                        "INSERT INTO public.usuario_papel (usuario_id, papel_id) "
+                        "SELECT :u, id FROM public.papel WHERE codigo = :c"
                     ),
                     {"u": usuario_id, "c": codigo},
-                )
-            if papel_financeiro:
-                c.execute(
-                    text("INSERT INTO financeiro.acesso_usuario (usuario_id, papel) VALUES (:u, :p)"),
-                    {"u": usuario_id, "p": papel_financeiro},
                 )
         criados.append(usuario_id)
         return usuario_id
@@ -155,10 +161,12 @@ def usuario_de_teste(engine_dono: Engine):
     yield criar
 
     with engine_dono.begin() as c:
+        limpar_financeiro(c)
+        if criados:
+            apagar_trilha(c, "usuario_id = ANY(:u)", {"u": criados})
         for usuario_id in criados:
-            c.execute(text("DELETE FROM financeiro.acesso_usuario WHERE usuario_id = :u"), {"u": usuario_id})
-            c.execute(text("DELETE FROM pessoas.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
-            c.execute(text("DELETE FROM pessoas.usuario WHERE id = :u"), {"u": usuario_id})
+            c.execute(text("DELETE FROM public.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
+            c.execute(text("DELETE FROM public.usuario WHERE id = :u"), {"u": usuario_id})
 
 
 @pytest.fixture
@@ -169,9 +177,9 @@ def projeto_de_teste(engine_dono: Engine):
         with engine_dono.begin() as c:
             projeto_id = c.execute(
                 text(
-                    "INSERT INTO pessoas.projeto (nome, tipo, eixo_atuacao_id, ativo) "
+                    "INSERT INTO public.projeto (nome, tipo, eixo_atuacao_id, ativo) "
                     "SELECT :n, 'projeto_da_casa', id, true "
-                    "FROM pessoas.eixo_atuacao WHERE codigo = 'educacao' RETURNING id"
+                    "FROM public.eixo_atuacao WHERE codigo = 'educacao' RETURNING id"
                 ),
                 {"n": nome},
             ).scalar_one()
@@ -181,9 +189,10 @@ def projeto_de_teste(engine_dono: Engine):
     yield criar
 
     with engine_dono.begin() as c:
+        limpar_financeiro(c)
         for projeto_id in criados:
-            c.execute(text("DELETE FROM pessoas.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
-            c.execute(text("DELETE FROM pessoas.projeto WHERE id = :p"), {"p": projeto_id})
+            c.execute(text("DELETE FROM public.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
+            c.execute(text("DELETE FROM public.projeto WHERE id = :p"), {"p": projeto_id})
 
 
 @pytest.fixture
@@ -193,7 +202,8 @@ def tesouraria(usuario_de_teste) -> dict[str, str]:
 
 @pytest.fixture
 def administracao(usuario_de_teste) -> dict[str, str]:
-    return cabecalhos(usuario_de_teste(nome="Camila Admin", papel_financeiro="admin"))
+    # Administrar o financeiro e do `admin` geral desde a migration 0002.
+    return cabecalhos(usuario_de_teste(nome="Camila Admin", papeis=("admin",)))
 
 
 @pytest.fixture

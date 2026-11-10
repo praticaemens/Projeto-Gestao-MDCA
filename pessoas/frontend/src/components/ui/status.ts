@@ -20,7 +20,18 @@ export const PAPEL_NA_TELA: Record<Papel, { label: string; tone: TomDeTag }> = {
   coordenacao: { label: "Coordenação", tone: "accent" },
   educador: { label: "Educador", tone: "info" },
   psicologo: { label: "Psicólogo", tone: "psicologia" },
+  tesouraria: { label: "Tesouraria", tone: "success" },
+  diretoria: { label: "Diretoria", tone: "neutral" },
 };
+
+/**
+ * Rótulo de um papel vindo do backend. Tolera código que esta versão do front
+ * ainda não conhece — a lista de papéis é compartilhada com o financeiro, e um
+ * papel novo lá não pode derrubar a Topbar daqui.
+ */
+export function papelNaTela(codigo: string): { label: string; tone: TomDeTag } {
+  return PAPEL_NA_TELA[codigo as Papel] ?? { label: codigo, tone: "neutral" };
+}
 
 export const ATIVO_NA_TELA = {
   true: { label: "Ativo", tone: "success" as TomDeTag },

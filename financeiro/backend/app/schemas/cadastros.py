@@ -100,23 +100,28 @@ class Opcoes(ModeloDaApi):
 
 # ------------------------------------------------------------------ acessos
 class AcessoSaida(ModeloDaApi):
+    """Quem tem papel do financeiro (`tesouraria`/`diretoria`). O `admin`
+    geral nao aparece aqui: ele vem do modulo pessoas."""
+
     usuario_id: int
     nome: str
     email: str
     ativo: bool
-    papel: PapelFinanceiro
+    papeis: list[PapelFinanceiro]
     concedido_em: datetime
 
 
 class AcessoPedido(ModeloDaApi):
-    papel: PapelFinanceiro
+    """Os papeis do financeiro que a pessoa passa a ter — substitui os atuais."""
+
+    papeis: list[PapelFinanceiro] = Field(min_length=1, max_length=2)
 
 
 # ------------------------------------------------------------------ auditoria
 class RegistroAuditoria(ModeloDaApi):
     id: int
     ocorrido_em: datetime
-    usuario_id: int
+    usuario_id: int | None
     usuario_nome: str | None
     acao: str
     entidade: str

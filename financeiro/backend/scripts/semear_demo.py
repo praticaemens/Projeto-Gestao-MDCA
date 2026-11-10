@@ -4,14 +4,14 @@ Uso, de dentro de financeiro/backend:
 
     python -m scripts.semear_demo --usuario-id 1
 
-Para cada projeto ativo de `pessoas.projeto` cria as contas padrao (conta
+Para cada projeto ativo de `projeto` cria as contas padrao (conta
 corrente, poupanca, caixa), mais duas contas do financeiro geral, e gera
 lancamentos parecidos com os de demonstracao da tela (`src/demo/financeiro.js`):
 doacoes e despesas mensais dos dois ultimos anos e do atual, e tres contas a
 vencer nos proximos dias.
 
 `--usuario-id` e quem aparece como autor (precisa existir em
-`pessoas.usuario`). Recusa rodar em `production` e em banco que ja tenha
+`usuario`). Recusa rodar em `production` e em banco que ja tenha
 lancamento, para nunca misturar dado ficticio com dado real.
 """
 
@@ -32,7 +32,7 @@ def main() -> int:
     from app.core.db import SessionLocal
     from app.models.dominio import CONTAS_PADRAO, StatusLancamento, TipoLancamento
     from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
-    from app.models.pessoas import projeto, usuario
+    from app.models.compartilhado import projeto, usuario
 
     if get_settings().is_production:
         print("Recusado: ENVIRONMENT=production. Seed e so para local e staging.")
@@ -43,13 +43,13 @@ def main() -> int:
             print("Recusado: ja existem lancamentos neste banco.")
             return 2
         if db.scalar(select(usuario.c.id).where(usuario.c.id == args.usuario_id)) is None:
-            print("Usuario nao encontrado em pessoas.usuario.")
+            print("Usuario nao encontrado em usuario.")
             return 2
         projetos = db.execute(
             select(projeto.c.id, projeto.c.nome).where(projeto.c.ativo).order_by(projeto.c.id)
         ).all()
         if not projetos:
-            print("Nenhum projeto ativo em pessoas.projeto — semeie o modulo pessoas antes.")
+            print("Nenhum projeto ativo em projeto — semeie o modulo pessoas antes.")
             return 2
 
         categorias = {c.nome: c for c in db.scalars(select(Categoria))}
@@ -58,7 +58,7 @@ def main() -> int:
             "Materiais para oficinas", "Transporte de participantes", "Atividades do projeto",
             "Manutenção do espaço", "Serviços de apoio",
         ]
-        autor = {"criado_por": args.usuario_id, "atualizado_por": args.usuario_id}
+        autor = {"criado_por": args.usuario_id}
 
         def conta(projeto_id, nome):
             c = ContaFinanceira(projeto_id=projeto_id, nome=nome)
@@ -75,7 +75,7 @@ def main() -> int:
                     projeto_id=c.projeto_id, conta_financeira_id=c.id,
                     fonte_recurso="Doações" if valor > 0 else "Recursos próprios",
                     forma_pagamento="PIX" if valor > 0 else "Transferência",
-                    contato="", observacoes="", **autor,
+                    contato_nome="", observacoes="", **autor,
                 )
             )
 

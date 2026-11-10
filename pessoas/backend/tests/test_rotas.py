@@ -58,9 +58,9 @@ def projeto_id(db):
     # entao nada nao-commitado aqui e visivel para a rota.
     novo = db.execute(
         text(
-            "INSERT INTO pessoas.projeto (nome, tipo, eixo_atuacao_id, ativo) "
+            "INSERT INTO public.projeto (nome, tipo, eixo_atuacao_id, ativo) "
             "SELECT 'Reforco escolar', 'projeto_da_casa', id, true "
-            "FROM pessoas.eixo_atuacao WHERE codigo = 'educacao' RETURNING id"
+            "FROM public.eixo_atuacao WHERE codigo = 'educacao' RETURNING id"
         )
     ).scalar_one()
     db.commit()
@@ -110,11 +110,11 @@ def test_coordenacao_desativa_projeto_e_gera_auditoria(cliente, db, papeis, proj
     db.rollback()
     # RN01/RN03: o registro continua la, so inativo. E a mudanca e auditada.
     assert db.execute(
-        text("SELECT ativo FROM pessoas.projeto WHERE id = :i"), {"i": projeto_id}
+        text("SELECT ativo FROM public.projeto WHERE id = :i"), {"i": projeto_id}
     ).scalar_one() is False
     assert db.execute(
         text(
-            "SELECT count(*) FROM pessoas.log_auditoria "
+            "SELECT count(*) FROM public.log_auditoria "
             "WHERE entidade = 'projeto' AND acao = 'desativar' AND entidade_id = :i"
         ),
         {"i": projeto_id},
@@ -224,7 +224,7 @@ def test_filtro_por_situacao(cliente, db, papeis):
 def test_ciclos_filtram_por_projeto(cliente, db, papeis, projeto_id):
     db.execute(
         text(
-            "INSERT INTO pessoas.ciclo (projeto_id, ano, data_inicio, data_fim, vagas, status) "
+            "INSERT INTO public.ciclo (projeto_id, ano, data_inicio, data_fim, vagas, status) "
             "VALUES (:p, 2026, '2026-03-02', '2026-12-11', 30, 'em_execucao')"
         ),
         {"p": projeto_id},

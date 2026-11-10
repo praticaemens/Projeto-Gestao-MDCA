@@ -15,7 +15,7 @@ from sqlalchemy import Select, case, or_, select
 from app.core.erros import invalido
 from app.models.dominio import FonteRecurso, FormaPagamento, StatusLancamento, TipoLancamento
 from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
-from app.models.pessoas import projeto as projeto_pessoas
+from app.models.compartilhado import projeto as projeto_pessoas
 
 TODOS = {"", "todos", "todas"}
 
@@ -96,7 +96,7 @@ class FiltrosLancamento:
             consulta = consulta.where(
                 or_(
                     Lancamento.descricao.ilike(termo, escape="\\"),
-                    Lancamento.contato.ilike(termo, escape="\\"),
+                    Lancamento.contato_nome.ilike(termo, escape="\\"),
                     Lancamento.status.ilike(termo, escape="\\"),
                     Categoria.nome.ilike(termo, escape="\\"),
                     ContaFinanceira.nome.ilike(termo, escape="\\"),

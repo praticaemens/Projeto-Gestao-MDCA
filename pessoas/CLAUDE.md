@@ -4,8 +4,8 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 
 ## Regra de fronteira com o módulo financeiro
 
-- **Nunca crie ou altere tabela fora do schema Postgres `pessoas`.** O schema `financeiro` é do outro time — nem leitura direta faz sentido a partir do código deste módulo, exceto onde `../CONTRATO-PROJETO-CICLO.md` explicitamente permitir.
-- `Projeto` e `Ciclo` são dados por este módulo para o financeiro consumir (referência cruzada de schema, não API). Qualquer mudança de campo/tipo neles é mudança de contrato — ver `../CONTRATO-PROJETO-CICLO.md` antes de alterar.
+- **Nunca crie ou altere tabela do financeiro.** Desde a migration `0008_public` (2026-11-10) os dois módulos dividem o schema `public`; as tabelas deste módulo são as de `backend/app/core/db.py::TABELAS_DO_MODULO`, e é por essa lista que o Alembic filtra o autogenerate. Tabela nova entra na lista no mesmo PR, com RLS, política e GRANT explícitos (não há mais default privilege no schema).
+- `Projeto`, `Ciclo`, `usuario`, `papel`, `usuario_papel` e `log_auditoria` são deste módulo e o financeiro os usa (leitura, e escrita só na trilha `modulo = 'financeiro'` e nos papéis `tesouraria`/`diretoria`). Qualquer mudança de campo/tipo neles é mudança de contrato — ver `../CONTRATO-PROJETO-CICLO.md` antes de alterar.
 - Nunca modele campo financeiro (orçamento, verba, nota fiscal) dentro de `pessoas` — isso vive inteiramente em `financeiro`.
 
 ## Regras inegociáveis
@@ -33,7 +33,7 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 - `docs/PADROES_TECNICOS.md` — stack detalhada, contrato de API, convenções de nomenclatura, git/PR, CI, variáveis de ambiente, Definition of Ready/Done.
 - `docs/PERSONAS.md` — lista fechada de atores/papéis; use-a na seção "Permissões" de toda spec nova.
 - `docs/GUIA_FRONTEND.md` — onde cada arquivo do frontend mora, como adicionar uma tela nova (exemplo completo) e as regras de segurança do cliente.
-- `docs/BACKUP.md` — backup diário do schema `pessoas` (plano B), guardiões da chave e teste de restauração.
+- `docs/BACKUP.md` — backup diário das tabelas de pessoas no `public` (plano B), guardiões da chave e teste de restauração.
 - `docs/RUNBOOK_PROJETO_NOVO.md` — criar o ambiente no Supabase do zero.
 - `docs/RUNBOOK_ROTACAO.md` — rotação de credencial (vazamento, saída de alguém do time).
 - `backend/app/` — `core` (config/segurança), `models`, `schemas` (Pydantic), `routers` (um por domínio), `services`, `auth`.
@@ -44,4 +44,4 @@ Este repositório é um monorepo com dois módulos independentes: `pessoas/` (aq
 
 ## Convenções rápidas
 
-Domínio em português, técnico em inglês. Tabelas singular/snake_case dentro do schema `pessoas`, PK `id`, timestamps `criado_em`/`atualizado_em`. API REST plural, versionada (`/api/v1/criancas`). Branch por spec, com prefixo do módulo (monorepo compartilhado com financeiro): `feat/pessoas/NNN-nome`. Formatação é assunto de linter/CI, não de review. Detalhes completos em `docs/PADROES_TECNICOS.md`.
+Domínio em português, técnico em inglês. Tabelas singular/snake_case no schema `public` (e na lista `TABELAS_DO_MODULO`), PK `id`, timestamps `criado_em`/`atualizado_em`. API REST plural, versionada (`/api/v1/criancas`). Branch por spec, com prefixo do módulo (monorepo compartilhado com financeiro): `feat/pessoas/NNN-nome`. Formatação é assunto de linter/CI, não de review. Detalhes completos em `docs/PADROES_TECNICOS.md`.

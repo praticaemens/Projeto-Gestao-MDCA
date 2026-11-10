@@ -45,7 +45,7 @@ class DiaAtividade(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     ciclo_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("pessoas.ciclo.id"), nullable=False
+        BigInteger, ForeignKey("ciclo.id"), nullable=False
     )
     dia_semana: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     hora_inicio: Mapped[time] = mapped_column(Time, nullable=False)

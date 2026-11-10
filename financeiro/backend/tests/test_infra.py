@@ -6,7 +6,8 @@ from pydantic import ValidationError
 from app.auth import permissoes
 from app.core.config import Settings
 from app.core.db import Base
-from app.models import pessoas as leitura_pessoas
+from app.core.db import TABELAS_DO_MODULO
+from app.models import compartilhado
 from tests.conftest import SEGREDO, cabecalhos, token_de
 
 
@@ -22,16 +23,19 @@ def test_saude_do_banco_exercita_grant_e_tabelas(cliente):
     assert resposta.json()["usuario"] == "financeiro_app"
 
 
-def test_toda_tabela_do_modulo_mora_no_schema_financeiro():
-    assert Base.metadata.schema == "financeiro"
-    assert {t.schema for t in Base.metadata.tables.values()} == {"financeiro"}
-
-
-def test_tabelas_de_pessoas_nao_entram_no_metadata_do_alembic():
+def test_toda_tabela_do_metadata_e_do_modulo_ou_de_pessoas_lida():
+    """Desde a migration 0002 o que protege o banco dos dois times e a lista
+    TABELAS_DO_MODULO: o autogenerate so toca o que estiver nela."""
+    assert Base.metadata.schema is None
     nomes = set(Base.metadata.tables)
-    assert not any(n.startswith("pessoas.") for n in nomes)
-    # E so as colunas concedidas pela 0007: nada de senha_hash.
-    assert "senha_hash" not in leitura_pessoas.usuario.c
+    de_pessoas = {"usuario", "papel", "usuario_papel", "projeto", "ciclo", "log_auditoria"}
+    assert nomes == set(TABELAS_DO_MODULO) | de_pessoas
+    assert not (set(TABELAS_DO_MODULO) & de_pessoas)
+
+
+def test_tabelas_de_pessoas_so_com_colunas_concedidas():
+    # Nada de senha_hash: o GRANT de usuario e por coluna.
+    assert "senha_hash" not in compartilhado.usuario.c
 
 
 @pytest.mark.parametrize("role", ["pessoas_app", "pessoas"])
@@ -77,33 +81,33 @@ def test_usuario_desativado_perde_acesso_no_proximo_request(cliente, usuario_de_
     usuario_id = usuario_de_teste(papel_financeiro="tesouraria")
     assert cliente.get("/api/v1/auth/eu", headers=cabecalhos(usuario_id)).status_code == 200
     with engine_dono.begin() as c:
-        c.execute(text("UPDATE pessoas.usuario SET ativo = false WHERE id = :u"), {"u": usuario_id})
+        c.execute(text("UPDATE public.usuario SET ativo = false WHERE id = :u"), {"u": usuario_id})
     assert cliente.get("/api/v1/auth/eu", headers=cabecalhos(usuario_id)).status_code == 401
 
 
 def test_eu_devolve_papeis_e_permissoes(cliente, usuario_de_teste):
     usuario_id = usuario_de_teste(nome="Marisa", papeis=("educador",), papel_financeiro="tesouraria")
     corpo = cliente.get("/api/v1/auth/eu", headers=cabecalhos(usuario_id)).json()
-    assert corpo["papeis"] == ["educador"]
-    assert corpo["papelFinanceiro"] == "tesouraria"
+    assert corpo["papeis"] == ["educador", "tesouraria"]
+    assert corpo["papeisFinanceiro"] == ["tesouraria"]
     assert corpo["permissoes"] == {"ver": True, "lancar": True, "prestacaoContas": False, "administrar": False}
 
 
 # ------------------------------------------------------------------ permissoes
 @pytest.mark.parametrize(
-    ("papeis", "fin", "esperado"),
+    ("papeis", "esperado"),
     [
-        ([], None, dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
-        (["educador"], None, dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
-        ([], "tesouraria", dict(ver=True, lancar=True, prestacao_contas=False, administrar=False)),
-        ([], "diretoria", dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
-        ([], "admin", dict(ver=True, lancar=True, prestacao_contas=True, administrar=True)),
-        (["coordenacao"], None, dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
-        (["admin"], None, dict(ver=True, lancar=True, prestacao_contas=True, administrar=True)),
+        ([], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
+        (["educador"], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
+        (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=False, administrar=False)),
+        (["diretoria"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
+        (["tesouraria", "diretoria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
+        (["coordenacao"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
+        (["admin"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=True)),
     ],
 )
-def test_regra_de_permissoes(papeis, fin, esperado):
-    assert permissoes.calcular(papeis, fin) == esperado
+def test_regra_de_permissoes(papeis, esperado):
+    assert permissoes.calcular(papeis) == esperado
 
 
 def test_sem_acesso_ao_portal_e_403(cliente, usuario_de_teste):

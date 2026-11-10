@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Icon, IconButton, Tag, PAPEL_NA_TELA } from "@/components/ui";
+import { Icon, IconButton, Tag, papelNaTela } from "@/components/ui";
 import { usePopoverClose } from "@/hooks/usePopoverClose";
 import { useSessao } from "@/auth/useSessao";
 import type { Densidade, Tema } from "@/hooks/useTema";
@@ -67,7 +67,7 @@ export function Topbar({
 
       <div className="tb__right">
         {papelPrincipal && (
-          <Tag tone={PAPEL_NA_TELA[papelPrincipal].tone} label={PAPEL_NA_TELA[papelPrincipal].label} />
+          <Tag {...papelNaTela(papelPrincipal)} />
         )}
 
         <div ref={refPref} className="tb__popover-host">

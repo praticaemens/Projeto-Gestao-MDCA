@@ -3,6 +3,7 @@ exclusao com desfazer; filtros; CSV; comprovante."""
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import novo_lancamento
 
@@ -221,10 +222,13 @@ def test_role_da_aplicacao_nao_apaga_lancamento_nem_trilha(cenario, cliente):
     criar(cliente, cenario)
     engine = create_engine(os.environ["DATABASE_URL"], poolclass=NullPool)
     for comando in (
-        "DELETE FROM financeiro.lancamento",
-        "UPDATE financeiro.log_auditoria SET acao = 'x'",
-        "DELETE FROM financeiro.log_auditoria",
-        "UPDATE pessoas.projeto SET nome = 'x'",
+        "DELETE FROM public.lancamento",
+        "UPDATE public.log_auditoria SET acao = 'x'",
+        "DELETE FROM public.log_auditoria",
+        "UPDATE public.projeto SET nome = 'x'",
+        "INSERT INTO public.usuario_papel (usuario_id, papel_id) SELECT u.id, p.id FROM public.usuario u, "
+        "public.papel p WHERE p.codigo = 'admin' LIMIT 1",
+        "SELECT senha_hash FROM public.usuario",
     ):
         with engine.connect() as c, pytest.raises(DBAPIError):
             c.execute(text(comando))
@@ -236,4 +240,53 @@ def test_trilha_e_imutavel_ate_para_a_role_dona(engine_dono, cliente, cenario):
 
     criar(cliente, cenario)
     with engine_dono.connect() as c, pytest.raises(DBAPIError):
-        c.execute(text("UPDATE financeiro.log_auditoria SET acao = 'x'"))
+        c.execute(text("UPDATE public.log_auditoria SET acao = 'x'"))
+
+
+def test_financeiro_app_nao_le_a_trilha_de_pessoas(engine_dono, cliente, cenario):
+    import os
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    criar(cliente, cenario)
+    with engine_dono.begin() as c:
+        c.execute(text(
+            "INSERT INTO public.log_auditoria (acao, entidade, entidade_id, modulo) "
+            "VALUES ('teste', 'crianca', 1, 'pessoas')"
+        ))
+    engine = create_engine(os.environ["DATABASE_URL"], poolclass=NullPool)
+    with engine.connect() as c:
+        modulos = set(c.execute(text("SELECT DISTINCT modulo FROM public.log_auditoria")).scalars())
+        with pytest.raises(DBAPIError):
+            c.execute(text(
+                "INSERT INTO public.log_auditoria (acao, entidade, entidade_id, modulo) "
+                "VALUES ('x', 'x', 1, 'pessoas')"
+            ))
+    engine.dispose()
+    assert modulos == {"financeiro"}
+    from tests.conftest import apagar_trilha
+    with engine_dono.begin() as c:
+        apagar_trilha(c, "modulo = 'pessoas' AND entidade = 'crianca'", {})
+
+
+def test_ciclo_tem_de_ser_do_projeto(cliente, cenario, engine_dono, projeto_de_teste):
+    outro = projeto_de_teste("Outro projeto")
+    with engine_dono.begin() as c:
+        do_projeto, de_outro = (
+            c.execute(text(
+                "INSERT INTO public.ciclo (projeto_id, ano, data_inicio, data_fim, vagas) "
+                "VALUES (:p, 2026, '2026-01-01', '2026-12-31', 10) RETURNING id"
+            ), {"p": p}).scalar_one()
+            for p in (cenario["projeto_id"], outro)
+        )
+    assert criar(cliente, cenario, cicloId=do_projeto)["cicloId"] == do_projeto
+    resposta = cliente.post(URL, json=novo_lancamento(cenario, cicloId=de_outro), headers=cenario["h"])
+    assert "cicloId" in campos_com_erro(resposta)
+
+
+def test_doador_anonimo_nao_sai_no_csv(cliente, cenario):
+    criar(cliente, cenario, valor=50, rubrica="Doação PF", status="Recebido", contato="Fulano", doadorAnonimo=True)
+    corpo = cliente.get(URL, headers=cenario["h"]).json()["itens"][0]
+    assert corpo["doadorAnonimo"] is True and corpo["contato"] == "Fulano"
+    assert "Fulano" not in cliente.get(f"{URL}/exportar", headers=cenario["h"]).text

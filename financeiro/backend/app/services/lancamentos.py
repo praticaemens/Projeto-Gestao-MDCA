@@ -4,7 +4,8 @@
 - valor maior que zero (o sinal vem do tipo);
 - categoria existente, ativa e do mesmo tipo do lancamento;
 - status valido para o tipo; "A pagar"/"A receber" exigem vencimento;
-- projeto existente em `pessoas.projeto` (ou nenhum: financeiro geral);
+- projeto existente (ou nenhum: financeiro geral);
+- ciclo, quando informado, do MESMO projeto do lancamento;
 - conta ativa e vinculada ao MESMO projeto do lancamento;
 - descricao vazia vira "Despesa — <categoria>" / "Entrada — <categoria>".
 """
@@ -15,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, contains_eager
 
 from app.core.erros import invalido, nao_encontrado
+from app.models.compartilhado import ciclo as ciclo_pessoas
 from app.models.dominio import STATUS_PENDENTES, STATUS_POR_TIPO, TipoLancamento
 from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
 from app.schemas.auth import UsuarioAutenticado
@@ -26,6 +28,18 @@ from app.services.projetos import projeto_existe
 NAO_NULOS = {
     "tipo", "valor", "data_iso", "descricao", "rubrica", "status",
     "conta_financeira_id", "fonte_recurso", "forma_pagamento", "contato", "observacoes",
+    "doador_anonimo",
+}
+
+# Nome na API (o da tela) -> coluna. O SQL do Supabase chama `contato` de
+# `contato_nome`; a tela continua mandando e recebendo `contato`.
+CAMPOS_SIMPLES = {
+    "fonte_recurso": "fonte_recurso",
+    "forma_pagamento": "forma_pagamento",
+    "contato": "contato_nome",
+    "contato_documento": "contato_documento",
+    "doador_anonimo": "doador_anonimo",
+    "observacoes": "observacoes",
 }
 
 
@@ -65,11 +79,14 @@ def saida(lanc: Lancamento) -> LancamentoSaida:
         categoria_id=lanc.categoria_id,
         status=lanc.status,
         projeto_id=lanc.projeto_id,
+        ciclo_id=lanc.ciclo_id,
         conta_financeira_id=lanc.conta_financeira_id,
         conta=lanc.conta.nome,
         fonte_recurso=lanc.fonte_recurso,
         forma_pagamento=lanc.forma_pagamento,
-        contato=lanc.contato,
+        contato=lanc.contato_nome,
+        contato_documento=lanc.contato_documento,
+        doador_anonimo=lanc.doador_anonimo,
         observacoes=lanc.observacoes,
         comprovante=comprovante,
         criado_em=lanc.criado_em,
@@ -159,9 +176,22 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
     if lanc.conta is not None and lanc.conta.projeto_id != lanc.projeto_id:
         falha("contaFinanceiraId", "Selecione uma conta vinculada ao projeto.")
 
-    for campo in ("fonte_recurso", "forma_pagamento", "contato", "observacoes"):
+    # ciclo (opcional): tem de ser do projeto do lancamento. Trocar o projeto
+    # sem trocar o ciclo tambem e recusado.
+    if "ciclo_id" in dados:
+        lanc.ciclo_id = dados["ciclo_id"]
+    if lanc.ciclo_id is not None:
+        projeto_do_ciclo = db.scalar(
+            select(ciclo_pessoas.c.projeto_id).where(ciclo_pessoas.c.id == lanc.ciclo_id)
+        )
+        if projeto_do_ciclo is None:
+            falha("cicloId", "Ciclo nao encontrado.")
+        elif projeto_do_ciclo != lanc.projeto_id:
+            falha("cicloId", "Selecione um ciclo do projeto do lancamento.")
+
+    for campo, coluna in CAMPOS_SIMPLES.items():
         if campo in dados:
-            setattr(lanc, campo, dados[campo])
+            setattr(lanc, coluna, dados[campo])
 
     if "descricao" in dados:
         lanc.descricao = dados["descricao"]
@@ -173,7 +203,7 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
 
 
 def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
-    lanc = Lancamento(criado_por=usuario.id, atualizado_por=usuario.id, contato="", observacoes="")
+    lanc = Lancamento(criado_por=usuario.id, contato_nome="", observacoes="", doador_anonimo=False)
     _aplicar(db, lanc, dados, criando=True)
     db.add(lanc)
     db.flush()
@@ -188,7 +218,6 @@ def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
 def editar(db: Session, lanc: Lancamento, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
     antes = auditoria.foto_lancamento(lanc)
     _aplicar(db, lanc, dados, criando=False)
-    lanc.atualizado_por = usuario.id
     lanc.atualizado_em = func.now()
     db.flush()
     auditoria.registrar(
@@ -202,7 +231,6 @@ def editar(db: Session, lanc: Lancamento, dados: dict, usuario: UsuarioAutentica
 def excluir(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> None:
     antes = auditoria.foto_lancamento(lanc)
     lanc.excluido_em = func.now()
-    lanc.excluido_por = usuario.id
     db.flush()
     auditoria.registrar(
         db, usuario_id=usuario.id, acao="excluir", entidade="lancamento",
@@ -213,8 +241,6 @@ def excluir(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> None:
 
 def restaurar(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> Lancamento:
     lanc.excluido_em = None
-    lanc.excluido_por = None
-    lanc.atualizado_por = usuario.id
     lanc.atualizado_em = func.now()
     db.flush()
     auditoria.registrar(

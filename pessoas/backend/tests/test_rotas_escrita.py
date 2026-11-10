@@ -15,7 +15,7 @@ from tests.test_rotas import SENHA, _cabecalhos, cliente, papeis  # noqa: F401
 
 def _auditorias(db, entidade, acao, entidade_id=None):
     db.rollback()  # enxergar o que a rota commitou em outra sessao
-    sql = "SELECT count(*) FROM pessoas.log_auditoria WHERE entidade = :e AND acao = :a"
+    sql = "SELECT count(*) FROM public.log_auditoria WHERE entidade = :e AND acao = :a"
     params = {"e": entidade, "a": acao}
     if entidade_id is not None:
         sql += " AND entidade_id = :i"
@@ -25,7 +25,7 @@ def _auditorias(db, entidade, acao, entidade_id=None):
 
 def _eixo_id(db, codigo="educacao"):
     return db.execute(
-        text("SELECT id FROM pessoas.eixo_atuacao WHERE codigo = :c"), {"c": codigo}
+        text("SELECT id FROM public.eixo_atuacao WHERE codigo = :c"), {"c": codigo}
     ).scalar_one()
 
 
@@ -75,7 +75,7 @@ def test_papel_inexistente_nao_deixa_usuario_pela_metade(cliente, db, papeis):  
     assert resposta.json()["erro"]["codigo"] == "papel_inexistente"
     db.rollback()
     assert db.execute(
-        text("SELECT count(*) FROM pessoas.usuario WHERE email = 'joana@seed.mdca.example'")
+        text("SELECT count(*) FROM public.usuario WHERE email = 'joana@seed.mdca.example'")
     ).scalar_one() == 0
 
 
@@ -167,23 +167,23 @@ def organizacao_restaurada(engine_dono):
         linha = c.execute(
             text(
                 "SELECT nome, capacidade_maxima_atendimento, horario_funcionamento "
-                "FROM pessoas.organizacao"
+                "FROM public.organizacao"
             )
         ).one()
-        eixos = c.execute(text("SELECT organizacao_id, eixo_atuacao_id FROM pessoas.organizacao_eixo")).all()
+        eixos = c.execute(text("SELECT organizacao_id, eixo_atuacao_id FROM public.organizacao_eixo")).all()
     yield
     with engine_dono.begin() as c:
         c.execute(
             text(
-                "UPDATE pessoas.organizacao SET nome = :n, capacidade_maxima_atendimento = :c, "
+                "UPDATE public.organizacao SET nome = :n, capacidade_maxima_atendimento = :c, "
                 "horario_funcionamento = :h"
             ),
             {"n": linha[0], "c": linha[1], "h": linha[2]},
         )
-        c.execute(text("DELETE FROM pessoas.organizacao_eixo"))
+        c.execute(text("DELETE FROM public.organizacao_eixo"))
         for org, eixo in eixos:
             c.execute(
-                text("INSERT INTO pessoas.organizacao_eixo (organizacao_id, eixo_atuacao_id) VALUES (:o, :e)"),
+                text("INSERT INTO public.organizacao_eixo (organizacao_id, eixo_atuacao_id) VALUES (:o, :e)"),
                 {"o": org, "e": eixo},
             )
 
@@ -210,7 +210,7 @@ def test_admin_edita_organizacao_e_eixos(cliente, db, papeis, organizacao_restau
     db.rollback()
     detalhes = db.execute(
         text(
-            "SELECT detalhes_json FROM pessoas.log_auditoria "
+            "SELECT detalhes_json FROM public.log_auditoria "
             "WHERE entidade = 'organizacao' AND acao = 'atualizar' ORDER BY id DESC LIMIT 1"
         )
     ).scalar_one()
@@ -300,7 +300,7 @@ def test_auditoria_nunca_devolve_conteudo_confidencial(cliente, db, papeis, engi
     with engine_dono.begin() as c:
         c.execute(
             text(
-                "INSERT INTO pessoas.log_auditoria (usuario_id, acao, entidade, entidade_id, detalhes_json) "
+                "INSERT INTO public.log_auditoria (usuario_id, acao, entidade, entidade_id, detalhes_json) "
                 "VALUES (NULL, 'criar', 'atendimento_conteudo', 1, '{\"conteudo\": \"segredo\"}')"
             )
         )

@@ -14,7 +14,7 @@ from app.auth.dependencies import PodeLancar, PodeVer
 from app.core.db import get_db
 from app.core.erros import nao_encontrado
 from app.models.financeiro import Categoria, Comprovante, ContaFinanceira, Lancamento
-from app.models.pessoas import projeto as projeto_pessoas
+from app.models.compartilhado import projeto as projeto_pessoas
 from app.schemas.lancamento import (
     LancamentoCriacao,
     LancamentoEdicao,
@@ -97,7 +97,7 @@ def exportar(_: PodeVer, db: Db, filtros: Filtros) -> Response:
                 lanc.status,
                 lanc.fonte_recurso,
                 lanc.forma_pagamento,
-                _celula(lanc.contato),
+                _celula("" if lanc.doador_anonimo else lanc.contato_nome),
                 f"{lancamentos.com_sinal(lanc):.2f}".replace(".", ","),
             ]
         )
@@ -173,7 +173,7 @@ async def anexar_comprovante(
 )
 def baixar_comprovante(lancamento_id: int, _: PodeVer, db: Db) -> Response:
     lancamentos.obter(db, lancamento_id)
-    comprovante = db.get(Comprovante, lancamento_id)
+    comprovante = db.scalar(select(Comprovante).where(Comprovante.lancamento_id == lancamento_id))
     if comprovante is None:
         raise nao_encontrado("Comprovante")
     return Response(

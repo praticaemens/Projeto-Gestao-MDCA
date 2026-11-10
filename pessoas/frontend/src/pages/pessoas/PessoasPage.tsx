@@ -6,6 +6,7 @@ import {
   ErrorBanner,
   Modal,
   PAPEL_NA_TELA,
+  papelNaTela,
   PageHeader,
   Tag,
   type Coluna,
@@ -36,11 +37,11 @@ export default function PessoasPage() {
       key: "papeis",
       label: "Papéis",
       sortable: false,
-      searchValue: (u) => u.papeis.map((p) => PAPEL_NA_TELA[p].label).join(" "),
+      searchValue: (u) => u.papeis.map((p) => papelNaTela(p).label).join(" "),
       render: (u) => (
         <span className="ds-tag-lista">
           {u.papeis.map((papel) => (
-            <Tag key={papel} {...PAPEL_NA_TELA[papel]} />
+            <Tag key={papel} {...papelNaTela(papel)} />
           ))}
         </span>
       ),
@@ -121,7 +122,7 @@ export default function PessoasPage() {
         filtro={{
           label: "Papel",
           opcoes: Object.values(PAPEL_NA_TELA).map((p) => p.label),
-          valor: (u) => (u.papeis[0] ? PAPEL_NA_TELA[u.papeis[0]].label : "—"),
+          valor: (u) => (u.papeis[0] ? papelNaTela(u.papeis[0]).label : "—"),
         }}
         emptyPrimeiro="Nenhuma pessoa cadastrada ainda."
         footerLabel="pessoas"

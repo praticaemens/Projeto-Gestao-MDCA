@@ -15,8 +15,8 @@ class UsuarioAutenticado(ModeloDaApi):
     id: int
     nome: str
     email: str
-    # Papeis do schema `pessoas` (`admin`, `coordenacao`, ...).
+    # Todos os papeis da pessoa, da lista unica (`admin`, `coordenacao`, ...).
     papeis: list[str]
-    # Papel deste modulo (`tesouraria`, `diretoria`, `admin`), se houver.
-    papel_financeiro: str | None
+    # Os que sao deste modulo (`tesouraria`, `diretoria`).
+    papeis_financeiro: list[str]
     permissoes: Permissoes
