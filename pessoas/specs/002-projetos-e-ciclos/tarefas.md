@@ -20,14 +20,13 @@
 
 ## Fase 3 — Serviços
 
-- [x] `app/services/projetos.py` — criar/atualizar/desativar projeto, criar/atualizar ciclo, mudar status, definir grade de dias. Auditoria na mesma transação; nenhum serviço commita. **Feito em 2026-10-06.** Toda alteração trava a linha (`FOR UPDATE`) antes de ler o "antes" da auditoria; a grade trava o **ciclo**. Renovar só aceita ciclo do mesmo projeto (RN04) e é auditado como `renovar`.
-- [x] Testes: desativar projeto não some com ele; renovação guarda a referência; grade é substituída inteira e auditada uma vez. **Feito** — `tests/test_rotas_escrita.py`.
+- [ ] `app/services/projetos.py` — criar/atualizar/desativar projeto, criar/atualizar ciclo, mudar status, definir grade de dias. Auditoria na mesma transação; nenhum serviço commita.
+- [ ] Testes: desativar projeto não some com ele; renovação guarda a referência; grade é substituída inteira e auditada uma vez.
 
 ## Fase 4 — Rotas
 
-- [x] Entram junto com as rotas da spec 001 (que também não existem ainda): `GET/POST /api/v1/projetos`, `PATCH /api/v1/projetos/{id}`, `GET/POST /api/v1/projetos/{id}/ciclos`, `PATCH /api/v1/ciclos/{id}`, `PUT /api/v1/ciclos/{id}/dias`. **Feito em 2026-10-06**, mais `GET /projetos/{id}`, `GET /ciclos/{id}` e `GET /ciclos/{id}/dias`, que a tela de detalhe precisa. O `PATCH /projetos/{id}` continua aceitando só `{ativo}`, como a lista já manda.
-- [x] `admin` e `coordenacao` escrevem; `educador` e `psicologo` só leem. Sem rota de exclusão.
-- [ ] **Pergunta em aberto nova:** a rota aceita mudar o status do ciclo para qualquer um dos três valores, inclusive voltar de `encerrado`. A máquina de estados é do `plano.md` §7 e não foi decidida aqui. Também não há bloqueio para abrir ciclo em projeto desativado — a spec não diz.
+- [ ] Entram junto com as rotas da spec 001 (que também não existem ainda): `GET/POST /api/v1/projetos`, `PATCH /api/v1/projetos/{id}`, `GET/POST /api/v1/projetos/{id}/ciclos`, `PATCH /api/v1/ciclos/{id}`, `PUT /api/v1/ciclos/{id}/dias`.
+- [ ] `admin` e `coordenacao` escrevem; `educador` e `psicologo` só leem. Sem rota de exclusão.
 
 ## Perguntas em aberto que bloqueiam "spec definitiva"
 
@@ -44,4 +43,4 @@ Ver `spec.md`. As três primeiras são do cliente e mudam o schema:
 - [x] `GET /api/v1/ciclos?projeto_id=` e `GET /api/v1/eixos-de-atuacao`.
 - [x] `app/services/projetos.py::definir_ativo` — trava a linha (`FOR UPDATE`) antes de decidir, pelo mesmo motivo de `usuarios.definir_ativo`: ler-e-comparar perde a corrida e a mudança some sem auditoria. Não precisa do advisory lock de admins (não há contagem mínima a preservar aqui).
 - [x] **Não existe rota de exclusão**, e há teste garantindo que `DELETE` responde 405 em projetos e usuários.
-- [x] Criar e editar projeto, ciclo e grade de dias por rota (2026-10-06). O frontend ainda não tem essas telas.
+- [ ] Criar e editar projeto, ciclo e grade de dias por rota — o frontend ainda não tem essas telas.
