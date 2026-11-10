@@ -1,6 +1,6 @@
 # 008 — Plano técnico: fichas e documentos-base
 
-> **⏳ = depende de pergunta em aberto.** Depende de 004 e 007. Não implementar ficha de evolução antes de a 007 definir `atendimento_conteudo`.
+> **⏳ = depende de pergunta em aberto.** Depende de 004 e 007. Não implementar ficha de evolução antes de a 007 definir `atendimento_conteudo`. **Aqui entram só fichas não psicossociais** (hoje, o Cadastro de Educandos): o modelo `evolucao` é recusado por `POST /criancas/{id}/fichas` e atendido pela rota da 007.
 
 ## 1. Onde vivem os modelos
 
@@ -17,7 +17,7 @@ ficha (id, modelo VARCHAR, modelo_versao INT, crianca_id BIGINT NOT NULL REFEREN
 -- para não nascer FK pendente nem CHECK sem sentido.
 ```
 
-Sem `UPDATE` nem `DELETE` para `pessoas_app` (imutável). Fichas psicossociais ⏳ vão para a estrutura da spec 007 (RN08) em vez de `ficha` genérica, se a pergunta 1 confirmar que evolução é conteúdo de atendimento. `pessoa_id` fica fora até o EP-13 (ver nota no DDL acima).
+Sem `UPDATE` nem `DELETE` para `pessoas_app` (imutável). A Ficha de Evolução **não** é gravada em `ficha`: vai para `atendimento_conteudo` (spec 007, PR #21), porque a auditoria descarta `detalhes_json` pelo nome da entidade e `ficha.valores_json` apareceria na trilha e seria lido por `pessoas_app`. A decisão final depende da P-3 da 007; se ela aceitar uma tabela própria, o nome entra em `ENTIDADES_CONFIDENCIAIS` na mesma PR que a cria. `pessoa_id` fica fora até o EP-13 (ver nota no DDL acima).
 
 ## 3. Documentos-base
 
@@ -25,7 +25,7 @@ Arquivos `.doc/.docx` do parceiro ⏳ (pergunta 2: podem ser versionados?). Se n
 
 ## 4. API
 
-`GET /modelos-de-ficha`, `POST /criancas/{id}/fichas` (corpo: modelo + valores), `GET /criancas/{id}/fichas` (lista com metadado), `GET /fichas/{id}` (conteúdo, com a checagem de RN08), `GET /fichas/{id}/pdf` (gera e audita). Nada de `PUT/PATCH/DELETE`.
+`GET /modelos-de-ficha`, `POST /criancas/{id}/fichas` (corpo: modelo + valores), `GET /criancas/{id}/fichas` (lista com metadado), `GET /fichas/{id}` (conteúdo de ficha não psicossocial), `GET /fichas/{id}/pdf` (gera e audita). Nada de `PUT/PATCH/DELETE`.
 
 ## 5. Frontend
 
@@ -33,4 +33,4 @@ Arquivos `.doc/.docx` do parceiro ⏳ (pergunta 2: podem ser versionados?). Se n
 
 ## 6. PDF ⏳
 
-Geração no servidor (biblioteca a escolher em `PADROES_TECNICOS`); identidade visual do "Identidade Visual MDCA.pdf" fica para depois da pergunta 4.
+Geração no servidor (biblioteca a escolher em `PADROES_TECNICOS`); identidade visual do "Identidade Visual MDCA.pdf" fica para depois da pergunta 4. **Sem PDF da Ficha de Evolução** até a P-5 da 007.
