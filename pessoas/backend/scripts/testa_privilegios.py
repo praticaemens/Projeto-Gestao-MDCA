@@ -23,6 +23,15 @@ from sqlalchemy import Connection, bindparam, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
+# Desde a migration 0008 as tabelas deste modulo moram no `public`, ao lado das
+# do financeiro. Toda regra de catalogo abaixo vale para ESTA lista — e a lista
+# e a mesma que protege o autogenerate (app/core/db.py).
+from app.core.db import TABELAS_DO_MODULO
+
+MODULO = sorted(TABELAS_DO_MODULO)
+# Filtro usado em toda consulta ao catalogo: tabela de pessoas no public.
+DO_MODULO = "c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo)"
+
 INSUFFICIENT_PRIVILEGE = "42501"
 
 # Unicas colunas com DEFAULT que a aplicacao tem motivo de escrever. Qualquer
@@ -115,12 +124,13 @@ def _confere_role_de_backup(placar: Placar, conn: Connection) -> None:
                 OR has_table_privilege('pessoas_backup', oid, 'TRIGGER')),
               count(*) FILTER (WHERE NOT has_table_privilege('pessoas_backup', oid, 'SELECT'))
             FROM (
-              SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              SELECT c.oid FROM pg_class c
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
               OFFSET 0
             ) tabelas
             """
-        )
+        ),
+        {"modulo": MODULO},
     ).one()
     placar.marca(
         escrita == 0,
@@ -135,7 +145,7 @@ def _confere_role_de_backup(placar: Placar, conn: Connection) -> None:
             """
             SELECT count(*) FROM (
               SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = 'pessoas' AND c.relkind = 'S'
+              WHERE n.nspname = 'public' AND c.relkind = 'S'
               OFFSET 0
             ) seqs
             WHERE has_sequence_privilege('pessoas_backup', oid, 'UPDATE')
@@ -144,6 +154,28 @@ def _confere_role_de_backup(placar: Placar, conn: Connection) -> None:
     ).scalar()
     placar.marca(
         sequencias == 0, f"pessoas_backup sem UPDATE em sequence ({sequencias} com)"
+    )
+    # No public tambem moram as tabelas do financeiro: o backup de pessoas nao
+    # tem motivo para ler nenhuma delas.
+    alheias = conn.execute(
+        text(
+            """
+            SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+              SELECT c.oid, c.relname FROM pg_class c
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+                AND c.relname <> ALL(:modulo)
+                -- A tabela de versao e deste modulo (o teste de restauracao le).
+                AND c.relname <> 'alembic_version_pessoas'
+              OFFSET 0
+            ) t
+            WHERE has_any_column_privilege('pessoas_backup', oid, 'SELECT')
+            """
+        ),
+        {"modulo": MODULO},
+    ).scalar()
+    placar.marca(
+        alheias is None,
+        f"pessoas_backup nao le tabela de outro modulo ({alheias or 'nenhuma'})",
     )
 
 
@@ -160,24 +192,24 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
         return
 
     placar.marca(
-        bool(conn.execute(text("SELECT has_schema_privilege('financeiro_app','pessoas','USAGE')")).scalar()),
-        "financeiro_app tem USAGE em pessoas (sem isto, GRANT de tabela nao serve)",
+        bool(conn.execute(text("SELECT has_schema_privilege('financeiro_app','public','USAGE')")).scalar()),
+        "financeiro_app tem USAGE em public (sem isto, GRANT de tabela nao serve)",
     )
 
     for tabela in ("projeto", "ciclo"):
         placar.marca(
             bool(conn.execute(
-                text("SELECT has_table_privilege('financeiro_app','pessoas.'||:t,'SELECT')"),
+                text("SELECT has_table_privilege('financeiro_app','public.'||:t,'SELECT')"),
                 {"t": tabela},
             ).scalar()),
-            f"financeiro_app le pessoas.{tabela} (superficie do contrato)",
+            f"financeiro_app le {tabela} (superficie do contrato)",
         )
 
     # `senha_hash` fora do GRANT e o que torna a opcao B de autenticacao
     # aceitavel: backend do financeiro comprometido nao le hash da equipe.
     placar.marca(
         not conn.execute(text(
-            "SELECT has_column_privilege('financeiro_app','pessoas.usuario','senha_hash','SELECT')"
+            "SELECT has_column_privilege('financeiro_app','public.usuario','senha_hash','SELECT')"
         )).scalar(),
         "financeiro_app NAO le usuario.senha_hash",
     )
@@ -194,20 +226,22 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
     #
     # Invertido: SO estas podem ser legiveis, e qualquer outra que apareca no
     # schema, hoje ou daqui a tres specs, reprova sozinha.
-    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel"}
+    # `log_auditoria` entrou na 0008: a trilha e uma so, e a politica de RLS
+    # deixa a financeiro_app ver apenas as linhas `modulo = 'financeiro'`.
+    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel", "log_auditoria"}
     excesso = conn.execute(
         text(
             """
             SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
-              SELECT relname, oid FROM pg_class
-              WHERE relnamespace = 'pessoas'::regnamespace AND relkind IN ('r','p')
+              SELECT c.relname, c.oid FROM pg_class c
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo) AND c.relkind IN ('r','p')
               OFFSET 0
             ) t
             WHERE has_any_column_privilege('financeiro_app', oid, 'SELECT')
               AND relname <> ALL(:legiveis)
             """
         ),
-        {"legiveis": sorted(legiveis)},
+        {"legiveis": sorted(legiveis), "modulo": MODULO},
     ).scalar()
     placar.marca(
         excesso is None,
@@ -221,22 +255,35 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
     # privilegio de tabela); DELETE por TABELA, porque `DELETE` nao existe como
     # privilegio de coluna no Postgres — passar 'DELETE' para
     # has_any_column_privilege estoura com "unrecognized privilege type".
+    # Escrita: so o que a 0002 do financeiro concede, e nada alem. INSERT na
+    # trilha (a politica obriga `modulo = 'financeiro'`) e conceder/revogar
+    # tesouraria e diretoria em usuario_papel (a politica recusa outro papel).
     escrita = conn.execute(
         text(
             """
-            SELECT count(*) FROM (
-              SELECT oid FROM pg_class
-              WHERE relnamespace = 'pessoas'::regnamespace AND relkind IN ('r','p')
+            SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+              SELECT c.relname, c.oid FROM pg_class c
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo) AND c.relkind IN ('r','p')
               OFFSET 0
             ) t
-            WHERE has_any_column_privilege('financeiro_app', oid, 'INSERT')
+            WHERE relname NOT IN ('log_auditoria', 'usuario_papel') AND (
+                  has_any_column_privilege('financeiro_app', oid, 'INSERT')
                OR has_any_column_privilege('financeiro_app', oid, 'UPDATE')
                OR has_any_column_privilege('financeiro_app', oid, 'REFERENCES')
-               OR has_table_privilege('financeiro_app', oid, 'DELETE')
+               OR has_table_privilege('financeiro_app', oid, 'DELETE'))
             """
-        )
+        ),
+        {"modulo": MODULO},
     ).scalar()
-    placar.marca(escrita == 0, f"financeiro_app sem escrita em pessoas ({escrita} tabela(s))")
+    placar.marca(escrita is None, f"financeiro_app sem escrita nas tabelas de pessoas ({escrita or 'nenhuma'})")
+    for sql, linha in (
+        ("has_table_privilege('financeiro_app','public.log_auditoria','UPDATE') "
+         "OR has_table_privilege('financeiro_app','public.log_auditoria','DELETE')",
+         "financeiro_app NAO altera nem apaga a trilha"),
+        ("has_any_column_privilege('financeiro_app','public.usuario_papel','UPDATE')",
+         "financeiro_app NAO faz UPDATE em usuario_papel"),
+    ):
+        placar.marca(not conn.execute(text(f"SELECT {sql}")).scalar(), linha)
 
 
 def _confere_catalogo(placar: Placar, conn: Connection) -> None:
@@ -266,8 +313,7 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
                      ) AS tipo_tem_default
               FROM pg_attribute a
               JOIN pg_class c ON c.oid = a.attrelid
-              JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p')
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo) AND c.relkind IN ('r', 'p')
                 AND a.attnum > 0 AND NOT a.attisdropped
               OFFSET 0
             ) colunas
@@ -277,7 +323,7 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
                    OR has_column_privilege('pessoas_app', tabela, attnum, 'UPDATE'))
             """
         ).bindparams(bindparam("permitidas", expanding=True)),
-        {"permitidas": list(COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE)},
+        {"permitidas": list(COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE), "modulo": MODULO},
     ).scalar()
     placar.marca(
         forjaveis is None,
@@ -323,14 +369,13 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
             """
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c
-            JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'pessoas'
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo)
               AND c.relkind IN ('r', 'p')
               AND c.relname NOT IN :permitidas
               AND has_table_privilege('pessoas_app', c.oid, 'DELETE')
             """
         ).bindparams(bindparam("permitidas", expanding=True)),
-        {"permitidas": list(TABELAS_COM_DELETE)},
+        {"permitidas": list(TABELAS_COM_DELETE), "modulo": MODULO},
     ).scalar()
     placar.marca(
         apagaveis is None,
@@ -343,10 +388,9 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
             """
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c
-            JOIN pg_namespace n ON n.oid = c.relnamespace
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'atualizado_em'
                                 AND NOT a.attisdropped
-            WHERE n.nspname = 'pessoas' AND c.relkind IN ('r', 'p')
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:modulo) AND c.relkind IN ('r', 'p')
               AND NOT EXISTS (
                 -- Nao basta "existe algum trigger": um DESABILITADO, ou um
                 -- AFTER INSERT de outra finalidade, passava — e o
@@ -355,7 +399,7 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
                 JOIN pg_proc pr ON pr.oid = t.tgfoid
                 JOIN pg_namespace pn ON pn.oid = pr.pronamespace
                 WHERE t.tgrelid = c.oid AND NOT t.tgisinternal
-                  AND pn.nspname = 'pessoas'
+                  AND pn.nspname = 'public'
                   AND pr.proname = 'definir_atualizado_em'
                   AND t.tgenabled IN ('O', 'A')   -- nem desabilitado, nem so-replica
                   AND (t.tgtype & 1) <> 0         -- FOR EACH ROW
@@ -363,7 +407,8 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
                   AND (t.tgtype & 16) <> 0        -- UPDATE
               )
             """
-        )
+        ),
+        {"modulo": MODULO},
     ).scalar()
     # Trigger apagado a mao nao e detectado por `alembic check` — so aqui.
     placar.marca(
@@ -376,10 +421,43 @@ def _confere_catalogo(placar: Placar, conn: Connection) -> None:
         text(
             "SELECT count(*) FROM pg_constraint co "
             "JOIN pg_namespace n ON n.oid = co.connamespace "
-            "WHERE n.nspname = 'pessoas' AND co.conname = 'ck_usuario_email_normalizado'"
+            "WHERE n.nspname = 'public' AND co.conname = 'ck_usuario_email_normalizado'"
         )
     ).scalar()
     placar.marca(tem_check == 1, "CHECK ck_usuario_email_normalizado existe")
+
+    # No public, o que separa estas tabelas da Data API do Supabase e o RLS
+    # ligado (com politica so para as roles de aplicacao). Tabela nova sem RLS
+    # ficaria legivel por `anon` no primeiro GRANT que vazar.
+    sem_rls = conn.execute(
+        text(
+            "SELECT string_agg(c.relname, ', ' ORDER BY c.relname) FROM pg_class c "
+            "WHERE " + DO_MODULO + " AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity"
+        ),
+        {"modulo": MODULO},
+    ).scalar()
+    placar.marca(sem_rls is None, "RLS ligado em toda tabela de pessoas" + (f" (sem: {sem_rls})" if sem_rls else ""))
+
+    for role in ("anon", "authenticated", "service_role"):
+        if not conn.execute(text("SELECT to_regrole(:r) IS NOT NULL"), {"r": role}).scalar():
+            continue
+        expostas = conn.execute(
+            text(
+                """
+                SELECT string_agg(relname, ', ' ORDER BY relname) FROM (
+                  SELECT c.oid, c.relname FROM pg_class c
+                  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm')
+                  OFFSET 0
+                ) t
+                WHERE has_any_column_privilege(:r, oid, 'SELECT')
+                   OR has_any_column_privilege(:r, oid, 'INSERT')
+                   OR has_any_column_privilege(:r, oid, 'UPDATE')
+                   OR has_table_privilege(:r, oid, 'DELETE')
+                """
+            ),
+            {"r": role},
+        ).scalar()
+        placar.marca(expostas is None, f"{role} (Data API) sem privilegio no public ({expostas or 'nenhuma'})")
 
 
 def main() -> int:
@@ -413,135 +491,138 @@ def main() -> int:
             deve_negar(placar, conn, nome, sql)
 
         # Controles positivos: sem eles, "negado" poderia ser so conexao quebrada.
-        permitir("SELECT em papel", "SELECT * FROM pessoas.papel")
+        permitir("SELECT em papel", "SELECT * FROM public.papel")
         permitir(
-            "SELECT em log_auditoria", "SELECT * FROM pessoas.log_auditoria LIMIT 1"
+            "SELECT em log_auditoria", "SELECT * FROM public.log_auditoria LIMIT 1"
         )
         permitir(
             "DELETE em usuario_papel (revogar papel)",
-            "DELETE FROM pessoas.usuario_papel WHERE false",
+            "DELETE FROM public.usuario_papel WHERE false",
         )
 
         # RN13: pessoal nunca e excluido
-        negar("DELETE em usuario (RN13)", "DELETE FROM pessoas.usuario WHERE false")
+        negar("DELETE em usuario (RN13)", "DELETE FROM public.usuario WHERE false")
         permitir(
             "INSERT em usuario pelas colunas do sistema",
-            "INSERT INTO pessoas.usuario (nome, email, senha_hash) "
+            "INSERT INTO public.usuario (nome, email, senha_hash) "
             "SELECT 'Ficticio', 'ficticio@exemplo.org', 'x' WHERE false",
         )
         negar(
             "nextval na sequence de id (so serve para queimar id)",
-            "SELECT nextval('pessoas.usuario_id_seq')",
+            "SELECT nextval('public.usuario_id_seq')",
         )
 
         # RN14: auditoria imutavel
         negar(
             "UPDATE em log_auditoria (RN14)",
-            "UPDATE pessoas.log_auditoria SET acao = acao WHERE false",
+            "UPDATE public.log_auditoria SET acao = acao WHERE false",
         )
         negar(
             "DELETE em log_auditoria (RN14)",
-            "DELETE FROM pessoas.log_auditoria WHERE false",
+            "DELETE FROM public.log_auditoria WHERE false",
         )
-        negar("TRUNCATE em log_auditoria (RN14)", "TRUNCATE pessoas.log_auditoria")
+        negar("TRUNCATE em log_auditoria (RN14)", "TRUNCATE public.log_auditoria")
 
         # "Quando" confiavel (migration 0004): so as colunas que o sistema preenche
         permitir(
             "INSERT em log_auditoria pelas colunas do sistema",
-            "INSERT INTO pessoas.log_auditoria (usuario_id, acao, entidade, entidade_id, detalhes_json) "
+            "INSERT INTO public.log_auditoria (usuario_id, acao, entidade, entidade_id, detalhes_json) "
             "VALUES (NULL, 'teste', 'usuario', 1, NULL)",
         )
         negar(
             "INSERT em log_auditoria com ocorrido_em escolhido",
-            "INSERT INTO pessoas.log_auditoria (acao, entidade, entidade_id, ocorrido_em) "
+            "INSERT INTO public.log_auditoria (acao, entidade, entidade_id, ocorrido_em) "
             "VALUES ('teste', 'usuario', 1, '2001-01-01')",
         )
         negar(
             "INSERT em log_auditoria com id escolhido",
-            "INSERT INTO pessoas.log_auditoria (id, acao, entidade, entidade_id) "
+            "INSERT INTO public.log_auditoria (id, acao, entidade, entidade_id) "
             "OVERRIDING SYSTEM VALUE VALUES (1, 'teste', 'usuario', 1)",
         )
         permitir(
             "UPDATE de nome/e-mail/senha/ativo em usuario",
-            "UPDATE pessoas.usuario SET nome = nome, email = email, senha_hash = senha_hash, ativo = ativo WHERE false",
+            "UPDATE public.usuario SET nome = nome, email = email, senha_hash = senha_hash, ativo = ativo WHERE false",
         )
         negar(
             "UPDATE de criado_em em usuario",
-            "UPDATE pessoas.usuario SET criado_em = now() WHERE false",
+            "UPDATE public.usuario SET criado_em = now() WHERE false",
         )
         negar(
             "UPDATE de atualizado_em em usuario",
-            "UPDATE pessoas.usuario SET atualizado_em = now() WHERE false",
+            "UPDATE public.usuario SET atualizado_em = now() WHERE false",
         )
         negar(
             "INSERT em usuario com criado_em escolhido",
-            "INSERT INTO pessoas.usuario (nome, email, senha_hash, criado_em) SELECT 'x', 'x@x', 'x', now() WHERE false",
+            "INSERT INTO public.usuario (nome, email, senha_hash, criado_em) SELECT 'x', 'x@x', 'x', now() WHERE false",
         )
         negar(
             "UPDATE em usuario_papel",
-            "UPDATE pessoas.usuario_papel SET papel_id = papel_id WHERE false",
+            "UPDATE public.usuario_papel SET papel_id = papel_id WHERE false",
         )
         negar(
             "INSERT em usuario_papel com concedido_em escolhido",
-            "INSERT INTO pessoas.usuario_papel (usuario_id, papel_id, concedido_em) SELECT 1, 1, now() WHERE false",
+            "INSERT INTO public.usuario_papel (usuario_id, papel_id, concedido_em) SELECT 1, 1, now() WHERE false",
         )
         negar(
             "INSERT em organizacao (linha unica)",
-            "INSERT INTO pessoas.organizacao (nome, capacidade_maxima_atendimento) SELECT 'x', 1 WHERE false",
+            "INSERT INTO public.organizacao (nome, capacidade_maxima_atendimento) SELECT 'x', 1 WHERE false",
         )
         negar(
             "UPDATE de singleton em organizacao",
-            "UPDATE pessoas.organizacao SET singleton = singleton WHERE false",
+            "UPDATE public.organizacao SET singleton = singleton WHERE false",
         )
         permitir(
             "UPDATE dos campos editaveis de organizacao",
-            "UPDATE pessoas.organizacao SET nome = nome, capacidade_maxima_atendimento = capacidade_maxima_atendimento, "
+            "UPDATE public.organizacao SET nome = nome, capacidade_maxima_atendimento = capacidade_maxima_atendimento, "
             "horario_funcionamento = horario_funcionamento WHERE false",
         )
 
         # Papeis sao lista fechada (docs/PERSONAS.md) — so migration altera
-        negar("INSERT em papel", "INSERT INTO pessoas.papel DEFAULT VALUES")
-        negar("UPDATE em papel", "UPDATE pessoas.papel SET codigo = codigo WHERE false")
+        negar("INSERT em papel", "INSERT INTO public.papel DEFAULT VALUES")
+        negar("UPDATE em papel", "UPDATE public.papel SET codigo = codigo WHERE false")
 
         # DDL: a aplicacao nunca muda schema, nem o trigger de atualizado_em
         negar(
-            "CREATE TABLE em pessoas", "CREATE TABLE pessoas.tabela_indevida (id int)"
+            "CREATE TABLE em public", "CREATE TABLE public.tabela_indevida (id int)"
         )
         negar(
             "ALTER TABLE em log_auditoria",
-            "ALTER TABLE pessoas.log_auditoria DISABLE TRIGGER ALL",
+            "ALTER TABLE public.log_auditoria DISABLE TRIGGER ALL",
         )
         negar(
             "desligar trigger de atualizado_em",
-            "ALTER TABLE pessoas.usuario DISABLE TRIGGER tg_usuario_atualizado_em",
+            "ALTER TABLE public.usuario DISABLE TRIGGER tg_usuario_atualizado_em",
         )
         negar(
             "trocar a funcao do trigger",
-            "CREATE OR REPLACE FUNCTION pessoas.definir_atualizado_em() RETURNS trigger "
+            "CREATE OR REPLACE FUNCTION public.definir_atualizado_em() RETURNS trigger "
             "LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
         )
-        negar("DROP TABLE usuario", "DROP TABLE pessoas.usuario")
-        negar("ler alembic_version", "SELECT * FROM pessoas.alembic_version")
+        negar("DROP TABLE usuario", "DROP TABLE public.usuario")
+        # Vizinha de schema, nunca de dado: o financeiro mora no mesmo public.
+        if conn.execute(text("SELECT to_regclass('public.lancamento') IS NOT NULL")).scalar():
+            negar("ler lancamento (tabela do financeiro)", "SELECT 1 FROM public.lancamento LIMIT 1")
+        negar("ler alembic_version", "SELECT * FROM public.alembic_version_pessoas")
         # Virar a dona das tabelas anularia tudo acima. O nome da dona muda por
         # ambiente (postgres no Supabase), entao vem do catalogo.
         dona = conn.execute(
             text(
-                "SELECT tableowner FROM pg_tables WHERE schemaname = 'pessoas' AND tablename = 'usuario'"
+                "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'usuario'"
             )
         ).scalar()
         negar(f"SET ROLE para a dona das tabelas ({dona})", f'SET ROLE "{dona}"')
 
         # Auto-concessao: o Postgres emite WARNING e nao concede nada, entao o
         # que se confere e o efeito no catalogo, nao o erro.
-        tenta(conn, "GRANT DELETE ON pessoas.usuario TO pessoas_app")
-        tenta(conn, "GRANT UPDATE, DELETE ON pessoas.log_auditoria TO pessoas_app")
-        tenta(conn, "GRANT UPDATE (criado_em) ON pessoas.usuario TO pessoas_app")
+        tenta(conn, "GRANT DELETE ON public.usuario TO pessoas_app")
+        tenta(conn, "GRANT UPDATE, DELETE ON public.log_auditoria TO pessoas_app")
+        tenta(conn, "GRANT UPDATE (criado_em) ON public.usuario TO pessoas_app")
         concedido = conn.execute(
             text(
-                "SELECT has_table_privilege('pessoas.usuario', 'DELETE') "
-                "OR has_table_privilege('pessoas.log_auditoria', 'UPDATE') "
-                "OR has_table_privilege('pessoas.log_auditoria', 'DELETE') "
-                "OR has_column_privilege('pessoas.usuario', 'criado_em', 'UPDATE')"
+                "SELECT has_table_privilege('public.usuario', 'DELETE') "
+                "OR has_table_privilege('public.log_auditoria', 'UPDATE') "
+                "OR has_table_privilege('public.log_auditoria', 'DELETE') "
+                "OR has_column_privilege('public.usuario', 'criado_em', 'UPDATE')"
             )
         ).scalar()
         placar.marca(not concedido, "auto-GRANT nao concedeu nada")

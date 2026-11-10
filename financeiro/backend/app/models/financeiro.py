@@ -1,10 +1,12 @@
-"""Tabelas do schema `financeiro`. Espelho da migration 0001 — o `alembic
-check` acusa divergencia entre os dois.
+"""Tabelas do financeiro no schema `public`. Espelho das migrations 0001 e
+0002 — o `alembic check` acusa divergencia entre os dois.
 
-`projeto_id` e referencia a `pessoas.projeto.id` **sem FK**, de proposito:
-uma FK entre schemas faria um `DELETE` do lado de pessoas (os testes de la
-apagam projeto) falhar por causa de dado deste modulo. O contrato promete que
-o `id` e estavel e nunca reciclado; a existencia e conferida na aplicacao.
+Desde a 0002 o formato segue o `public` montado no Supabase (2026-11-10), com
+tres acrescimos deliberados para nenhuma funcionalidade da tela mudar:
+`lancamento.status` com o vocabulario da tela (e nao o fluxo de aprovacao do
+SQL), `lancamento.fonte_recurso` e `comprovante.conteudo` (o arquivo no proprio
+Postgres). FKs reais para `projeto`, `ciclo` e `usuario`, que sao do modulo
+pessoas e moram em `app/models/compartilhado.py`.
 """
 
 from datetime import date, datetime
@@ -23,22 +25,23 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from app.core.db import Base
+from app.models import compartilhado  # noqa: F401  (registra as tabelas referenciadas pelas FKs)
 from app.models.dominio import (
     STATUS_PENDENTES,
     STATUS_POR_TIPO,
+    TIPOS_CATEGORIA,
     FonteRecurso,
     FormaPagamento,
-    PapelFinanceiro,
     TipoLancamento,
 )
 
@@ -52,14 +55,14 @@ def _carimbo() -> Mapped[datetime]:
 
 
 class Categoria(Base):
-    """Rubrica/categoria de lancamento. Nome unico sem distinguir caixa;
-    com lancamento vinculado nunca e apagada, so inativada."""
+    """Rubrica/categoria. `tipo` e entrada, saida ou item (inventario). Nome
+    unico sem distinguir caixa; com vinculo nunca e apagada, so inativada."""
 
     __tablename__ = "categoria"
     __table_args__ = (
-        CheckConstraint(f"tipo IN ({_em(TipoLancamento)})", name="tipo"),
-        # Alvo da FK composta de `lancamento`: garante no banco que a
-        # categoria e do mesmo tipo do lancamento.
+        CheckConstraint(f"tipo IN ({_em(TIPOS_CATEGORIA)})", name="tipo"),
+        # Alvo da FK composta de `lancamento`: a categoria e do mesmo tipo do
+        # lancamento. Mais forte que a FK simples do SQL, e mantida.
         UniqueConstraint("id", "tipo", name="uq_categoria_id_tipo"),
         Index("uq_categoria_nome_sem_caixa", text("lower(nome)"), unique=True),
     )
@@ -73,13 +76,13 @@ class Categoria(Base):
 
 
 class ContaFinanceira(Base):
-    """Conta corrente, poupanca ou caixa. Pertence a um projeto ou ao
-    financeiro geral (`projeto_id` nulo). Nunca apagada: desativada."""
+    """Conta corrente, poupanca ou caixa, de um projeto ou do financeiro geral
+    (`projeto_id` nulo). Nunca apagada: desativada. `restrito` veio do SQL do
+    Supabase e ainda nao tem regra (nenhuma tela usa)."""
 
     __tablename__ = "conta_financeira"
     __table_args__ = (
-        # `coalesce`: em indice unico, NULL nunca colide com NULL, e duas
-        # "Caixa" no financeiro geral passariam.
+        # `coalesce`: em indice unico, NULL nunca colide com NULL.
         Index(
             "uq_conta_financeira_projeto_nome",
             text("coalesce(projeto_id, 0)"),
@@ -89,8 +92,11 @@ class ContaFinanceira(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    projeto_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    projeto_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("projeto.id"), nullable=True, index=True
+    )
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
+    restrito: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
     ativa: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
     criado_em: Mapped[datetime] = _carimbo()
     atualizado_em: Mapped[datetime] = _carimbo()
@@ -99,11 +105,9 @@ class ContaFinanceira(Base):
 class Lancamento(Base):
     """Entrada ou saida de dinheiro, realizada ou prevista.
 
-    `valor` e sempre positivo; o sinal vem de `tipo`. A API devolve o valor
-    com sinal (saida negativa), que e como a tela trabalha.
-
-    Exclusao e logica (`excluido_em`): a tela oferece "desfazer", e a
-    auditoria precisa do registro para fazer sentido.
+    `valor` e sempre positivo; o sinal vem de `tipo`. Exclusao e logica
+    (`excluido_em`). Quem criou fica em `criado_por`; quem alterou ou excluiu,
+    na `log_auditoria` (o SQL do Supabase nao tem `atualizado_por`/`excluido_por`).
     """
 
     __tablename__ = "lancamento"
@@ -125,7 +129,7 @@ class Lancamento(Base):
         CheckConstraint(f"forma_pagamento IN ({_em(FormaPagamento)})", name="forma_pagamento"),
         ForeignKeyConstraint(
             ["categoria_id", "tipo"],
-            ["financeiro.categoria.id", "financeiro.categoria.tipo"],
+            ["categoria.id", "categoria.tipo"],
             name="fk_lancamento_categoria_tipo",
         ),
     )
@@ -137,22 +141,30 @@ class Lancamento(Base):
     vencimento: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     descricao: Mapped[str] = mapped_column(String(200), nullable=False)
     categoria_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)
-    projeto_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     conta_financeira_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("financeiro.conta_financeira.id"), nullable=False, index=True
+        BigInteger, ForeignKey("conta_financeira.id"), nullable=False, index=True
     )
+    projeto_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("projeto.id"), nullable=True, index=True
+    )
+    ciclo_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("ciclo.id"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
     fonte_recurso: Mapped[str] = mapped_column(String(30), nullable=False)
     forma_pagamento: Mapped[str] = mapped_column(String(30), nullable=False)
-    contato: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
+    contato_nome: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
+    contato_documento: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    doador_anonimo: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
     observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
 
+    criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
+    aprovado_por: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuario.id"), nullable=True
+    )
     criado_em: Mapped[datetime] = _carimbo()
-    criado_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
     atualizado_em: Mapped[datetime] = _carimbo()
-    atualizado_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
     excluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    excluido_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     categoria: Mapped[Categoria] = relationship(
         Categoria,
@@ -166,55 +178,109 @@ class Lancamento(Base):
     )
 
 
-class Comprovante(Base):
-    """Arquivo anexado a um lancamento (PDF, JPG ou PNG, ate 10 MB).
+class Orcamento(Base):
+    """Orcamento previsto por projeto e exercicio (E1, US 3/US 4). So a tabela:
+    ainda nao ha rota nem tela."""
 
-    Fica no proprio Postgres, em tabela separada para listagem nunca carregar
-    os bytes (`conteudo` e `deferred`). Trocar por R2/S3 guardando so a URL,
-    como preve o E1, muda so esta tabela e `services/comprovantes.py`.
+    __tablename__ = "orcamento"
+    __table_args__ = (
+        CheckConstraint("exercicio BETWEEN 2000 AND 2100", name="exercicio"),
+        CheckConstraint("valor_previsto >= 0", name="valor_previsto"),
+        CheckConstraint("alerta_percentual BETWEEN 1 AND 100", name="alerta_percentual"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    projeto_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("projeto.id"), nullable=False, index=True)
+    ciclo_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("ciclo.id"), nullable=True)
+    conta_financeira_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("conta_financeira.id"), nullable=True
+    )
+    exercicio: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    valor_previsto: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    alerta_percentual: Mapped[int] = mapped_column(SmallInteger, server_default=text("80"), nullable=False)
+    observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
+    criado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
+    criado_em: Mapped[datetime] = _carimbo()
+    atualizado_em: Mapped[datetime] = _carimbo()
+
+
+class Item(Base):
+    """Item de inventario: consumo ou bem permanente, com baixa (E1, US 7-13).
+    So a tabela: ainda nao ha rota nem tela."""
+
+    __tablename__ = "item"
+    __table_args__ = (
+        CheckConstraint("tipo IN ('consumo', 'permanente')", name="tipo"),
+        CheckConstraint("quantidade > 0", name="quantidade"),
+        CheckConstraint("valor_unitario >= 0", name="valor_unitario"),
+        CheckConstraint(
+            "status IN ('em_estoque', 'em_uso', 'em_manutencao', 'baixado', 'extraviado')", name="status"
+        ),
+        CheckConstraint(
+            "tipo_baixa IS NULL OR tipo_baixa IN ('descartado', 'doado', 'perdido', 'quebrado', 'outro')",
+            name="tipo_baixa",
+        ),
+        UniqueConstraint("numero_patrimonio", name="uq_item_numero_patrimonio"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(15), nullable=False)
+    nome: Mapped[str] = mapped_column(String(200), nullable=False)
+    descricao: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
+    categoria_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("categoria.id"), nullable=False, index=True)
+    projeto_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("projeto.id"), nullable=True, index=True)
+    ciclo_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("ciclo.id"), nullable=True)
+    lancamento_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("lancamento.id"), nullable=True, index=True
+    )
+    quantidade: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    valor_unitario: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default=text("0"), nullable=False)
+    data_aquisicao: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), server_default=text("'em_estoque'"), nullable=False)
+    numero_patrimonio: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    localizacao: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    responsavel_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
+    valor_residual: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    taxa_depreciacao_anual: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    vida_util_meses: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    data_baixa: Mapped[date | None] = mapped_column(Date, nullable=True)
+    tipo_baixa: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    motivo_baixa: Mapped[str | None] = mapped_column(Text, nullable=True)
+    baixado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
+    criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
+    criado_em: Mapped[datetime] = _carimbo()
+    atualizado_em: Mapped[datetime] = _carimbo()
+
+
+class Comprovante(Base):
+    """Arquivo de um lancamento ou de um item (PDF, JPG ou PNG, ate 10 MB).
+
+    O arquivo fica no proprio Postgres (`conteudo`, `deferred`: listagem
+    nunca carrega os bytes). `storage_key` existe para a troca futura por um
+    bucket privado; um dos dois tem de estar preenchido.
     """
 
     __tablename__ = "comprovante"
     __table_args__ = (
         CheckConstraint("tamanho > 0 AND tamanho <= 10485760", name="tamanho"),
         CheckConstraint("tipo_mime IN ('application/pdf', 'image/jpeg', 'image/png')", name="tipo_mime"),
+        CheckConstraint("num_nonnulls(lancamento_id, item_id) = 1", name="dono"),
+        CheckConstraint("num_nonnulls(conteudo, storage_key) >= 1", name="arquivo"),
+        UniqueConstraint("lancamento_id", name="uq_comprovante_lancamento_id"),
+        UniqueConstraint("item_id", name="uq_comprovante_item_id"),
     )
 
-    lancamento_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("financeiro.lancamento.id", ondelete="CASCADE"), primary_key=True
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    lancamento_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("lancamento.id", ondelete="CASCADE"), nullable=True
+    )
+    item_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("item.id", ondelete="CASCADE"), nullable=True
     )
     nome: Mapped[str] = mapped_column(String(255), nullable=False)
     tipo_mime: Mapped[str] = mapped_column(String(50), nullable=False)
     tamanho: Mapped[int] = mapped_column(Integer, nullable=False)
-    conteudo: Mapped[bytes] = deferred(mapped_column(LargeBinary, nullable=False))
+    storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    conteudo: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    enviado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
     enviado_em: Mapped[datetime] = _carimbo()
-    enviado_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
-
-
-class AcessoUsuario(Base):
-    """Papel de um usuario (de `pessoas.usuario`) dentro deste modulo."""
-
-    __tablename__ = "acesso_usuario"
-    __table_args__ = (CheckConstraint(f"papel IN ({_em(PapelFinanceiro)})", name="papel"),)
-
-    usuario_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
-    papel: Mapped[str] = mapped_column(String(20), nullable=False)
-    concedido_em: Mapped[datetime] = _carimbo()
-    concedido_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-
-
-class LogAuditoria(Base):
-    """Trilha de alteracoes. Somente insercao: a role da aplicacao nao tem
-    UPDATE nem DELETE, e um gatilho recusa os dois ate para a role dona."""
-
-    __tablename__ = "log_auditoria"
-    __table_args__ = (Index("ix_log_auditoria_entidade", "entidade", "entidade_id"),)
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    ocorrido_em: Mapped[datetime] = _carimbo()
-    usuario_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
-    acao: Mapped[str] = mapped_column(String(30), nullable=False)
-    entidade: Mapped[str] = mapped_column(String(30), nullable=False)
-    entidade_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    antes: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    depois: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

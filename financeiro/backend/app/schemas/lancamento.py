@@ -13,7 +13,7 @@ from pydantic import Field, field_validator
 from app.models.dominio import FonteRecurso, FormaPagamento, StatusLancamento, TipoLancamento
 from app.schemas.comum import Dinheiro, ModeloDaApi, Pagina
 
-_TEXTOS = ("descricao", "contato", "observacoes", "rubrica")
+_TEXTOS = ("descricao", "contato", "contato_documento", "observacoes", "rubrica")
 
 
 def _aparar(cls, v):
@@ -43,11 +43,14 @@ class LancamentoSaida(ModeloDaApi):
     categoria_id: int
     status: StatusLancamento
     projeto_id: int | None
+    ciclo_id: int | None
     conta_financeira_id: int
     conta: str
     fonte_recurso: FonteRecurso
     forma_pagamento: FormaPagamento
     contato: str
+    contato_documento: str | None
+    doador_anonimo: bool
     observacoes: str
     comprovante: ComprovanteSaida | None
     criado_em: datetime
@@ -66,10 +69,13 @@ class LancamentoCriacao(ModeloDaApi):
     rubrica: str = Field(min_length=1, max_length=80)
     status: StatusLancamento
     projeto_id: int | None = None
+    ciclo_id: int | None = None
     conta_financeira_id: int
     fonte_recurso: FonteRecurso
     forma_pagamento: FormaPagamento
     contato: str = Field(default="", max_length=200)
+    contato_documento: str | None = Field(default=None, max_length=30)
+    doador_anonimo: bool = False
     observacoes: str = Field(default="", max_length=2000)
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)
@@ -87,10 +93,13 @@ class LancamentoEdicao(ModeloDaApi):
     rubrica: str | None = Field(default=None, min_length=1, max_length=80)
     status: StatusLancamento | None = None
     projeto_id: int | None = None
+    ciclo_id: int | None = None
     conta_financeira_id: int | None = None
     fonte_recurso: FonteRecurso | None = None
     forma_pagamento: FormaPagamento | None = None
     contato: str | None = Field(default=None, max_length=200)
+    contato_documento: str | None = Field(default=None, max_length=30)
+    doador_anonimo: bool | None = None
     observacoes: str | None = Field(default=None, max_length=2000)
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)

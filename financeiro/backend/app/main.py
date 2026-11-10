@@ -82,8 +82,8 @@ def criar_app() -> FastAPI:
 
         try:
             with SessionLocal() as sessao:
-                sessao.execute(text("SELECT 1 FROM pessoas.projeto LIMIT 1"))
-                sessao.execute(text("SELECT 1 FROM financeiro.lancamento LIMIT 1"))
+                sessao.execute(text("SELECT 1 FROM public.projeto LIMIT 1"))
+                sessao.execute(text("SELECT 1 FROM public.lancamento LIMIT 1"))
                 corpo: dict[str, str] = {"banco": "ok"}
                 if not settings.is_production:
                     corpo["usuario"] = str(sessao.execute(text("SELECT current_user")).scalar())

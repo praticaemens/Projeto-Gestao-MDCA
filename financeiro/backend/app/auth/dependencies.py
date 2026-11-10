@@ -1,8 +1,8 @@
 """Dependencias de autenticacao e autorizacao.
 
-Le `pessoas.usuario`/`usuario_papel`/`papel` so pelas colunas concedidas na
-migration 0007 de pessoas (`senha_hash` de fora), e o papel deste modulo em
-`financeiro.acesso_usuario`. **A cada requisicao, sem cache**: e o que faz a
+Le `usuario`/`usuario_papel`/`papel` so pelas colunas concedidas
+(`senha_hash` de fora). Desde a migration 0002 os papeis do financeiro
+(`tesouraria`, `diretoria`) moram na mesma `usuario_papel` dos de pessoas. **A cada requisicao, sem cache**: e o que faz a
 revogacao de acesso em pessoas valer aqui no proximo request.
 """
 
@@ -17,8 +17,8 @@ from app.auth import permissoes
 from app.auth.jwt import SegredoAusente, ler_token
 from app.core.db import get_db
 from app.core.erros import erro
-from app.models.financeiro import AcessoUsuario
-from app.models.pessoas import papel, usuario, usuario_papel
+from app.models.compartilhado import papel, usuario, usuario_papel
+from app.models.dominio import PapelFinanceiro
 from app.schemas.auth import Permissoes, UsuarioAutenticado
 
 _portador = HTTPBearer(auto_error=False, description="Bearer <token>")
@@ -59,16 +59,13 @@ def obter_usuario_atual(
         raise NAO_AUTENTICADO
 
     papeis = sorted({linha.codigo for linha in linhas if linha.codigo})
-    papel_financeiro = db.scalar(
-        select(AcessoUsuario.papel).where(AcessoUsuario.usuario_id == usuario_id)
-    )
     return UsuarioAutenticado(
         id=linhas[0].id,
         nome=linhas[0].nome,
         email=linhas[0].email,
         papeis=papeis,
-        papel_financeiro=papel_financeiro,
-        permissoes=Permissoes(**permissoes.calcular(papeis, papel_financeiro)),
+        papeis_financeiro=[p for p in papeis if p in set(PapelFinanceiro)],
+        permissoes=Permissoes(**permissoes.calcular(papeis)),
     )
 
 

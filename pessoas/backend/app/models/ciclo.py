@@ -47,7 +47,7 @@ class Ciclo(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     projeto_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("pessoas.projeto.id"), nullable=False
+        BigInteger, ForeignKey("projeto.id"), nullable=False
     )
     ano: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     data_inicio: Mapped[date] = mapped_column(Date, nullable=False)
@@ -60,7 +60,7 @@ class Ciclo(Base):
         server_default=text("'planejado'"),
     )
     renovacao_de_ciclo_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("pessoas.ciclo.id")
+        BigInteger, ForeignKey("ciclo.id")
     )
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

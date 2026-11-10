@@ -170,9 +170,15 @@ def engine_dono() -> Iterator[Engine]:
 
 
 def _limpar(engine: Engine) -> None:
-    tabelas = ", ".join(f"pessoas.{tabela}" for tabela in TABELAS_ESCRITAS_PELOS_TESTES)
+    tabelas = ", ".join(f"public.{tabela}" for tabela in TABELAS_ESCRITAS_PELOS_TESTES)
     with engine.begin() as conexao:
-        conexao.execute(text(f"TRUNCATE {tabelas} RESTART IDENTITY"))
+        # A trilha e imutavel por gatilho ate para a role dona (RN14). So no
+        # banco descartavel, e so dentro desta transacao, o TRUNCATE passa.
+        # CASCADE: no `public` as tabelas do financeiro tem FK para usuario e
+        # projeto, e o banco local de teste e o mesmo dos dois modulos.
+        conexao.execute(text("ALTER TABLE public.log_auditoria DISABLE TRIGGER log_auditoria_sem_truncate"))
+        conexao.execute(text(f"TRUNCATE {tabelas} RESTART IDENTITY CASCADE"))
+        conexao.execute(text("ALTER TABLE public.log_auditoria ENABLE TRIGGER log_auditoria_sem_truncate"))
 
 
 @pytest.fixture

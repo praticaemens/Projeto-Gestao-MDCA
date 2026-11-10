@@ -14,4 +14,4 @@ export { EmptyState, RestrictedState, ErrorBanner } from "./EmptyState";
 export { IndicatorCard } from "./IndicatorCard";
 export { PageHeader } from "./PageHeader";
 export { DataTable, type Coluna } from "./DataTable";
-export { STATUS_DE_CICLO, PAPEL_NA_TELA, ATIVO_NA_TELA } from "./status";
+export { STATUS_DE_CICLO, PAPEL_NA_TELA, ATIVO_NA_TELA, papelNaTela } from "./status";

@@ -88,9 +88,10 @@ def test_renomear_categoria_reflete_nos_lancamentos(cliente, cenario, administra
 def test_admin_de_pessoas_concede_o_primeiro_acesso(cliente, usuario_de_teste):
     admin = cabecalhos(usuario_de_teste(papeis=("admin",)))
     marisa = usuario_de_teste(nome="Marisa")
-    resposta = cliente.put(f"/api/v1/acessos/{marisa}", json={"papel": "tesouraria"}, headers=admin)
+    resposta = cliente.put(f"/api/v1/acessos/{marisa}", json={"papeis": ["tesouraria"]}, headers=admin)
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["nome"] == "Marisa"
+    assert resposta.json()["papeis"] == ["tesouraria"]
     eu = cliente.get("/api/v1/auth/eu", headers=cabecalhos(marisa)).json()
     assert eu["permissoes"]["lancar"] is True
 
@@ -99,11 +100,27 @@ def test_admin_de_pessoas_concede_o_primeiro_acesso(cliente, usuario_de_teste):
 
 
 def test_ninguem_altera_o_proprio_acesso(cliente, usuario_de_teste):
-    admin_id = usuario_de_teste(papel_financeiro="admin")
+    admin_id = usuario_de_teste(papeis=("admin",))
     resposta = cliente.delete(f"/api/v1/acessos/{admin_id}", headers=cabecalhos(admin_id))
     assert resposta.status_code == 409
 
 
 def test_acesso_para_usuario_inexistente_e_422(cliente, administracao):
-    resposta = cliente.put("/api/v1/acessos/999999999", json={"papel": "diretoria"}, headers=administracao)
+    resposta = cliente.put("/api/v1/acessos/999999999", json={"papeis": ["diretoria"]}, headers=administracao)
+    assert resposta.status_code == 422
+
+
+def test_acesso_troca_os_papeis_e_mantem_os_de_pessoas(cliente, administracao, usuario_de_teste):
+    pessoa = usuario_de_teste(papeis=("educador", "tesouraria"))
+    resposta = cliente.put(f"/api/v1/acessos/{pessoa}", json={"papeis": ["diretoria"]}, headers=administracao)
+    assert resposta.json()["papeis"] == ["diretoria"]
+    eu = cliente.get("/api/v1/auth/eu", headers=cabecalhos(pessoa)).json()
+    assert eu["papeis"] == ["diretoria", "educador"]
+    assert cliente.delete(f"/api/v1/acessos/{pessoa}", headers=administracao).status_code == 204
+    assert cliente.get("/api/v1/auth/eu", headers=cabecalhos(pessoa)).json()["papeis"] == ["educador"]
+
+
+def test_admin_nao_se_concede_por_aqui(cliente, administracao, usuario_de_teste):
+    pessoa = usuario_de_teste()
+    resposta = cliente.put(f"/api/v1/acessos/{pessoa}", json={"papeis": ["admin"]}, headers=administracao)
     assert resposta.status_code == 422

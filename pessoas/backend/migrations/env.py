@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.core.config import get_settings
+from app.core.db import TABELAS_DO_MODULO
 from app.models import Base
 
 config = context.config
@@ -26,32 +27,76 @@ config.set_main_option(
     "sqlalchemy.url", settings.migrations_database_url.replace("%", "%%")
 )
 
-SCHEMA_DESTE_MODULO = "pessoas"
+# Tabela de versao deste modulo no `public`. O financeiro tem a dele
+# (`alembic_version_financeiro`): com um nome so, os dois historicos
+# disputariam a mesma linha.
+TABELA_DE_VERSAO = "alembic_version_pessoas"
 
 
 def include_name(name, type_, parent_names):
-    """Restringe o autogenerate ao schema deste modulo.
+    """Restringe o autogenerate as tabelas DESTE modulo.
 
-    Sem isto, `include_schemas=True` faz o Alembic refletir TODOS os schemas
-    do banco — que aqui inclui o schema `financeiro` (de outro time) e os
-    schemas internos do Supabase (`auth`, `storage`, `realtime`, `vault`).
-    Como nenhum deles esta no nosso `target_metadata`, o autogenerate os
-    interpreta como "tabelas removidas" e gera `op.drop_table` para cada uma:
-    verificado empiricamente, 35 drops, incluindo `auth.users` e
-    `storage.objects`. Rodar essa migration destruiria o projeto Supabase.
+    **Nao remova.** Desde a migration 0008 os dois modulos dividem o schema
+    `public`, entao o filtro antigo por schema nao serve mais. Sem uma lista,
+    o autogenerate le as tabelas do financeiro (e, com `include_schemas`, as
+    do Supabase: `auth`, `storage`, `vault`) como "tabelas removidas" e gera
+    um `op.drop_table` para cada uma — verificado empiricamente em 2026-09,
+    35 drops, incluindo `auth.users`. Rodar isso destruiria o banco dos dois
+    modulos. A lista mora em `app/core/db.py::TABELAS_DO_MODULO`.
     """
     if type_ == "schema":
-        return name == SCHEMA_DESTE_MODULO
+        # So o schema padrao (`public`, que o Alembic chama de None). Os do
+        # Supabase nunca sao refletidos.
+        return name is None
+    if type_ == "table":
+        return name in TABELAS_DO_MODULO
     return True
 
 
 def _opcoes_comuns() -> dict:
     return {
         "target_metadata": target_metadata,
-        "version_table_schema": SCHEMA_DESTE_MODULO,
-        "include_schemas": True,
+        "version_table": TABELA_DE_VERSAO,
         "include_name": include_name,
     }
+
+
+def _trazer_tabela_de_versao(connection) -> None:
+    """Mudanca unica: ate a 0008, a tabela de versao era `pessoas.alembic_version`.
+    Sem trazer ela para o novo nome ANTES de rodar, o Alembic acharia o banco
+    vazio e tentaria aplicar da 0001 em diante sobre tabelas que ja existem.
+    Renomeia antes de mover: no `public` pode existir uma `alembic_version`
+    criada a mao, e o nome colidiria."""
+    connection.exec_driver_sql(
+        f"""
+        DO $$
+        BEGIN
+            IF to_regclass('pessoas.alembic_version') IS NOT NULL
+               AND to_regclass('public.{TABELA_DE_VERSAO}') IS NULL THEN
+                ALTER TABLE pessoas.alembic_version RENAME TO {TABELA_DE_VERSAO};
+                -- O indice da PK tem o mesmo nome nos dois modulos.
+                ALTER TABLE pessoas.{TABELA_DE_VERSAO}
+                    RENAME CONSTRAINT alembic_version_pkc TO {TABELA_DE_VERSAO}_pkc;
+                ALTER TABLE pessoas.{TABELA_DE_VERSAO} SET SCHEMA public;
+            ELSIF to_regclass('public.{TABELA_DE_VERSAO}') IS NULL
+               AND to_regclass('pessoas.usuario') IS NULL
+               AND to_regclass('public.usuario') IS NULL THEN
+                -- Banco novo. A migration 0002 (ja aplicada em producao, nao
+                -- se edita) faz `REVOKE ... ON pessoas.alembic_version`: uma
+                -- view de compatibilidade sobre a tabela nova deixa o comando
+                -- valer. A 0008_public apaga a view junto com o schema.
+                CREATE TABLE public.{TABELA_DE_VERSAO} (
+                    version_num VARCHAR(32) NOT NULL,
+                    CONSTRAINT {TABELA_DE_VERSAO}_pkc PRIMARY KEY (version_num)
+                );
+                CREATE SCHEMA IF NOT EXISTS pessoas;
+                CREATE VIEW pessoas.alembic_version AS
+                    SELECT version_num FROM public.{TABELA_DE_VERSAO};
+            END IF;
+        END
+        $$
+        """
+    )
 
 
 def run_migrations_offline() -> None:
@@ -80,13 +125,13 @@ def run_migrations_online() -> None:
         # "Running upgrade", ninguem commita e tudo e desfeito no fim — sem
         # erro nenhum. Ja aconteceu. A fronteira e o `configure()`, nao o
         # `begin_transaction()`.
+        with connection.begin():
+            _trazer_tabela_de_versao(connection)
+
         assert not connection.in_transaction(), (
             "conexao ja em transacao antes de context.configure(): as "
             "migrations seriam desfeitas em silencio"
         )
-        # version_table_schema="pessoas": este modulo e dono unico do schema
-        # pessoas (constituicao secao 3) — a tabela de controle do Alembic
-        # tambem mora la, nunca em public/financeiro.
         context.configure(connection=connection, **_opcoes_comuns())
         with context.begin_transaction():
             # SET LOCAL, e DENTRO da transacao do Alembic: uma migration

@@ -4,6 +4,32 @@ Mesmo formato e mesmas decisões do runbook do outro módulo (`../../pessoas/doc
 
 > **Estado em 2026-09-30:** nada publicado. O esqueleto sobe e responde `/saude`, mas **a role de banco deste módulo ainda não existe** (passo 1) e não há rota de domínio.
 
+## 0. Unificação no schema `public` (migrations `0008_public` e `0002_public`)
+
+Uma vez só, no Supabase onde ainda existem os schemas `pessoas` e `financeiro` com dado e o `public` montado à mão. As migrations **movem** as tabelas antigas para o `public` (dados, GRANTs e gatilhos vão junto) e apagam as tabelas homônimas feitas à mão — **só se estiverem vazias**. Com qualquer linha numa delas, a migration aborta, diz qual, e não muda nada.
+
+1. **Backup completo, antes de tudo.** O plano Free não faz backup, e as duas migrations não têm `downgrade`:
+   ```bash
+   pg_dump "<URL do postgres pelo Session pooler>" --format=custom --file=antes-do-public.dump
+   ```
+2. **Confira as tabelas feitas à mão** no SQL Editor. Precisam estar vazias:
+   ```sql
+   SELECT relname, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', relname), false, true, '')))[1]::text::int AS linhas
+   FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname;
+   ```
+3. **Pessoas primeiro**, da máquina de quem tem a credencial de migration:
+   ```bash
+   cd pessoas/backend && python -m alembic upgrade head
+   ```
+4. **Depois o financeiro** (ele confere a `0008_public` e explica se faltar):
+   ```bash
+   cd financeiro/backend && python -m alembic upgrade head
+   ```
+5. **Deploy dos dois backends logo em seguida.** Entre os passos 3 e 5 o código antigo de cada um aponta para schemas que não existem mais.
+6. **Confira:** `python -m scripts.testa_privilegios` e `python -m scripts.valida_ambiente` em `pessoas/backend`, e `/saude/banco` dos dois serviços. Os schemas `pessoas` e `financeiro` não aparecem mais no painel; `anon`, `authenticated` e `service_role` ficam sem nenhum GRANT de tabela; toda tabela do `public` tem RLS.
+
+Ensaiado em 2026-11-10 numa cópia local com dado (699 lançamentos, 110 registros de auditoria, 2 comprovantes, 3 acessos): contagens e somas iguais antes e depois, e o aborto com tabela feita à mão não vazia conferido.
+
 ## 1. ⬜ Criar a role `financeiro_app` no Supabase
 
 O módulo pessoas usa `pessoas_app`; este precisa da sua. **Não reaproveite a `pessoas_app`** — ela tem privilégio no schema errado, e compartilhar credencial entre módulos anula a separação inteira.
@@ -22,7 +48,8 @@ END
 $$;
 
 -- USAGE, e nada de CREATE: quem cria tabela é a role de migration.
-GRANT USAGE ON SCHEMA financeiro TO financeiro_app;
+-- Desde a migration 0002_public o schema e o `public`.
+GRANT USAGE ON SCHEMA public TO financeiro_app;
 
 -- Conexão pendurada não pode segurar uma das 60 conexões do plano Free.
 ALTER ROLE financeiro_app SET idle_in_transaction_session_timeout = '30s';
@@ -30,7 +57,7 @@ ALTER ROLE financeiro_app SET idle_in_transaction_session_timeout = '30s';
 
 As tabelas e os `GRANT` de DML vêm depois, dentro da primeira migration deste módulo — igual ao que o outro faz.
 
-**A leitura de `pessoas.projeto` e `pessoas.ciclo`** (a referência cruzada do contrato) é um `GRANT SELECT` que o **módulo pessoas** concede, numa migration dele, para a role que este time indicar. Avise qual é o nome — hoje isso está pendente no `../../CONTRATO-PROJETO-CICLO.md`.
+**A leitura de `projeto` e `ciclo`** (a referência cruzada do contrato) é um `GRANT SELECT` que o **módulo pessoas** concede, numa migration dele, para a role que este time indicar. Avise qual é o nome — hoje isso está pendente no `../../CONTRATO-PROJETO-CICLO.md`.
 
 ## 2. ⬜ Criar o Web Service
 

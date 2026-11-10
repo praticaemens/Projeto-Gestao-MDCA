@@ -25,7 +25,7 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 | Opções de ano para comparar | `GET /painel/anos` |
 | `PrestacaoContasScreen` | `GET /prestacao-contas?projeto&inicio&fim&apenas_concluidos` |
 | Categorias (administradora) | `GET/POST /categorias`, `PATCH/DELETE /categorias/{id}` |
-| Acessos ao portal | `GET /acessos`, `PUT/DELETE /acessos/{usuarioId}` |
+| Acessos ao portal | `GET /acessos`, `PUT /acessos/{usuarioId}` `{"papeis": ["tesouraria"]}` (substitui os do financeiro), `DELETE /acessos/{usuarioId}` |
 | Trilha de auditoria | `GET /auditoria?entidade&entidade_id&usuario_id` |
 
 ## Formato do lançamento
@@ -39,7 +39,8 @@ Igual ao objeto da tela, para trocar o estado local pela API sem reescrever os c
   "descricao": "Kit escolar", "rubrica": "Material didático", "categoriaId": 1,
   "status": "Pago", "projetoId": 3, "contaFinanceiraId": 10, "conta": "Conta corrente — Reforço escolar",
   "fonteRecurso": "Recursos próprios", "formaPagamento": "PIX",
-  "contato": "Papelaria Central", "observacoes": "",
+  "contato": "Papelaria Central", "contatoDocumento": null, "doadorAnonimo": false, "observacoes": "",
+  "cicloId": null,
   "comprovante": {"nome": "nf.pdf", "tipo": "application/pdf", "tamanho": 18211, "enviadoEm": "...", "url": "/api/v1/lancamentos/42/comprovante"},
   "criadoEm": "...", "atualizadoEm": "..."
 }
@@ -58,13 +59,14 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 
 | | ver | lançar | prestação de contas | administrar |
 |---|---|---|---|---|
-| `tesouraria` (financeiro) | ✓ | ✓ | | |
-| `diretoria` (financeiro) | ✓ | | ✓ | |
-| `admin` (financeiro) | ✓ | ✓ | ✓ | ✓ |
-| `coordenacao` (pessoas) | ✓ | | ✓ | |
-| `admin` (pessoas) | ✓ | ✓ | ✓ | ✓ |
+| `tesouraria` | ✓ | ✓ | | |
+| `diretoria` | ✓ | | ✓ | |
+| `coordenacao` | ✓ | | ✓ | |
+| `admin` | ✓ | ✓ | ✓ | ✓ |
 
-O `admin` de pessoas concede o primeiro acesso (`PUT /acessos/{id}`). Regra em `backend/app/auth/permissoes.py`.
+Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Não existe mais "admin só do financeiro": administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py`.
+
+Campos novos do lançamento, todos opcionais e sem tela ainda: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento` e `doadorAnonimo` (o nome do doador anônimo não sai no CSV).
 
 ## Semântica dos números (a mesma da tela)
 

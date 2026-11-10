@@ -70,16 +70,21 @@ class FormaPagamento(StrEnum):
 
 
 class PapelFinanceiro(StrEnum):
-    """Papeis deste modulo, separados dos de `pessoas.papel`.
+    """Papeis do financeiro na lista unica `papel` (desde a migration 0002):
 
-    - tesouraria: lanca, edita e exclui lancamentos e contas (a "Marisa").
+    - tesouraria: lanca, edita e exclui lancamentos e contas (a "Marisa");
     - diretoria: le tudo e ve a prestacao de contas (a "Beatriz").
-    - admin: tudo, mais categorias, acessos e auditoria (a "Camila").
+
+    Administrar (categorias, acessos, auditoria) e do `admin` geral, que mora
+    no modulo pessoas: nao ha mais "admin so do financeiro".
     """
 
     TESOURARIA = "tesouraria"
     DIRETORIA = "diretoria"
-    ADMIN = "admin"
+
+
+# `categoria.tipo` aceita tambem `item` (inventario), alem dos dois do lancamento.
+TIPOS_CATEGORIA = ("entrada", "saida", "item")
 
 
 # Categorias com que o banco nasce (as da tela). Depois disso sao dado,

@@ -1,4 +1,4 @@
-import { Card, PageHeader, Tag, PAPEL_NA_TELA } from "@/components/ui";
+import { Card, PageHeader, Tag, papelNaTela } from "@/components/ui";
 import { useSessao } from "@/auth/useSessao";
 
 /**
@@ -24,7 +24,7 @@ export default function ConfiguracoesPage() {
           <dd>
             <span className="ds-tag-lista">
               {usuario.papeis.map((papel) => (
-                <Tag key={papel} {...PAPEL_NA_TELA[papel]} />
+                <Tag key={papel} {...papelNaTela(papel)} />
               ))}
             </span>
           </dd>

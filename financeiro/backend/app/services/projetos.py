@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.dominio import STATUS_CONCLUIDOS
 from app.models.financeiro import Lancamento
-from app.models.pessoas import projeto
+from app.models.compartilhado import projeto
 from app.schemas.cadastros import ProjetoResumo
 from app.services.filtros import escapar_like, so_entradas, so_saidas, valor_com_sinal
 

@@ -30,6 +30,8 @@ Não se abre PR de funcionalidade sem spec aprovada em `specs/`. Mudou o comport
 
 ## 3. Ninguém é dono do próprio pedaço do banco
 
+> Desde 2026-11-10 os dois módulos dividem o schema `public` (`../../CONTRATO-PROJETO-CICLO.md`, "Schema único"). O "pedaço" deixou de ser um schema e passou a ser a lista de tabelas em `backend/app/core/db.py::TABELAS_DO_MODULO`; o princípio abaixo continua o mesmo.
+
 Toda mudança de schema é uma **migration Alembic nova**, revisada por PR. Migration já aplicada **nunca** é editada. Não usar `CREATE TABLE IF NOT EXISTS` no startup — sem migration versionada, dev/staging/produção divergem silenciosamente entre si, mesmo com um time pequeno.
 
 O banco Postgres é compartilhado com o módulo financeiro (mesma instância, schemas separados: `pessoas` e `financeiro`). Este módulo só cria/altera tabela no schema `pessoas` — nunca no `financeiro`, mesmo que tecnicamente seja possível pela mesma conexão. `Projeto`/`Ciclo` são a exceção documentada: o financeiro referencia essas duas tabelas por chave estrangeira entre schemas, dentro do contrato descrito em `../../CONTRATO-PROJETO-CICLO.md`.

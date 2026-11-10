@@ -9,7 +9,10 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models.financeiro import Categoria, ContaFinanceira, Lancamento, LogAuditoria
+from sqlalchemy import insert
+
+from app.models.compartilhado import log_auditoria
+from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
 
 
 def _json(v):
@@ -25,8 +28,8 @@ def _json(v):
 def foto_lancamento(lanc: Lancamento) -> dict:
     campos = (
         "tipo", "valor", "data", "vencimento", "descricao", "categoria_id", "status",
-        "projeto_id", "conta_financeira_id", "fonte_recurso", "forma_pagamento",
-        "contato", "observacoes", "excluido_em",
+        "projeto_id", "ciclo_id", "conta_financeira_id", "fonte_recurso", "forma_pagamento",
+        "contato_nome", "contato_documento", "doador_anonimo", "observacoes", "excluido_em",
     )
     foto = {c: _json(getattr(lanc, c)) for c in campos}
     foto["comprovante"] = lanc.comprovante.nome if lanc.comprovante else None
@@ -58,9 +61,13 @@ def registrar(
             return
         antes = {k: antes.get(k) for k in mudou}
         depois = {k: depois.get(k) for k in mudou}
-    db.add(
-        LogAuditoria(
+    # A trilha e uma so para os dois modulos desde a migration 0002; a do
+    # financeiro e a `modulo = 'financeiro'`, unica que a financeiro_app pode
+    # gravar e ler (politica de RLS).
+    db.execute(
+        insert(log_auditoria).values(
             usuario_id=usuario_id,
+            modulo="financeiro",
             acao=acao,
             entidade=entidade,
             entidade_id=entidade_id,

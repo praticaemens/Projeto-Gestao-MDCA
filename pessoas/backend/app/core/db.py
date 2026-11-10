@@ -16,7 +16,21 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-metadata = MetaData(schema="pessoas", naming_convention=NAMING_CONVENTION)
+# Schema `public`, compartilhado com o modulo financeiro desde a migration 0008
+# (CONTRATO-PROJETO-CICLO.md, 2026-11-10). Sem `schema=` de proposito: o
+# Alembic reflete o schema padrao como `None`, e um `schema="public"` explicito
+# faria o autogenerate enxergar diferenca onde nao ha.
+metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+# Tabelas DESTE modulo no `public`. E por esta lista, e nao mais pelo schema,
+# que o autogenerate sabe o que e nosso (migrations/env.py::include_object):
+# tabela fora dela e do financeiro ou do Supabase, e nunca entra numa migration
+# daqui. Tabela nova de pessoas entra aqui no mesmo PR que a cria.
+TABELAS_DO_MODULO = frozenset({
+    "eixo_atuacao", "organizacao", "organizacao_eixo", "papel", "usuario",
+    "usuario_papel", "log_auditoria", "limite_login", "projeto", "ciclo",
+    "dia_atividade", "projeto_membro",
+})
 
 
 class Base(DeclarativeBase):
