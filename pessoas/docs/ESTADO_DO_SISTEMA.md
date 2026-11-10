@@ -4,10 +4,10 @@
 
 ## 1. Em poucas linhas
 
-- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização e o cadastro de **projetos, ciclos anuais e grade semanal**. São 23 rotas de API e **299 testes automatizados passando**.
+- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização e o cadastro de **projetos, ciclos anuais e grade semanal**. São 14 rotas de API e **271 testes automatizados passando**. A escrita de projetos, ciclos e grade vem com o PR #1/#12 (Henrique), como combinado no PR #17.
 - O **frontend** (React + TypeScript) está publicado e tem 5 telas: login, painel, projetos, pessoas e acessos, e perfil.
 - O **banco** está na migration `0007`, com 11 tabelas no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
-- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está escrita como **rascunho para aprovação**.
+- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend: a 001 neste PR, e a escrita da 002 no #1/#12. As specs **003 a 006** (fila, crianças, matrículas e frequência) estão nos PRs #18 e #19.
 - **Onde está cada coisa:** a `main` (e o que está publicado) tem a parte de leitura e desativação. As rotas de **escrita** (criar e editar) estão na branch `feat/pessoas/001-002-rotas-de-escrita`, aguardando PR.
 
 ## 2. Como o sistema está montado
@@ -81,6 +81,8 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 
 ### 3.6 Projetos, ciclos e grade semanal (spec 002, US-05 a US-08)
 
+> Na `main` está a leitura e a desativação. A **escrita** (criar e editar projeto e ciclo, renovar, grade) é do PR #1/#12, do Henrique; as regras abaixo valem para as duas partes.
+
 - **Projeto** é permanente (RN03): nome, tipo (`edital_externo`, `projeto_da_casa` ou `a_definir`), eixo e descrição. **Nunca é excluído** — é desativado e continua referenciável, inclusive pelo financeiro, anos depois.
 - **Ciclo** é a edição anual de um projeto: ano, vigência, vagas e situação (`planejado`, `em_execucao`, `encerrado`). Nasce `planejado`. O banco recusa vigência invertida e vagas zero.
 - **Renovação (RN04):** renovar é criar um ciclo novo **no mesmo projeto**, apontando para o ciclo anterior. A continuidade é essa referência, nunca o ano. O sistema recusa um ciclo que "renove" outro de outro projeto.
@@ -118,9 +120,7 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 | `GET /auditoria` | admin, coordenacao | branch |
 | `GET /projetos`, `GET /ciclos`, `GET /eixos-de-atuacao` | todos os papéis | sim |
 | `PATCH /projetos/{id}` (desativar/reativar) | admin, coordenacao | sim |
-| `POST /projetos`, `GET /projetos/{id}`, `PATCH /projetos/{id}` (editar dados) | escrita: admin, coordenacao | branch |
-| `GET`/`POST /projetos/{id}/ciclos`, `GET`/`PATCH /ciclos/{id}` | escrita: admin, coordenacao | branch |
-| `GET`/`PUT /ciclos/{id}/dias` | escrita: admin, coordenacao | branch |
+| Escrita de projetos, ciclos e grade | admin, coordenacao | PR #1/#12 (Henrique) |
 
 "Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada.
 
@@ -171,7 +171,7 @@ As telas para as rotas novas (criar projeto e ciclo, grade, criar usuário, orga
 
 ## 7. Qualidade
 
-- **299 testes** no backend, rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
+- **271 testes** no backend, rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
 - **20 testes** no frontend.
 - Lint limpo (`ruff` e `eslint`), `alembic check` sem diferença entre o código e o banco, e a checagem de privilégios do banco toda OK.
 - O projeto passou por várias rodadas de **revisão adversarial**; cada correção tem um teste, conferido por mutação (desfazer a correção faz o teste falhar).
@@ -199,14 +199,14 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | US-02 Usuários e perfis (SCRUM-25) | backend pronto na branch; falta tela de criação |
 | US-03 Auditoria (SCRUM-26) | backend pronto na branch; falta tela |
 | US-04 Entrada e saída de usuários (SCRUM-34) | revogação pronta na `main`; falta só a sinalização de inatividade, que depende do cliente definir o prazo |
-| US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita na branch; falta combinar com o PR #1, que implementa as mesmas rotas |
+| US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita no PR #1/#12 (Henrique) |
 | US-40 Dados fictícios (SCRUM-55) | pronto para as tabelas atuais; cresce a cada spec |
-| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | spec 004 em rascunho, aguardando aprovação |
+| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend no PR #18; spec aguardando aprovação |
 
 ## 10. O que falta
 
 **Para fechar o que já foi feito**
-- Abrir o PR da branch de escrita e decidir, com o autor do PR #1, qual implementação das rotas de projeto e ciclo entra.
+- Ordem de merge combinada no PR #17: #17 → #1 → #18 → #19 → #12 (a migration do #12 é renumerada para depois da 0011).
 - CI no GitHub Actions (há uma branch em andamento, `feat/CI`).
 - Ligar o backup (bucket no R2 e segredos no GitHub) e fazer o primeiro teste de restauração.
 - Trocar as credenciais que ficaram no histórico do Git em 22/09.
@@ -217,4 +217,4 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 - Prazo de inatividade que sinaliza uma conta para revisão.
 - As perguntas em aberto da spec 004 (o que o educador vê, endereço, parentesco, campos da ficha).
 
-**Próximas specs do backend**, na ordem de dependência: 004 crianças e famílias (rascunho pronto) → 003 fila de espera → 005 matrículas → 006 frequência → 007 psicossocial → benefícios, consentimento, RH e exportação completa.
+**Próximas specs do backend**, na ordem de dependência: 003 a 006 implementadas nos PRs #18 e #19 → 007 psicossocial → benefícios, consentimento, RH e exportação completa.
