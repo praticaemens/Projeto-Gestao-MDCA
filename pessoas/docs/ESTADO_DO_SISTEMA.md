@@ -4,10 +4,10 @@
 
 ## 1. Em poucas linhas
 
-- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização o cadastro de **projetos, ciclos anuais e grade semanal** e, em branches próprias, o cadastro de **crianças, famílias e responsáveis**, a **fila de espera**, as **matrículas** e a **frequência** (sessões, chamada e relatório). Nesta branch são **55 rotas de API** e **402 testes automatizados passando** (358 na branch de crianças e 302 na de escrita).
+- O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização e o cadastro de **projetos, ciclos anuais e grade semanal**. Com crianças e famílias (#18) e a **fila de espera, as matrículas e a frequência** deste PR (#19), são **47 rotas de API** e **371 testes automatizados passando**. A escrita de projetos, ciclos e grade vem com o PR #1/#12 (Henrique), como combinado no PR #17.
 - O **frontend** (React + TypeScript) está publicado e tem 5 telas: login, painel, projetos, pessoas e acessos, e perfil.
-- O **banco** está na migration `0007` na branch de escrita e `0008` na branch de crianças (14 tabelas), no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
-- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend. A spec **004** (crianças, famílias e responsáveis) está **implementada na branch `feat/pessoas/004-criancas-familias`**, e as specs **003** (fila de espera), **005** (matrículas) e **006** (frequência), na branch `feat/pessoas/003-005-006-fila-matriculas-frequencia`, criada a partir dela. As quatro ainda são rascunho: os PRs só abrem depois que o time aprovar (constituição §2).
+- O **banco** está na migration `0007` na `main` e `0011` nesta branch (19 tabelas) no schema `pessoas` e proteções no próprio banco: ninguém apaga pessoa, ninguém edita a auditoria e a aplicação não forja datas.
+- As specs **001** (usuários, acesso e auditoria) e **002** (projetos e ciclos) estão implementadas no backend: a 001 neste PR, e a escrita da 002 no #1/#12. As specs **003 a 006** (fila, crianças, matrículas e frequência) estão nos PRs #18 e #19.
 - **Onde está cada coisa:** a `main` (e o que está publicado) tem a parte de leitura e desativação. As rotas de **escrita** (criar e editar) estão na branch `feat/pessoas/001-002-rotas-de-escrita`, aguardando PR.
 
 ## 2. Como o sistema está montado
@@ -80,6 +80,8 @@ Quatro papéis, lista fechada (`PERSONAS.md`): `admin`, `coordenacao`, `educador
 - `GET /auditoria` lista do mais recente para o mais antigo, com filtros por tipo de registro, registro, autor e período.
 
 ### 3.6 Projetos, ciclos e grade semanal (spec 002, US-05 a US-08)
+
+> Na `main` está a leitura e a desativação. A **escrita** (criar e editar projeto e ciclo, renovar, grade) é do PR #1/#12, do Henrique; as regras abaixo valem para as duas partes.
 
 - **Projeto** é permanente (RN03): nome, tipo (`edital_externo`, `projeto_da_casa` ou `a_definir`), eixo e descrição. **Nunca é excluído** — é desativado e continua referenciável, inclusive pelo financeiro, anos depois.
 - **Ciclo** é a edição anual de um projeto: ano, vigência, vagas e situação (`planejado`, `em_execucao`, `encerrado`). Nasce `planejado`. O banco recusa vigência invertida e vagas zero.
@@ -181,17 +183,15 @@ Na branch `feat/pessoas/003-005-006-fila-matriculas-frequencia`.
 | `GET /auditoria` | admin, coordenacao | branch |
 | `GET /projetos`, `GET /ciclos`, `GET /eixos-de-atuacao` | todos os papéis | sim |
 | `PATCH /projetos/{id}` (desativar/reativar) | admin, coordenacao | sim |
-| `POST /projetos`, `GET /projetos/{id}`, `PATCH /projetos/{id}` (editar dados) | escrita: admin, coordenacao | branch |
-| `GET`/`POST /projetos/{id}/ciclos`, `GET`/`PATCH /ciclos/{id}` | escrita: admin, coordenacao | branch |
-| `GET`/`PUT /ciclos/{id}/dias` | escrita: admin, coordenacao | branch |
-| `GET`/`POST /familias`, `GET`/`PATCH /familias/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
-| `POST /familias/{id}/responsaveis`, `PATCH /responsaveis/{id}` | admin, coordenacao | branch 004 |
-| `GET`/`POST /criancas`, `GET`/`PATCH /criancas/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 004 |
-| `GET`/`POST /fila-espera`, `GET`/`PATCH /fila-espera/{id}`, `POST /fila-espera/{id}/promover`, `POST /fila-espera/{id}/encerrar` | admin, coordenacao | branch 003-005-006 |
-| `POST /matriculas`, `GET /matriculas/{id}`, `POST /matriculas/{id}/desligar`, `POST /matriculas/{id}/transferir` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | branch 003-005-006 |
-| `GET /ciclos/{id}/matriculas`, `GET /ciclos/{id}/vagas`, `GET`/`POST /ciclos/{id}/rematricula` | idem | branch 003-005-006 |
-| `GET`/`PUT /ciclos/{id}/educadores`, `POST /ciclos/{id}/sessoes/gerar`, `POST /ciclos/{id}/sessoes`, `PATCH /sessoes/{id}`, `GET /ciclos/{id}/frequencia` | admin, coordenacao | branch 003-005-006 |
-| `GET /ciclos/{id}/sessoes`, `GET`/`PUT /sessoes/{id}/chamada` | admin, coordenacao e o educador do ciclo | branch 003-005-006 |
+| Escrita de projetos, ciclos e grade | admin, coordenacao | PR #1/#12 (Henrique) |
+| `GET`/`POST /familias`, `GET`/`PATCH /familias/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | PR #18 |
+| `POST /familias/{id}/responsaveis`, `PATCH /responsaveis/{id}` | admin, coordenacao | PR #18 |
+| `GET`/`POST /criancas`, `GET`/`PATCH /criancas/{id}` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | PR #18 |
+| `GET`/`POST /fila-espera`, `GET`/`PATCH /fila-espera/{id}`, `POST /fila-espera/{id}/promover`, `POST /fila-espera/{id}/encerrar` | admin, coordenacao | PR #19 |
+| `POST /matriculas`, `GET /matriculas/{id}`, `POST /matriculas/{id}/desligar`, `POST /matriculas/{id}/transferir` | leitura: admin, coordenacao, psicologo; escrita: admin, coordenacao | PR #19 |
+| `GET /ciclos/{id}/matriculas`, `GET /ciclos/{id}/vagas`, `GET`/`POST /ciclos/{id}/rematricula` | idem | PR #19 |
+| `GET`/`PUT /ciclos/{id}/educadores`, `POST /ciclos/{id}/sessoes/gerar`, `POST /ciclos/{id}/sessoes`, `PATCH /sessoes/{id}`, `GET /ciclos/{id}/frequencia` | admin, coordenacao | PR #19 |
+| `GET /ciclos/{id}/sessoes`, `GET`/`PUT /sessoes/{id}/chamada` | admin, coordenacao e o educador do ciclo | PR #19 |
 
 "Branch" = `feat/pessoas/001-002-rotas-de-escrita`, ainda não mesclada na `main` nem publicada. "Branch 004" = `feat/pessoas/004-criancas-familias`, criada a partir dela; o PR espera a aprovação da spec 004. "Branch 003-005-006" = `feat/pessoas/003-005-006-fila-matriculas-frequencia`, criada a partir da 004.
 
@@ -246,7 +246,7 @@ As telas para as rotas novas (criar projeto e ciclo, grade, criar usuário, orga
 
 ## 7. Qualidade
 
-- **302 testes** na branch de escrita (**358** na branch 004 e **402** na branch 003-005-006), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
+- **271 testes** no #17, **327** no #18 e **371** nesta branch (#19), rodados contra um Postgres 17 real e descartável. Cobrem cada permissão negada, cada escrita gerando auditoria, a ausência de exclusão, a revogação imediata, o limite de tentativas e casos de concorrência real entre sessões.
 - **20 testes** no frontend.
 - Lint limpo (`ruff` e `eslint`), `alembic check` sem diferença entre o código e o banco, e a checagem de privilégios do banco toda OK.
 - O projeto passou por várias rodadas de **revisão adversarial**; cada correção tem um teste, conferido por mutação (desfazer a correção faz o teste falhar).
@@ -276,17 +276,17 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 | US-02 Usuários e perfis (SCRUM-25) | backend pronto na branch; falta tela de criação |
 | US-03 Auditoria (SCRUM-26) | backend pronto na branch; falta tela |
 | US-04 Entrada e saída de usuários (SCRUM-34) | revogação pronta na `main`; falta só a sinalização de inatividade, que depende do cliente definir o prazo |
-| US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita na branch; falta combinar com o PR #1, que implementa as mesmas rotas |
-| US-40 Dados fictícios (SCRUM-55) | crianças, famílias, fila, matrículas, sessões e chamadas fictícias no seed (branch 003-005-006) |
-| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend pronto na branch 004 (e as matrículas da criança, na branch 003-005-006); spec aguardando aprovação do time; falta tela |
-| US-09, US-10, US-11 Fila de espera e CRAS (SCRUM-40, 50, 41) | backend pronto na branch 003-005-006; spec aguardando aprovação; falta tela |
-| US-16, US-17, US-18 Matrícula, vagas, desligamento e transferência (SCRUM-42, 44, 52) | backend pronto na branch 003-005-006, com a rematrícula (US-19) junto; spec aguardando aprovação; falta tela |
-| US-20, US-21, US-22 Sessões, chamada e lançamento retroativo (SCRUM-45, 46, 47) | backend pronto na branch 003-005-006, com o relatório (US-24) junto; spec aguardando aprovação; falta tela |
+| US-05 a US-08 Projetos, ciclos, renovação e grade (SCRUM-28, 37, 38, 39) | leitura na `main`; escrita no PR #1/#12 (Henrique) |
+| US-40 Dados fictícios (SCRUM-55) | crianças, famílias, fila, matrículas, sessões e chamadas fictícias no seed (PR #19) |
+| US-12, US-13, US-15 Família, criança, desativação (SCRUM-32, 33, 35) | backend no PR #18 (e as matrículas da criança, no PR #19); spec aguardando aprovação; falta tela |
+| US-09, US-10, US-11 Fila de espera e CRAS (SCRUM-40, 50, 41) | backend pronto na PR #19; spec aguardando aprovação; falta tela |
+| US-16, US-17, US-18 Matrícula, vagas, desligamento e transferência (SCRUM-42, 44, 52) | backend pronto na PR #19, com a rematrícula (US-19) junto; spec aguardando aprovação; falta tela |
+| US-20, US-21, US-22 Sessões, chamada e lançamento retroativo (SCRUM-45, 46, 47) | backend pronto na PR #19, com o relatório (US-24) junto; spec aguardando aprovação; falta tela |
 
 ## 10. O que falta
 
 **Para fechar o que já foi feito**
-- Abrir o PR da branch de escrita e decidir, com o autor do PR #1, qual implementação das rotas de projeto e ciclo entra.
+- Ordem de merge combinada no PR #17: #17 → #1 → #18 → #19 → #12 (a migration do #12 é renumerada para depois da 0011).
 - CI no GitHub Actions (há uma branch em andamento, `feat/CI`).
 - Ligar o backup (bucket no R2 e segredos no GitHub) e fazer o primeiro teste de restauração.
 - Trocar as credenciais que ficaram no histórico do Git em 22/09.
@@ -297,4 +297,4 @@ Como rodar localmente: `RETOMADA.md`, seção "Montando o ambiente".
 - Prazo de inatividade que sinaliza uma conta para revisão.
 - As perguntas em aberto das specs 003 a 006: o que o educador vê, endereço, parentesco, campos da ficha, critérios de prioridade da fila, limite de faltas seguidas e de dias de atraso.
 
-**Próximas specs do backend**, na ordem de dependência: 003, 004, 005 e 006 estão implementadas e aguardam aprovação → 007 psicossocial → benefícios, consentimento, RH, alertas e exportação completa.
+**Próximas specs do backend**, na ordem de dependência: 003 a 006 implementadas nos PRs #18 e #19 → 007 psicossocial (#21), 013 funcionários e voluntários (#20), 014 consentimento e 015 indicadores e exportação (#24), todas em rascunho → benefícios e alertas.

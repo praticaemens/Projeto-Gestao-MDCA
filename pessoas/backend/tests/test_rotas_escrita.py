@@ -1,5 +1,6 @@
-"""Testes das rotas de escrita da primeira entrega: projetos, ciclos e grade
-(spec 002), criacao de usuario e papeis, organizacao e auditoria (spec 001).
+"""Testes das rotas de escrita da spec 001: criacao de usuario e papeis,
+organizacao e auditoria. As rotas de escrita de projetos, ciclos e grade
+(spec 002) sao do PR #1/#12, com os testes delas (combinado no PR #17).
 
 O que a PADROES secao 7 torna obrigatorio aqui: toda regra de RBAC negada,
 toda escrita gerando auditoria, e nenhuma rota de exclusao de recurso.
@@ -10,10 +11,7 @@ from sqlalchemy import text
 
 # Fixtures compartilhadas com os testes de leitura — importadas, nao
 # copiadas, para os dois arquivos semearem o mesmo cenario.
-from tests.test_rotas import SENHA, _cabecalhos, cliente, papeis, projeto_id  # noqa: F401
-
-LEITORES = [("educador", "rafael"), ("psicologo", "marina")]
-
+from tests.test_rotas import SENHA, _cabecalhos, cliente, papeis  # noqa: F401
 
 def _auditorias(db, entidade, acao, entidade_id=None):
     db.rollback()  # enxergar o que a rota commitou em outra sessao
@@ -29,302 +27,6 @@ def _eixo_id(db, codigo="educacao"):
     return db.execute(
         text("SELECT id FROM pessoas.eixo_atuacao WHERE codigo = :c"), {"c": codigo}
     ).scalar_one()
-
-
-@pytest.fixture
-def ciclo_id(cliente, papeis, projeto_id):  # noqa: F811
-    resposta = cliente.post(
-        f"/api/v1/projetos/{projeto_id}/ciclos",
-        json={"ano": 2026, "dataInicio": "2026-03-02", "dataFim": "2026-12-11", "vagas": 30},
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 201, resposta.text
-    return resposta.json()["id"]
-
-
-# ------------------------------------------------------------- projetos
-def test_coordenacao_cria_projeto_e_gera_auditoria(cliente, db, papeis):  # noqa: F811
-    resposta = cliente.post(
-        "/api/v1/projetos",
-        json={
-            "nome": "Oficina de leitura",
-            "tipo": "edital_externo",
-            "eixoAtuacaoId": _eixo_id(db),
-            "descricao": "Turma da tarde",
-        },
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 201, resposta.text
-    corpo = resposta.json()
-    assert corpo["ativo"] is True and corpo["nome"] == "Oficina de leitura"
-    assert _auditorias(db, "projeto", "criar", corpo["id"]) == 1
-
-
-@pytest.mark.parametrize("papel_conta", LEITORES)
-def test_quem_so_le_nao_cria_projeto(cliente, db, papeis, papel_conta):  # noqa: F811
-    resposta = cliente.post(
-        "/api/v1/projetos",
-        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": _eixo_id(db)},
-        headers=_cabecalhos(cliente, papel_conta[1]),
-    )
-    assert resposta.status_code == 403
-
-
-def test_criar_projeto_recusa_eixo_inexistente_e_tipo_fora_da_lista(cliente, db, papeis):  # noqa: F811
-    cabecalhos = _cabecalhos(cliente, "carlos")
-    sem_eixo = cliente.post(
-        "/api/v1/projetos",
-        json={"nome": "X", "tipo": "projeto_da_casa", "eixoAtuacaoId": 999999},
-        headers=cabecalhos,
-    )
-    assert sem_eixo.status_code == 422
-    assert sem_eixo.json()["erro"]["codigo"] == "eixo_inexistente"
-
-    tipo_errado = cliente.post(
-        "/api/v1/projetos",
-        json={"nome": "X", "tipo": "inventado", "eixoAtuacaoId": _eixo_id(db)},
-        headers=cabecalhos,
-    )
-    assert tipo_errado.status_code == 422
-
-
-def test_campo_desconhecido_e_recusado(cliente, db, papeis, projeto_id):  # noqa: F811
-    """Sem `extra=forbid`, um nome de campo errado seria ignorado e a tela
-    acharia que salvou."""
-    resposta = cliente.patch(
-        f"/api/v1/projetos/{projeto_id}",
-        json={"eixoId": _eixo_id(db, "nutricao")},
-        headers=_cabecalhos(cliente, "carlos"),
-    )
-    assert resposta.status_code == 422
-
-
-def test_editar_projeto_audita_so_o_que_mudou(cliente, db, papeis, projeto_id):  # noqa: F811
-    resposta = cliente.patch(
-        f"/api/v1/projetos/{projeto_id}",
-        json={"nome": "Reforco escolar 2", "eixoAtuacaoId": _eixo_id(db, "nutricao")},
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 200, resposta.text
-    assert resposta.json()["nome"] == "Reforco escolar 2"
-
-    db.rollback()
-    detalhes = db.execute(
-        text(
-            "SELECT detalhes_json FROM pessoas.log_auditoria "
-            "WHERE entidade = 'projeto' AND acao = 'atualizar' AND entidade_id = :i"
-        ),
-        {"i": projeto_id},
-    ).scalar_one()
-    assert detalhes["nome"] == {"antes": "Reforco escolar", "depois": "Reforco escolar 2"}
-    assert set(detalhes) == {"nome", "eixo_atuacao_id"}
-
-    # Mandar de novo o mesmo valor nao e mudanca: nenhuma auditoria nova.
-    cliente.patch(
-        f"/api/v1/projetos/{projeto_id}",
-        json={"nome": "Reforco escolar 2"},
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert _auditorias(db, "projeto", "atualizar", projeto_id) == 1
-
-
-def test_patch_de_projeto_ainda_aceita_so_ativo(cliente, papeis, projeto_id):  # noqa: F811
-    """E o que a lista de projetos do frontend manda hoje."""
-    resposta = cliente.patch(
-        f"/api/v1/projetos/{projeto_id}", json={"ativo": False}, headers=_cabecalhos(cliente, "ana")
-    )
-    assert resposta.status_code == 200
-    assert resposta.json()["ativo"] is False
-
-
-@pytest.mark.parametrize("corpo", [{}, {"nome": None}, {"tipo": None}])
-def test_patch_de_projeto_recusa_vazio_e_nulo_em_campo_obrigatorio(
-    cliente, papeis, projeto_id, corpo  # noqa: F811
-):
-    resposta = cliente.patch(
-        f"/api/v1/projetos/{projeto_id}", json=corpo, headers=_cabecalhos(cliente, "ana")
-    )
-    assert resposta.status_code == 422
-
-
-def test_obter_projeto_e_404_no_envelope(cliente, papeis, projeto_id):  # noqa: F811
-    cabecalhos = _cabecalhos(cliente, "rafael")
-    assert cliente.get(f"/api/v1/projetos/{projeto_id}", headers=cabecalhos).status_code == 200
-    resposta = cliente.get("/api/v1/projetos/999999", headers=cabecalhos)
-    assert resposta.status_code == 404
-    assert resposta.json()["erro"]["codigo"] == "projeto_nao_encontrado"
-
-
-# --------------------------------------------------------------- ciclos
-def test_ciclo_nasce_planejado_e_gera_auditoria(cliente, db, papeis, ciclo_id):  # noqa: F811
-    corpo = cliente.get(f"/api/v1/ciclos/{ciclo_id}", headers=_cabecalhos(cliente, "rafael")).json()
-    assert corpo["status"] == "planejado"
-    assert corpo["renovacaoDeCicloId"] is None
-    assert _auditorias(db, "ciclo", "criar", ciclo_id) == 1
-
-
-def test_renovacao_cria_ciclo_novo_no_mesmo_projeto(cliente, db, papeis, projeto_id, ciclo_id):  # noqa: F811
-    """RN04: renovar e ciclo novo apontando o anterior; o projeto e o mesmo."""
-    resposta = cliente.post(
-        f"/api/v1/projetos/{projeto_id}/ciclos",
-        json={
-            "ano": 2027,
-            "dataInicio": "2027-03-01",
-            "dataFim": "2027-12-10",
-            "vagas": 30,
-            "renovacaoDeCicloId": ciclo_id,
-        },
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 201, resposta.text
-    novo = resposta.json()
-    assert novo["renovacaoDeCicloId"] == ciclo_id and novo["projetoId"] == projeto_id
-    assert _auditorias(db, "ciclo", "renovar", novo["id"]) == 1
-
-    lista = cliente.get(
-        f"/api/v1/projetos/{projeto_id}/ciclos", headers=_cabecalhos(cliente, "rafael")
-    ).json()
-    assert lista["total"] == 2
-
-
-def test_renovacao_nao_atravessa_projetos(cliente, db, papeis, ciclo_id):  # noqa: F811
-    outro = cliente.post(
-        "/api/v1/projetos",
-        json={"nome": "Outro", "tipo": "projeto_da_casa", "eixoAtuacaoId": _eixo_id(db)},
-        headers=_cabecalhos(cliente, "ana"),
-    ).json()
-    resposta = cliente.post(
-        f"/api/v1/projetos/{outro['id']}/ciclos",
-        json={
-            "ano": 2027,
-            "dataInicio": "2027-03-01",
-            "dataFim": "2027-12-10",
-            "vagas": 10,
-            "renovacaoDeCicloId": ciclo_id,
-        },
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 422
-    assert resposta.json()["erro"]["codigo"] == "renovacao_invalida"
-
-
-@pytest.mark.parametrize(
-    "corpo",
-    [
-        # Mesmas regras dos CHECK da migration 0006, devolvidas como 422.
-        {"ano": 2026, "dataInicio": "2026-12-01", "dataFim": "2026-03-01", "vagas": 10},
-        {"ano": 2026, "dataInicio": "2026-03-01", "dataFim": "2026-12-01", "vagas": 0},
-        {"ano": 20266, "dataInicio": "2026-03-01", "dataFim": "2026-12-01", "vagas": 10},
-        {"ano": 2026, "dataInicio": "2026-03-01", "dataFim": "2026-12-01", "vagas": 10,
-         "status": "encerrado"},
-    ],
-)
-def test_ciclo_invalido_e_recusado(cliente, papeis, projeto_id, corpo):  # noqa: F811
-    resposta = cliente.post(
-        f"/api/v1/projetos/{projeto_id}/ciclos", json=corpo, headers=_cabecalhos(cliente, "ana")
-    )
-    assert resposta.status_code == 422
-
-
-def test_ciclo_em_projeto_inexistente_e_404(cliente, papeis):  # noqa: F811
-    resposta = cliente.post(
-        "/api/v1/projetos/999999/ciclos",
-        json={"ano": 2026, "dataInicio": "2026-03-01", "dataFim": "2026-12-01", "vagas": 10},
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 404
-
-
-def test_editar_ciclo_confere_a_vigencia_final(cliente, db, papeis, ciclo_id):  # noqa: F811
-    """So `dataFim` no corpo: a checagem precisa usar o `dataInicio` que ja
-    esta no banco."""
-    cabecalhos = _cabecalhos(cliente, "ana")
-    ruim = cliente.patch(f"/api/v1/ciclos/{ciclo_id}", json={"dataFim": "2026-01-01"}, headers=cabecalhos)
-    assert ruim.status_code == 422
-    assert ruim.json()["erro"]["codigo"] == "vigencia_invalida"
-
-    bom = cliente.patch(
-        f"/api/v1/ciclos/{ciclo_id}", json={"status": "em_execucao", "vagas": 25}, headers=cabecalhos
-    )
-    assert bom.status_code == 200, bom.text
-    assert bom.json()["status"] == "em_execucao" and bom.json()["vagas"] == 25
-    assert _auditorias(db, "ciclo", "atualizar", ciclo_id) == 1
-
-
-@pytest.mark.parametrize("papel_conta", LEITORES)
-def test_quem_so_le_nao_mexe_em_ciclo(cliente, papeis, projeto_id, ciclo_id, papel_conta):  # noqa: F811
-    cabecalhos = _cabecalhos(cliente, papel_conta[1])
-    assert cliente.post(
-        f"/api/v1/projetos/{projeto_id}/ciclos",
-        json={"ano": 2026, "dataInicio": "2026-03-01", "dataFim": "2026-12-01", "vagas": 10},
-        headers=cabecalhos,
-    ).status_code == 403
-    assert cliente.patch(
-        f"/api/v1/ciclos/{ciclo_id}", json={"vagas": 5}, headers=cabecalhos
-    ).status_code == 403
-    assert cliente.put(
-        f"/api/v1/ciclos/{ciclo_id}/dias", json={"dias": []}, headers=cabecalhos
-    ).status_code == 403
-
-
-def test_ciclo_nao_tem_rota_de_exclusao(cliente, papeis, ciclo_id):  # noqa: F811
-    resposta = cliente.delete(f"/api/v1/ciclos/{ciclo_id}", headers=_cabecalhos(cliente, "carlos"))
-    assert resposta.status_code == 405
-
-
-# --------------------------------------------------------- grade de dias
-GRADE = {
-    "dias": [
-        {"diaSemana": 2, "horaInicio": "14:00", "horaFim": "17:00"},
-        {"diaSemana": 4, "horaInicio": "14:00", "horaFim": "17:00"},
-    ]
-}
-
-
-def test_grade_e_substituida_inteira_e_auditada_uma_vez(cliente, db, papeis, ciclo_id):  # noqa: F811
-    cabecalhos = _cabecalhos(cliente, "ana")
-    resposta = cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias", json=GRADE, headers=cabecalhos)
-    assert resposta.status_code == 200, resposta.text
-    assert [d["diaSemana"] for d in resposta.json()["itens"]] == [2, 4]
-
-    # Troca a grade inteira: a terca some, entra a sexta.
-    nova = {"dias": [{"diaSemana": 5, "horaInicio": "08:00", "horaFim": "11:30"}]}
-    resposta = cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias", json=nova, headers=cabecalhos)
-    assert [d["diaSemana"] for d in resposta.json()["itens"]] == [5]
-
-    lida = cliente.get(f"/api/v1/ciclos/{ciclo_id}/dias", headers=_cabecalhos(cliente, "rafael")).json()
-    assert lida["total"] == 1 and lida["itens"][0]["horaFim"] == "11:30:00"
-
-    # Duas reescritas que mudaram algo = duas auditorias; repetir a mesma
-    # grade nao gera a terceira.
-    cliente.put(f"/api/v1/ciclos/{ciclo_id}/dias", json=nova, headers=cabecalhos)
-    assert _auditorias(db, "dia_atividade", "definir_grade", ciclo_id) == 2
-
-
-@pytest.mark.parametrize(
-    "dias",
-    [
-        [{"diaSemana": 0, "horaInicio": "14:00", "horaFim": "17:00"}],
-        [{"diaSemana": 8, "horaInicio": "14:00", "horaFim": "17:00"}],
-        [{"diaSemana": 2, "horaInicio": "17:00", "horaFim": "14:00"}],
-        [{"diaSemana": 2, "horaInicio": "14:00", "horaFim": "14:00"}],
-        [
-            {"diaSemana": 2, "horaInicio": "14:00", "horaFim": "17:00"},
-            {"diaSemana": 2, "horaInicio": "14:00", "horaFim": "16:00"},
-        ],
-    ],
-)
-def test_grade_invalida_e_recusada(cliente, papeis, ciclo_id, dias):  # noqa: F811
-    resposta = cliente.put(
-        f"/api/v1/ciclos/{ciclo_id}/dias", json={"dias": dias}, headers=_cabecalhos(cliente, "ana")
-    )
-    assert resposta.status_code == 422
-
-
-def test_grade_de_ciclo_inexistente_e_404(cliente, papeis):  # noqa: F811
-    cabecalhos = _cabecalhos(cliente, "ana")
-    assert cliente.get("/api/v1/ciclos/999999/dias", headers=cabecalhos).status_code == 404
-    assert cliente.put("/api/v1/ciclos/999999/dias", json=GRADE, headers=cabecalhos).status_code == 404
 
 
 # ------------------------------------------------------------- usuarios
@@ -399,18 +101,6 @@ def test_email_obviamente_invalido_e_recusado_no_schema(cliente, papeis, email):
     )
     assert resposta.status_code == 422
     assert "email" in [d["campo"] for d in resposta.json()["erro"]["detalhes"]]
-
-
-def test_ciclo_com_as_duas_datas_invertidas_e_recusado_no_schema(
-    cliente, papeis, ciclo_id  # noqa: F811
-):
-    resposta = cliente.patch(
-        f"/api/v1/ciclos/{ciclo_id}",
-        json={"dataInicio": "2026-12-01", "dataFim": "2026-03-01"},
-        headers=_cabecalhos(cliente, "ana"),
-    )
-    assert resposta.status_code == 422
-    assert resposta.json()["erro"]["codigo"] == "dados_invalidos"
 
 
 def test_conceder_e_revogar_papel_valem_no_proximo_request(cliente, db, papeis):  # noqa: F811
@@ -545,21 +235,28 @@ def test_organizacao_recusa_dado_invalido(cliente, papeis, organizacao_restaurad
 
 
 # ------------------------------------------------------------- auditoria
-def test_auditoria_lista_filtra_e_mostra_antes_e_depois(cliente, db, papeis, projeto_id):  # noqa: F811
+def test_auditoria_lista_filtra_e_mostra_antes_e_depois(
+    cliente, db, papeis, organizacao_restaurada  # noqa: F811
+):
     cliente.patch(
-        f"/api/v1/projetos/{projeto_id}", json={"nome": "Novo nome"}, headers=_cabecalhos(cliente, "ana")
-    )
-    resposta = cliente.get(
-        f"/api/v1/auditoria?entidade=projeto&entidade_id={projeto_id}",
+        "/api/v1/organizacao",
+        json={"horarioFuncionamento": "7h-19h"},
         headers=_cabecalhos(cliente, "carlos"),
+    )
+    organizacao_id = cliente.get(
+        "/api/v1/organizacao", headers=_cabecalhos(cliente, "carlos")
+    ).json()["id"]
+    resposta = cliente.get(
+        f"/api/v1/auditoria?entidade=organizacao&entidade_id={organizacao_id}",
+        headers=_cabecalhos(cliente, "ana"),
     )
     assert resposta.status_code == 200
     corpo = resposta.json()
     assert corpo["total"] == 1
     registro = corpo["itens"][0]
     assert registro["acao"] == "atualizar"
-    assert registro["usuarioNome"] == "Ana Coord"
-    assert registro["detalhes"]["nome"] == {"antes": "Reforco escolar", "depois": "Novo nome"}
+    assert registro["usuarioNome"] == "Carlos Admin"
+    assert registro["detalhes"]["horario_funcionamento"]["depois"] == "7h-19h"
 
 
 def test_auditoria_vem_da_mais_recente_e_inclui_acao_de_sistema(cliente, papeis):  # noqa: F811
@@ -615,5 +312,5 @@ def test_auditoria_nunca_devolve_conteudo_confidencial(cliente, db, papeis, engi
 
 
 def test_rotas_novas_exigem_token(cliente):  # noqa: F811
-    for caminho in ("/api/v1/organizacao", "/api/v1/auditoria", "/api/v1/projetos/1", "/api/v1/ciclos/1/dias"):
+    for caminho in ("/api/v1/organizacao", "/api/v1/auditoria", "/api/v1/usuarios"):
         assert cliente.get(caminho).status_code == 401, caminho

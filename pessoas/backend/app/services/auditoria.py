@@ -6,12 +6,11 @@ negocio e o registro de auditoria.
 
 Vocabulario de `acao` em uso (texto livre por decisao do plano, secao 2.7):
 criar, atualizar, conceder_papel, revogar_papel, revogar_acesso,
-reativar_acesso, ativar, desativar, reativar (crianca e responsavel voltando,
-spec 004), renovar (ciclo criado como renovacao de outro), definir_grade
-(grade de dias, `entidade_id` = ciclo), promover e encerrar (fila de espera,
-spec 003), desligar, transferir e rematricular (matricula, spec 005),
-definir_educadores e gerar_sessoes (`entidade_id` = ciclo), cancelar e
-registrar_chamada (sessao, spec 006).
+reativar_acesso, desativar e reativar (crianca e responsavel, spec 004),
+promover e encerrar (fila de espera, spec 003), desligar, transferir e
+rematricular (matricula, spec 005), definir_educadores e gerar_sessoes
+(`entidade_id` = ciclo), cancelar e registrar_chamada (sessao, spec 006).
+As acoes de projeto e ciclo vem com o PR #1/#12.
 """
 
 from typing import Any
