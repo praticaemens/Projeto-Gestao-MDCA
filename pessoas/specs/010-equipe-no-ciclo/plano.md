@@ -1,6 +1,6 @@
 # 010 — Plano técnico: equipe no ciclo
 
-> Herda o padrão da 001 (PK identity, `VARCHAR`+`CHECK`, `TIMESTAMPTZ`, trigger de `atualizado_em`, privilégio por coluna, auditoria na mesma transação). Depende da spec 002 (`ciclo`) e da 001 (`usuario`).
+> Alinhado com a spec 013: o vínculo é `usuario_id` e **não** migra para `funcionario_id`. Herda o padrão da 001 (PK identity, `VARCHAR`+`CHECK`, `TIMESTAMPTZ`, trigger de `atualizado_em`, privilégio por coluna, auditoria na mesma transação). Depende da spec 002 (`ciclo`) e da 001 (`usuario`).
 
 ```sql
 CREATE TABLE pessoas.vinculo_equipe (

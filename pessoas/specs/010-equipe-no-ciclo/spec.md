@@ -8,8 +8,14 @@ Hoje nenhuma spec diz **quem trabalha em qual ciclo**. Sem isso: o `educador` n�
 
 ## Fora de escopo
 
-- Cadastro de funcionário/voluntário (EP-13) e o papel Administrativo/RH (`docs/PERSONAS.md`). Por ora só `usuario` (quem tem login).
+- Cadastro de funcionário/voluntário (EP-13): é a **spec 013**. O papel que opera o RH é a P-1 da 013. Aqui o vínculo é só de `usuario` (quem tem login).
 - Matrícula de criança (spec 005).
+
+## Relação com a spec 013 (conferido em 2026-11-10)
+
+A 013 (PR #20) decide que **funcionário e voluntário não são usuários**: a mesma pessoa pode ter os dois registros, ou só um. Ela responde a pergunta 3 desta spec: **o vínculo continua em `usuario_id`; não migra para `funcionario_id`**. O histórico de cargo e projeto do funcionário (`funcionario_historico`) é registro de RH e **não concede nem delimita acesso**. Se a P-2 da 013 criar uma ligação `funcionario ↔ usuario`, ela é feita uma vez, na 013, e esta spec não muda. Consequências:
+- Quem **não tem login** (ex.: voluntário de redes sociais) **não aparece** na equipe do ciclo desta spec. A "equipe do projeto" que a tela mostra, por ora, é a de quem acessa o sistema. Se a MDCA quiser listar também quem não tem login, é uma segunda lista, vinda da 013.
+- A 013 tem `projeto_id` no cadastro de funcionário (projeto vinculado, para RH). Isso **não** substitui o vínculo ao **ciclo** desta spec: o primeiro é dado funcional; o segundo delimita o que o `educador` enxerga.
 
 ## Regras de negócio
 
@@ -53,4 +59,5 @@ DDL em `plano.md`.
 
 1. **O psicólogo é transversal a todos os ciclos ou vinculado como o educador?** Se transversal, vê todas as crianças (afeta a spec 004). É decisão do cliente.
 2. `funcao` é lista fechada (educador, apoio, estagiário…) ou texto livre?
-3. Quando o EP-13 existir, o vínculo migra para `funcionario_id` ou convive com `usuario_id`?
+3. ~~Quando o EP-13 existir, o vínculo migra para `funcionario_id`?~~ **Respondida pela 013:** não; continua em `usuario_id`.
+4. Duas listas de equipe (quem tem login, e quem só tem cadastro de RH) ou uma só? Depende da P-2 da 013.
