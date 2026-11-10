@@ -108,3 +108,20 @@ As de número 1 a 3 mudam permissão ou schema e precisam de resposta antes de a
 5. **Família pode ser desativada?** As histórias não dizem. Hoje: família nunca é excluída, mas também não tem estado ativo/inativo.
 6. **Uma criança pode trocar de família** (guarda transferida, acolhimento)? Esta spec permite editar `familia_id`, com auditoria. Se a MDCA precisar do histórico de guarda como dado próprio, é outra modelagem.
 7. **Transferência internacional (LGPD art. 33, `CONTEXTO_MDCA.md` §15)**: esta é a primeira tabela com dado de criança. Com dados fictícios, o desenvolvimento segue; **antes de qualquer dado real**, a justificativa precisa estar registrada.
+
+## Emenda proposta (2026-11-05) — foto e página de perfil
+
+> Vem do protótipo de telas e das notas de pendências. **Proposta para revisão do time**, não decisão. Nada disto altera o que já está implementado.
+
+**Foto da criança.** A administração (`admin`/`coordenacao`) pode enviar e remover uma foto; a criança não tem login e não escolhe. É dado pessoal de menor (LGPD art. 14), então:
+- armazenamento **privado** (R2), chave opaca `criancas/{id}/{uuid}.{ext}`; no banco só `crianca.foto_chave` (nullable), nunca URL;
+- backend valida o tipo **pelo conteúdo**, o tamanho e reencoda a imagem (remove EXIF/GPS); entrega só por URL assinada de curta duração;
+- auditoria registra "foto trocada/removida", sem chave nem nome de arquivo;
+- remover a foto é **remoção do arquivo no bucket, não do registro**: `foto_chave` volta a `null`, a auditoria registra a ação e o cadastro da criança segue intacto (RN01). Não abre precedente de exclusão de pessoa.
+- **Quem vê a foto:** só quem já pode ver a criança. O que o `educador` vê depende da pergunta 1 desta spec; até lá ele não vê a foto (403 junto com o cadastro).
+
+**Página de perfil** (`/criancas/:id`): foto, dados, família e responsáveis ativos, matrículas (spec 005) e fichas (spec 008). É só leitura agregada; não cria dado novo.
+
+**Perguntas novas:** (0) o **psicólogo é transversal** a todos os ciclos? Se for, ele lê todas as crianças e a tabela de permissões desta spec muda (ver pergunta equivalente na spec 010); (a) gravar foto exige consentimento de uso de imagem separado (RN10, EP-09)? (b) tamanho/formatos máximos e retenção da foto após desativação.
+
+**Sobre a pergunta 4 desta spec (campos da ficha):** o protótipo traz a ficha "Cadastro de Educandos" com escola, CPF/NIS, situação socioeconômica e motivo de ingresso. Esses campos **não** entram em `crianca` por esta emenda. A spec 008 trata a ficha como complemento preenchido depois do cadastro; só o que a MDCA declarar de uso migra para cá.
