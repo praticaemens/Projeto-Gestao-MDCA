@@ -26,6 +26,23 @@ class ModeloDaApi(BaseModel):
     )
 
 
+class EntradaDaApi(ModeloDaApi):
+    """Base dos corpos de ENTRADA. Campo desconhecido e erro (422), nao
+    silencio: `{"eixoId": 2}` no lugar de `{"eixoAtuacaoId": 2}` seria
+    descartado sem aviso e a tela acharia que salvou. Tambem fecha a porta a
+    quem mandar `id`, `criadoEm` ou `status` onde nao cabe."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+def sem_byte_nulo(valor: str | None) -> str | None:
+    """O Postgres recusa `\\x00` em texto com DataError — que vira 500 e leva
+    os parametros do INSERT para o log. Barrado aqui, vira 422."""
+    if valor is not None and "\x00" in valor:
+        raise ValueError("Texto tem caractere invalido.")
+    return valor
+
+
 class Pagina(BaseModel, Generic[T]):
     """Envelope de lista do contrato (PADROES_TECNICOS.md secao 2):
 

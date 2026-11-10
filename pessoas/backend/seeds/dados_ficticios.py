@@ -25,7 +25,7 @@ Decisoes que valem a leitura:
 - **Nenhuma senha fixa em codigo.** Uma senha aleatoria e sorteada por
   execucao e impressa UMA vez, no fim. `--senha` existe para o banco local,
   onde repetir a senha entre execucoes e conveniente.
-- **Conta de seed e reconhecivel:** todo e-mail termina em `@seed.mdca.test`
+- **Conta de seed e reconhecivel:** todo e-mail termina em `@seed.mdca.example`
   (`.example` e reservado pela RFC 2606: nao pode ser registrado, nao resolve
   e nao recebe e-mail). Achar e desligar as contas de seed e um `LIKE`.
 - **Banco remoto exige `--confirmar-remoto`, e `production` e recusado
