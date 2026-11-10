@@ -4,7 +4,10 @@
 !.env.example
 # Exceção deliberada: configuração de build do frontend, só com variáveis
 # VITE_* e só com valor público (a URL da API). Ver o cabeçalho do arquivo.
+# Uma linha por arquivo, nominal — nunca um padrão amplo tipo
+# `!*.env.production`, que abriria a porta para qualquer pasta futura.
 !pessoas/frontend/.env.production
+!mdca-telas/.env.production
 # Caminho do Windows que virou nome de arquivo. Foi assim que dois dumps do
 # .env entraram no repositorio em 2026-09-22: um `> C:\Programas\...` no bash
 # criou `C:Programas` no diretorio corrente, e um `git add -A` o varreu.
