@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import UsuarioLogado
 from app.auth.jwt import criar_token
 from app.services.rate_limit import dentro_do_limite
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.security import HASH_DUMMY, EmailInvalido, normalizar_email, verificar_senha
 from app.models.papel import Papel
@@ -53,7 +54,13 @@ def login(
     db: Annotated[Session, Depends(get_db)],
 ) -> RespostaDeLogin:
     try:
-        email = normalizar_email(credenciais.email)
+        # Contas do seed usam @*.example (RFC 2606, nunca resolve/registra —
+        # ver app/core/security.py::normalizar_email). Fora de producao isso
+        # precisa logar igual a qualquer conta; em producao, TLD reservada
+        # nunca e de ninguem de verdade, entao continua recusada.
+        email = normalizar_email(
+            credenciais.email, permitir_dominio_reservado=not get_settings().is_production
+        )
     except EmailInvalido:
         # A mensagem do validador pode conter pedaco do endereco digitado e
         # nunca vai para o cliente nem para log (constituicao secao 1).

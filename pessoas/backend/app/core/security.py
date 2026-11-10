@@ -55,7 +55,7 @@ def _gerar_hash_dummy() -> str:
 HASH_DUMMY = _gerar_hash_dummy()
 
 
-def normalizar_email(email: str) -> str:
+def normalizar_email(email: str, *, permitir_dominio_reservado: bool = False) -> str:
     """Forma canonica do e-mail: e o que `usuario.email` guarda e o que o login
     compara por igualdade. Levanta `EmailInvalido` se nao for um e-mail valido.
 
@@ -65,11 +65,26 @@ def normalizar_email(email: str) -> str:
       IDN escrito das duas formas — todos viravam contas diferentes antes.
     - O CHECK `ck_usuario_email_normalizado` (migration 0004) recusa no banco
       qualquer coisa fora dessa forma.
+
+    `permitir_dominio_reservado`: o email-validator recusa por sintaxe (nao
+    por DNS — `check_deliverability=False` nao afeta isto) qualquer dominio
+    nas TLDs reservadas da RFC 2606 (`test`, `example`, `invalid`,
+    `localhost`). Os e-mails de `seeds/dados.py` usam `@seed.mdca.example`
+    exatamente PORQUE essa TLD nunca resolve e nunca sera registrada — ou
+    seja, o dominio foi escolhido pela mesma propriedade que faz o
+    email-validator recusa-lo por padrao. Achado rodando o seed pela
+    primeira vez (ver docs/BACKUP.md, teste de restauracao de 2026-10-05):
+    `python -m seeds.dados_ficticios` nunca tinha completado. So quem chama
+    com `origem="seed"` (services/usuarios.py) passa True aqui — login e
+    cadastro normal continuam recusando TLD reservada.
     """
     bruto = unicodedata.normalize("NFC", email).strip()
     try:
         validado = validate_email(
-            bruto, check_deliverability=False, allow_smtputf8=False
+            bruto,
+            check_deliverability=False,
+            allow_smtputf8=False,
+            test_environment=permitir_dominio_reservado,
         )
     except EmailNotValidError as erro:
         raise EmailInvalido(f"E-mail invalido: {erro}") from erro

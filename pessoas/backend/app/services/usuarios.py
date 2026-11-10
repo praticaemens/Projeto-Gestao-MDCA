@@ -171,7 +171,7 @@ def criar_usuario(
         # Sem isto o banco recusa com DataError, cuja mensagem carrega os
         # parametros do INSERT (inclusive senha_hash) para o log.
         raise ErroUsuario(f"Nome pode ter no maximo {TAMANHO_MAXIMO_NOME} caracteres.")
-    email_normalizado = normalizar_email(email)
+    email_normalizado = normalizar_email(email, permitir_dominio_reservado=origem == "seed")
     validar_senha_nova(senha)
 
     # INSERT ... ON CONFLICT DO NOTHING, e nao "consultar e depois inserir":
