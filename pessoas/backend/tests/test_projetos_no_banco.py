@@ -148,8 +148,8 @@ def test_banco_recusa_dia_de_atividade_incoerente(db, dia, inicio, fim, estado):
 
 
 def test_banco_recusa_grade_duplicada(db):
-
     ciclo_id = _ciclo(db, _projeto(db))
+
     def inserir():
         db.execute(
             text(
