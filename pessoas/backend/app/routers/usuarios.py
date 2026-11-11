@@ -78,6 +78,7 @@ def _na_lista(db: Session, usuario_id: int) -> UsuarioNaLista:
         ativo=alvo.ativo,
         papeis=_com_papeis(db, [alvo.id]).get(alvo.id, []),
         criado_em=alvo.criado_em,
+        nascimento=alvo.nascimento,
     )
 
 
@@ -148,6 +149,7 @@ def listar_usuarios(
                 ativo=u.ativo,
                 papeis=papeis.get(u.id, []),
                 criado_em=u.criado_em,
+                nascimento=u.nascimento,
             )
             for u in usuarios
         ],
@@ -169,12 +171,17 @@ def atualizar_usuario(
     """Revoga ou devolve acesso. O efeito e imediato: a dependencia de
     autenticacao le `usuario.ativo` a cada requisicao, entao a pessoa cai no
     proximo clique mesmo com o token ainda dentro da validade (US-04)."""
+    enviados = dados.model_fields_set
+    campos = {c: getattr(dados, c) for c in ("nome", "email", "nascimento") if c in enviados}
     with _traduzindo_erros(db):
+        if campos:
+            servico.atualizar_dados(db, autor_id=autor.id, usuario_id=usuario_id, campos=campos)
         # Devolve `bool` (se mudou), nao o objeto — diferente do servico de
         # projetos. O usuario e carregado depois, ja com a trava liberada.
-        servico.definir_ativo(
-            db, autor_id=autor.id, usuario_id=usuario_id, ativo=dados.ativo
-        )
+        if dados.ativo is not None:
+            servico.definir_ativo(
+                db, autor_id=autor.id, usuario_id=usuario_id, ativo=dados.ativo
+            )
     db.commit()
     return _na_lista(db, usuario_id)
 
@@ -196,6 +203,10 @@ def criar_usuario(
         novo = servico.criar_usuario(
             db, autor_id=autor.id, nome=dados.nome, email=dados.email, senha=dados.senha
         )
+        if dados.nascimento is not None:
+            servico.atualizar_dados(
+                db, autor_id=autor.id, usuario_id=novo.id, campos={"nascimento": dados.nascimento}
+            )
         for codigo in dict.fromkeys(dados.papeis):  # sem repetidos, na ordem
             servico.conceder_papel(
                 db, autor_id=autor.id, usuario_id=novo.id, papel_codigo=codigo

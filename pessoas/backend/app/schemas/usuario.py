@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import Field, field_validator
 
@@ -18,13 +18,25 @@ class UsuarioNaLista(ModeloDaApi):
     ativo: bool
     papeis: list[str]
     criado_em: datetime
+    nascimento: date | None = None
 
 
 class AtualizacaoDeUsuario(ModeloDaApi):
-    """Hoje so `ativo`. Revogar acesso (US-04) e desativar, nunca excluir
-    (RN01/RN13) — por isso nao existe `DELETE` neste recurso."""
+    """`ativo`: revogar acesso (US-04) e desativar, nunca excluir (RN01/RN13)
+    — por isso nao existe `DELETE` neste recurso. Nome, e-mail e nascimento
+    vem da tela "Editar pessoa" (spec 016). So muda o que vier."""
 
-    ativo: bool = Field(description="false revoga o acesso; true devolve")
+    ativo: bool | None = Field(default=None, description="false revoga o acesso; true devolve")
+    nome: str | None = Field(default=None, min_length=1, max_length=200)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    nascimento: date | None = None
+
+    @field_validator("nascimento")
+    @classmethod
+    def _nao_futuro(cls, valor: date | None) -> date | None:
+        if valor is not None and valor > date.today():
+            raise ValueError("A data de nascimento nao pode ser no futuro.")
+        return valor
 
 
 class CriacaoDeUsuario(EntradaDaApi):
@@ -44,6 +56,7 @@ class CriacaoDeUsuario(EntradaDaApi):
     email: str = Field(min_length=3, max_length=254)
     senha: str = Field(min_length=TAMANHO_MINIMO_SENHA, max_length=200)
     papeis: list[str] = Field(default_factory=list, max_length=4)
+    nascimento: date | None = None
 
     @field_validator("email")
     @classmethod

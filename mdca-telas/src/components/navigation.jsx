@@ -41,13 +41,13 @@ const NAV = {
   },
 };
 
-function Sidebar({ collapsed, portais, portal, section, onNavigate, pendentes = 0, eventoHoje = false }) {
+function Sidebar({ collapsed, portais, portal, section, onNavigate, pendentes = 0, eventoHoje = false, nav = NAV }) {
   return (
     <aside style={{ width: collapsed ? 64 : 248, flexShrink: 0, background: col.sec, borderRight: `1px solid ${col.n100}`, display: "flex", flexDirection: "column", transition: "width 200ms cubic-bezier(.2,0,0,1)", overflow: "hidden" }}>
       <div style={{ padding: sp.s4, borderBottom: `1px solid ${col.n100}` }}>{collapsed ? <Logo variant="mono" /> : <Logo />}</div>
       <nav style={{ padding: sp.s3, display: "flex", flexDirection: "column", gap: sp.s5, overflowY: "auto" }}>
         {portais.map((key) => {
-          const group = NAV[key];
+          const group = nav[key];
           return (
             <div key={key}>
               {!collapsed && <div style={{ ...type.rotulo, color: col.n500, padding: "0 8px", marginBottom: sp.s2 }}>{group.label}</div>}

@@ -43,6 +43,10 @@ COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
     "limite_login.contador",  # UPSERT do rate limit (plano.md 001, 2.8)
     "projeto.ativo",  # desativar projeto e um UPDATE (spec 002; projeto nunca e excluido)
     "ciclo.status",  # planejado -> em_execucao -> encerrado (spec 002)
+    "crianca.ativo",  # desativar crianca e um UPDATE (spec 016; RN01, nunca exclui)
+    "solicitacao_acesso.status",  # aprovar/recusar pedido de acesso (spec 016)
+    "projeto_membro.papel",  # coordenacao do projeto e um papel na equipe (spec 016)
+    "ficha_preenchida.alvos",  # a ficha diz a quem se refere (spec 016)
 )
 
 # Unicas tabelas em que a aplicacao apaga linha (PADROES_TECNICOS.md secao 1).
@@ -55,6 +59,7 @@ TABELAS_COM_DELETE = (
     "limite_login",  # poda das janelas vencidas do rate limit
     "organizacao_eixo",  # eixos da organizacao sao um conjunto reescrito
     "dia_atividade",  # grade semanal do ciclo e reescrita (spec 002)
+    "projeto_membro",  # sair da equipe do projeto apaga o vinculo, nunca a pessoa (spec 016)
 )
 
 

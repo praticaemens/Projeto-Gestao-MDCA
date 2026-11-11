@@ -30,6 +30,8 @@ TABELAS_DO_MODULO = frozenset({
     "eixo_atuacao", "organizacao", "organizacao_eixo", "papel", "usuario",
     "usuario_papel", "log_auditoria", "limite_login", "projeto", "ciclo",
     "dia_atividade", "projeto_membro",
+    # Telas do mdca-telas (migration 0009, spec 016).
+    "crianca", "evento", "solicitacao_acesso", "ficha_preenchida", "atendimento",
 })
 
 

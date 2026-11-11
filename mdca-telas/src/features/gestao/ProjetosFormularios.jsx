@@ -1,32 +1,50 @@
 import { useState, useRef } from "react";
 import { Plus, AlertCircle, ImagePlus, Trash2 } from "lucide-react";
 import { col, fx, type, sp, radius } from "../../design/tokens.js";
-import { hoje } from "../../lib/datas.js";
 import { Button, Field } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { Modal } from "../../components/Modal.jsx";
 
-function NovoProjetoModal({ onCancel, onCreate }) {
-  const [nome, setNome] = useState("");
-  const [coordenador, setCoordenador] = useState("");
-  const [erro, setErro] = useState(false);
+function SelectCoordenacao({ pessoas, valor, onChange }) {
   return (
-    <Modal title="Novo projeto" onCancel={onCancel} onConfirm={() => { if (!nome.trim()) { setErro(true); return; } onCreate({ id: Date.now(), nome: nome.trim(), coordenador: coordenador.trim() || "A definir", status: "Em andamento", inicio: hoje() }); }} confirmLabel="Criar projeto" variant="primario">
+    <select className="mdca-focus" style={inputStyle(false)} value={valor ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">A definir</option>
+      {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+    </select>
+  );
+}
+
+function NovoProjetoModal({ eixos = [], pessoas = [], onCancel, onCreate }) {
+  const [nome, setNome] = useState("");
+  const [eixoAtuacaoId, setEixo] = useState(eixos[0]?.id ?? "");
+  const [coordenadorId, setCoordenador] = useState(null);
+  const [erro, setErro] = useState(false);
+  function criar() {
+    if (!nome.trim() || !eixoAtuacaoId) { setErro(true); return; }
+    onCreate({ nome: nome.trim(), eixoAtuacaoId, coordenadorId });
+  }
+  return (
+    <Modal title="Novo projeto" onCancel={onCancel} onConfirm={criar} confirmLabel="Criar projeto" variant="primario">
       <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
         <Field label="Nome do projeto" error={erro && !nome.trim() ? "Informe o nome." : undefined}>
           <input className="mdca-focus" autoFocus style={inputStyle(erro && !nome.trim())} value={nome} onChange={(e) => setNome(e.target.value)} />
         </Field>
+        <Field label="Eixo de atuação" error={erro && !eixoAtuacaoId ? "Escolha o eixo." : undefined}>
+          <select className="mdca-focus" style={inputStyle(erro && !eixoAtuacaoId)} value={eixoAtuacaoId} onChange={(e) => setEixo(Number(e.target.value))}>
+            {eixos.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+          </select>
+        </Field>
         <Field label="Coordenação" optional>
-          <input className="mdca-focus" style={inputStyle(false)} value={coordenador} onChange={(e) => setCoordenador(e.target.value)} />
+          <SelectCoordenacao pessoas={pessoas} valor={coordenadorId} onChange={setCoordenador} />
         </Field>
       </div>
     </Modal>
   );
 }
 
-function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
+function ConfigProjetoModal({ projeto, pessoas = [], onCancel, onSave, onToast }) {
   const [nome, setNome] = useState(projeto.nome);
-  const [coordenador, setCoordenador] = useState(projeto.coordenador || "");
+  const [coordenadorId, setCoordenador] = useState(projeto.coordenadorId ?? null);
   const [status, setStatus] = useState(projeto.status || "Em andamento");
   const [imagem, setImagem] = useState(projeto.imagem);
   const [erro, setErro] = useState(false);
@@ -42,7 +60,7 @@ function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
   }
   function submit() {
     if (!nome.trim()) { setErro(true); return; }
-    onSave({ ...projeto, nome: nome.trim(), coordenador: coordenador.trim() || "A definir", status, imagem });
+    onSave({ ...projeto, nome: nome.trim(), coordenadorId, status, imagem });
   }
 
   return (
@@ -52,7 +70,7 @@ function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
           <input className="mdca-focus" style={inputStyle(erro && !nome.trim())} value={nome} onChange={(e) => setNome(e.target.value)} />
         </Field>
         <Field label="Coordenação" optional>
-          <input className="mdca-focus" style={inputStyle(false)} value={coordenador} onChange={(e) => setCoordenador(e.target.value)} />
+          <SelectCoordenacao pessoas={pessoas} valor={coordenadorId} onChange={setCoordenador} />
         </Field>
         <Field label="Status">
           <select className="mdca-focus" style={inputStyle(false)} value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -68,6 +86,7 @@ function ConfigProjetoModal({ projeto, onCancel, onSave, onToast }) {
               <Button small variant="secundario" icon={ImagePlus} onClick={() => inputRef.current?.click()}>{imagem ? "Trocar imagem" : "Adicionar imagem"}</Button>
               {imagem && <Button small variant="secundario" icon={Trash2} onClick={() => setImagem(undefined)}>Remover imagem</Button>}
             </div>
+            <span style={{ ...type.legenda, color: col.n500 }}>A imagem fica guardada só neste navegador.</span>
           </div>
         </Field>
       </div>
@@ -105,7 +124,7 @@ function AdicionarAoProjetoModal({ titulo, mensagem, itens, vazio, rotuloCriar, 
       ) : (
         <p style={{ ...type.corpoCompacto, color: col.n600, margin: 0 }}>{vazio}</p>
       )}
-      <div><Button small variant="terciario" icon={Plus} onClick={onCriarNovo}>{rotuloCriar}</Button></div>
+      {onCriarNovo && <div><Button small variant="terciario" icon={Plus} onClick={onCriarNovo}>{rotuloCriar}</Button></div>}
     </Modal>
   );
 }

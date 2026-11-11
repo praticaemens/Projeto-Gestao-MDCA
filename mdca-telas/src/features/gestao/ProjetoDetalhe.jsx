@@ -38,7 +38,7 @@ function ProjetoDetalhe({ projeto, lancamentos, contasFinanceiras, pessoas, aten
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
       <button className="mdca-focus" onClick={onVoltar} style={{ background: col.n0, border: `1px solid ${col.n200}`, borderRadius: radius.r2, cursor: "pointer", color: col.g700, ...type.corpoCompacto, alignSelf: "flex-start", padding: "8px 14px" }}>← Voltar para projetos</button>
 
-      <PageHeader title={projeto.nome} subtitle={`Coordenação: ${projeto.coordenador} · início em ${projeto.inicio}`}>
+      <PageHeader title={projeto.nome} subtitle={`Coordenação: ${projeto.coordenador || "A definir"}${projeto.inicio ? ` · desde ${projeto.inicio}` : ""}`}>
         {onConfigurar && <Button variant="secundario" icon={Settings} onClick={() => onConfigurar(projeto)}>Configurações do projeto</Button>}
         {onNovaFicha && <Button variant="secundario" icon={ClipboardList} onClick={() => onNovaFicha(projeto)}>Nova ficha de evolução</Button>}
         {podeLancar && <Button variant="primario" icon={Plus} onClick={() => onNovoLancamento(projeto)}>Novo lançamento</Button>}

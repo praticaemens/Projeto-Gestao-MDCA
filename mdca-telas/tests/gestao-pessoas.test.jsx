@@ -2,20 +2,39 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NovaPessoaModal, EquipeScreen } from "../src/features/gestao/Pessoas.jsx";
 
-test("cadastro de pessoa exige nome e e-mail e mantém o perfil escolhido", async () => {
+const PAPEIS = ["admin", "coordenacao", "educador", "psicologo", "tesouraria", "diretoria"];
+const ROTULOS = { admin: "Administração", coordenacao: "Coordenação", educador: "Educador", psicologo: "Psicólogo", tesouraria: "Tesouraria", diretoria: "Diretoria" };
+
+test("cadastro de pessoa exige nome, e-mail e senha inicial e manda o papel escolhido", async () => {
   const user = userEvent.setup();
   const onSave = jest.fn();
-  render(<NovaPessoaModal projetos={[]} onCancel={() => {}} onSave={onSave} />);
+  render(<NovaPessoaModal projetos={[]} pessoa={{ papel: "educador" }} papeis={PAPEIS} rotuloPapel={ROTULOS} onCancel={() => {}} onSave={onSave} />);
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
   expect(onSave).not.toHaveBeenCalled();
   expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
   expect(screen.getByText("Informe o e-mail.")).toBeInTheDocument();
+  expect(screen.getByText(/ao menos 12 caracteres/)).toBeInTheDocument();
   const caixas = screen.getAllByRole("textbox");
   await user.type(caixas[0], "Ana");
   await user.type(caixas[1], "ana@mdca.org.br");
-  await user.selectOptions(screen.getByRole("combobox"), "financeiro");
+  await user.type(screen.getByLabelText("Senha inicial"), "senha-inicial-longa");
+  await user.selectOptions(screen.getByRole("combobox"), "tesouraria");
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
-  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ nome: "Ana", email: "ana@mdca.org.br", perfil: "financeiro", acessos: ["financeiro"] }));
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ nome: "Ana", email: "ana@mdca.org.br", papel: "tesouraria", senha: "senha-inicial-longa" }));
+});
+
+test("editar pessoa não pede senha", () => {
+  render(<NovaPessoaModal projetos={[]} pessoa={{ id: 3, nome: "Bia", email: "bia@mdca.org.br", papel: "educador", projetos: [] }} papeis={PAPEIS} rotuloPapel={ROTULOS} onCancel={() => {}} onSave={() => {}} />);
+  expect(screen.queryByLabelText("Senha inicial")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Salvar pessoa" })).toBeInTheDocument();
+});
+
+test("sem permissão de editar, a equipe aparece só para leitura", () => {
+  const pessoas = [{ id: 1, nome: "Camila", email: "camila@mdca.org.br", perfil: "financeiro", projetos: [] }];
+  render(<EquipeScreen titulo="Funcionários" perfis={["financeiro"]} botao="Cadastrar funcionário" pessoas={pessoas} projetos={[]} onToast={() => {}} />);
+  expect(screen.getByRole("row", { name: /Camila/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cadastrar funcionário" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
 });
 
 test("equipe mostra apenas os perfis pedidos e encaminha a edição", async () => {

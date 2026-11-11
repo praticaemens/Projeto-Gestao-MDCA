@@ -13,19 +13,19 @@ function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast }) {
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title="Crianças">
-        <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar criança</Button>
+        {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar criança</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
+        rows={rows} loading={false} onRowClick={onEditar || undefined}
         searchPlaceholder="Buscar por nome, responsável ou projeto" searchKeys={["nome", "responsavel", "projetoNome"]}
-        emptyPrimeiro="Nenhuma criança cadastrada ainda." emptyActionLabel="Cadastrar criança" onEmptyAction={onNova}
+        emptyPrimeiro="Nenhuma criança cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar criança" : undefined} onEmptyAction={onNova}
         exportName="criancas.csv" onToast={onToast} footerLabel="crianças"
         columns={[
           { key: "nome", label: "Nome" },
           { key: "idade", label: "Idade", align: "right", mono: true },
           { key: "responsavel", label: "Responsável" },
           { key: "projetoNome", label: "Projeto", render: (r) => <span style={{ color: col.n600 }}>{r.projetoNome}</span> },
-          { key: "acoes", label: "", sortable: false, align: "right", acao: true, render: (r) => <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button> },
+          { key: "acoes", label: "", sortable: false, align: "right", acao: true, render: (r) => onEditar && <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button> },
         ]}
       />
     </div>
@@ -38,7 +38,7 @@ function NovaCriancaModal({ projetos, crianca, projetoInicial, onCancel, onSave 
   const nascimentoOk = !!f.nascimento && f.nascimento <= isoDe(new Date());
   function submit() {
     if (!f.nome.trim() || !f.responsavel.trim() || !nascimentoOk) { setErro(true); return; }
-    onSave({ id: f.id || Date.now(), nome: f.nome.trim(), nascimento: f.nascimento, idade: idadeDe(f.nascimento), responsavel: f.responsavel.trim(), projetoId: f.projetoId ? Number(f.projetoId) : null });
+    onSave({ id: f.id, nome: f.nome.trim(), nascimento: f.nascimento, responsavel: f.responsavel.trim(), projetoId: f.projetoId ? Number(f.projetoId) : null });
   }
   return (
     <Modal title={crianca ? "Editar criança" : "Cadastrar criança"} onCancel={onCancel} onConfirm={submit} confirmLabel={crianca ? "Salvar criança" : "Cadastrar criança"} variant="primario" width={520}>

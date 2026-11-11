@@ -32,44 +32,43 @@ O app tem duas formas de uso, que não se misturam:
 
 Rode os testes com `npm test`. A suíte usa Jest e verifica datas, busca, filtro e ordenação da tabela, ações do modal e navegação. Rode também `npm run lint` e `npm run build` antes de enviar mudanças.
 
-## Como entrar no Financeiro (integrado)
+## Como entrar
 
-Precisa de três serviços no ar: o PostgreSQL local, o backend de pessoas (porta 8000, onde fica o login) e o backend do financeiro (porta 8001). Os passos estão em `../financeiro/README.md`, seção "Como rodar localmente".
+Não há mais contas de demonstração: todo login é uma conta real do módulo pessoas, e os três
+portais falam com as APIs. Precisa de três serviços no ar: o PostgreSQL local, o backend de
+pessoas (porta 8000, onde fica o login e as telas do Administrativo e da Psicologia) e o backend
+do financeiro (porta 8001). Os passos estão em `../financeiro/README.md`, seção "Como rodar localmente".
 
 1. Rode `npm run dev` e abra `http://localhost:5173`.
-2. Entre com uma conta cadastrada no módulo pessoas que tenha acesso ao financeiro. No banco local, as contas criadas por `pessoas/backend/seeds/dados_ficticios.py` servem; um `admin` dessas contas tem acesso total. A senha é a definida ao rodar o seed com `--senha`.
-3. Contas sem acesso ao portal veem a mensagem "Sua conta não tem acesso ao portal financeiro". Quem administra concede pela API (`PUT /api/v1/acessos/{usuarioId}`, ver `../financeiro/docs/API.md`).
+2. Entre com uma conta do módulo pessoas. O primeiro admin nasce por `pessoas/backend/scripts/criar_admin.py`;
+   as demais contas o admin cria em **Administrativo → Pessoas e acessos**, digitando a senha inicial.
+3. O portal que abre depende do papel da conta (regra em `pessoas/backend/app/auth/permissoes.py`):
 
-O token fica só em memória: recarregar a página exige novo login. Para outros endereços das APIs, copie `.env.example` para `.env.local`.
-
-"Esqueci minha senha" ainda não envia link: a tela orienta a pedir a redefinição a quem administra o sistema.
-
-## Contas da demonstração
-
-Senha `mdca` para todas. Os cartões em "Portais de demonstração" preenchem o formulário.
-
-| E-mail | Acesso |
+| Papel | Portais |
 |---|---|
-| `adm@mdca.org.br` | Administrativo (conta ADM superior) |
-| `psicologia@mdca.org.br` | Psicologia |
-| `tiago@mdca.org.br` | Psicologia (sem cartão de atalho; útil para testar solicitação com duas contas) |
+| `admin` | Administrativo (tudo) e Financeiro |
+| `coordenacao` | Administrativo (sem cadastro de pessoas) e Financeiro (prestação de contas) |
+| `educador` | Administrativo, só com os projetos de que é membro |
+| `psicologo` | Psicologia |
+| `tesouraria`, `diretoria` | Financeiro |
 
-`financeiro@mdca.org.br` não existe mais: o portal Financeiro só aceita conta real.
+Conta sem papel nenhum é recusada com a mensagem "Sua conta ainda não tem acesso a nenhum portal".
+O menu mostra só o que o papel usa, mas quem decide é o backend: esconder item não é controle de acesso.
+
+O token fica só em memória: recarregar a página exige novo login. Para outros endereços das APIs, copie
+`.env.example` para `.env.local`. Foto de perfil e capa de projeto ficam só no navegador (ainda não há
+armazenamento de arquivo).
+
+"Esqueci minha senha" ainda não envia link: a tela orienta a pedir a redefinição a quem administra o
+sistema. A própria pessoa troca a senha em Configurações.
 
 ## Roteiro rápido para testar
 
-Demonstração:
-
-1. Entre com **psicologia** → "Solicitar acesso" → peça acesso ao Financeiro.
-2. Saia e entre com **adm** → "Solicitações de acesso" → Aprovar.
-3. Saia e entre de novo com **psicologia**: o portal Financeiro aparece na barra lateral, com os dados de demonstração.
-
-Financeiro integrado:
-
-1. Entre com uma conta real → Lançamentos → crie um lançamento com comprovante.
-2. Abra o lançamento, edite, baixe o comprovante, exclua e use "Desfazer".
-3. Recarregue a página, entre de novo e confira que o lançamento e o comprovante continuam lá.
-4. Prestação de contas mostra o total por rubrica calculado pelo servidor, inclusive categorias criadas depois.
+1. Entre como **admin** → Psicólogos → cadastre uma pessoa com senha inicial e marque um projeto.
+2. Crianças → cadastre uma criança no projeto; Calendário → crie um evento.
+3. Saia e entre com a pessoa criada: só o portal Psicologia aparece; registre um atendimento.
+4. Em "Solicitar acesso", peça o Financeiro; saia, entre como admin e aprove em "Solicitações de acesso".
+5. Financeiro: crie um lançamento com comprovante, edite, baixe, exclua e use "Desfazer".
 
 ## Build de produção (opcional)
 

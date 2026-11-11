@@ -14,10 +14,11 @@ export function ConfiguracoesScreen({ usuario, aba, onMudarAba, onSalvarPerfil, 
   const [senhaNova, setSenhaNova] = useState("");
   const [erroSenha, setErroSenha] = useState(null);
 
-  function salvarSenha() {
+  async function salvarSenha() {
     if (!senhaAtual || !senhaNova) { setErroSenha("Preencha os dois campos."); return; }
-    const ok = onTrocarSenha(senhaAtual, senhaNova);
-    if (!ok) { setErroSenha("Senha atual incorreta."); return; }
+    // Devolve a mensagem de erro do servidor, ou nada quando trocou.
+    const falha = await onTrocarSenha(senhaAtual, senhaNova);
+    if (falha) { setErroSenha(falha); return; }
     setErroSenha(null);
     setSenhaAtual(""); setSenhaNova("");
   }

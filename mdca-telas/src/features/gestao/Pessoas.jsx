@@ -8,44 +8,47 @@ import { PerfilTag } from "../../components/status.jsx";
 import { Modal } from "../../components/Modal.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
 
-function NovaPessoaModal({ projetos, pessoa, onCancel, onSave }) {
-  const [f, setF] = useState(pessoa || { nome: "", email: "", perfil: "psicologo", projetos: [] });
+// Senha inicial: a mesma política do backend (12 caracteres ou mais).
+const TAMANHO_MINIMO_SENHA = 12;
+
+function NovaPessoaModal({ projetos, pessoa, papeis, rotuloPapel, onCancel, onSave }) {
+  const nova = !pessoa?.id;
+  const [f, setF] = useState({ nome: "", email: "", nascimento: "", papel: papeis[0] || "", projetos: [], senha: "", ...pessoa });
   const [erro, setErro] = useState(false);
+  const senhaCurta = nova && (f.senha || "").length < TAMANHO_MINIMO_SENHA;
 
   function submit() {
-    if (!f.nome.trim() || !f.email.trim()) { setErro(true); return; }
-    onSave({
-      ...f, id: f.id || Date.now(), nome: f.nome.trim(), email: f.email.trim(),
-      senha: f.senha || "mdca",
-      acessos: f.acessos || [f.perfil === "psicologo" ? "psicologia" : f.perfil],
-    });
+    if (!f.nome.trim() || !f.email.trim() || !f.papel || senhaCurta) { setErro(true); return; }
+    onSave({ ...f, nome: f.nome.trim(), email: f.email.trim() });
   }
 
   return (
-    <Modal title={pessoa?.id ? "Editar pessoa" : "Cadastrar pessoa"} onCancel={onCancel} onConfirm={submit} confirmLabel={pessoa?.id ? "Salvar pessoa" : "Cadastrar pessoa"} variant="primario" width={520}>
+    <Modal title={nova ? "Cadastrar pessoa" : "Editar pessoa"} onCancel={onCancel} onConfirm={submit} confirmLabel={nova ? "Cadastrar pessoa" : "Salvar pessoa"} variant="primario" width={520}>
       <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
         <Field label="Nome" error={erro && !f.nome.trim() ? "Informe o nome." : undefined}>
           <input className="mdca-focus" style={inputStyle(erro && !f.nome.trim())} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
         </Field>
         <Field label="E-mail" error={erro && !f.email.trim() ? "Informe o e-mail." : undefined}>
-          <input className="mdca-focus" style={inputStyle(erro && !f.email.trim())} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="pessoa@mdca.org.br" />
+          <input className="mdca-focus" type="email" style={inputStyle(erro && !f.email.trim())} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="pessoa@mdca.org.br" />
         </Field>
+        {nova && (
+          <Field label="Senha inicial" error={erro && senhaCurta ? `A senha precisa ter ao menos ${TAMANHO_MINIMO_SENHA} caracteres.` : undefined}>
+            <input className="mdca-focus" type="password" autoComplete="new-password" aria-label="Senha inicial" style={inputStyle(erro && senhaCurta)} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} />
+          </Field>
+        )}
         <Field label="Data de nascimento" optional>
           <input className="mdca-focus" type="date" max={isoDe(new Date())} style={inputStyle(false)} value={f.nascimento || ""} onChange={(e) => setF({ ...f, nascimento: e.target.value })} />
         </Field>
-        <Field label="Perfil de acesso">
-          <select
-            className="mdca-focus" style={inputStyle(false)} value={f.perfil}
-            onChange={(e) => setF({ ...f, perfil: e.target.value, acessos: [e.target.value === "psicologo" ? "psicologia" : e.target.value] })}
-          >
-            <option value="financeiro">Financeiro</option>
-            <option value="administrativo">Administrativo</option>
-            <option value="psicologo">Psicólogo</option>
+        <Field label="Perfil de acesso" error={erro && !f.papel ? "Escolha o perfil." : undefined}>
+          <select className="mdca-focus" style={inputStyle(erro && !f.papel)} value={f.papel} onChange={(e) => setF({ ...f, papel: e.target.value })}>
+            {!f.papel && <option value="">Escolha o perfil</option>}
+            {papeis.map((p) => <option key={p} value={p}>{rotuloPapel[p] || p}</option>)}
           </select>
         </Field>
         <div style={{ display: "flex", flexDirection: "column", gap: sp.s1 }}>
           <label style={{ ...type.destaque, color: col.n900 }}>Projetos relacionados <span style={{ color: col.n500, fontWeight: 400 }}>(opcional)</span></label>
           <div style={{ border: `1px solid ${col.n200}`, borderRadius: radius.r2, padding: sp.s3, display: "flex", flexDirection: "column", gap: sp.s2 }}>
+            {projetos.length === 0 && <span style={{ ...type.corpoCompacto, color: col.n500 }}>Nenhum projeto cadastrado.</span>}
             {projetos.map((p) => (
               <label key={p.id} style={{ display: "flex", alignItems: "center", gap: sp.s2, cursor: "pointer", ...type.corpoCompacto, color: col.n700 }}>
                 <input
@@ -67,13 +70,13 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title="Pessoas">
-        <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar pessoa</Button>
+        {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar pessoa</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
+        rows={rows} loading={false} onRowClick={onEditar || undefined}
         searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
         filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
-        emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel="Cadastrar pessoa" onEmptyAction={onNova}
+        emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar pessoa" : undefined} onEmptyAction={onNova}
         exportName="pessoas.csv" onToast={onToast} footerLabel="pessoas"
         columns={[
           { key: "nome", label: "Nome" },
@@ -82,10 +85,10 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
           { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,
-            render: (r) => (
+            render: (r) => onEditar && (
               <div style={{ display: "flex", gap: sp.s2, justifyContent: "flex-end" }}>
                 <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button>
-                <button className="mdca-focus" onClick={() => onExcluir(r)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}>
+                <button className="mdca-focus" aria-label={`Remover ${r.nome}`} onClick={() => onExcluir(r)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}>
                   <Trash2 size={16} color={col.n400} />
                 </button>
               </div>
@@ -104,12 +107,12 @@ function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos,
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title={titulo}>
-        <Button variant="primario" icon={Plus} onClick={onNova}>{botao}</Button>
+        {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>{botao}</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar}
+        rows={rows} loading={false} onRowClick={onEditar || undefined}
         searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
-        emptyPrimeiro={`Nenhum registro em ${titulo.toLowerCase()} ainda.`} emptyActionLabel={botao} onEmptyAction={onNova}
+        emptyPrimeiro={`Nenhum registro em ${titulo.toLowerCase()} ainda.`} emptyActionLabel={onNova ? botao : undefined} onEmptyAction={onNova}
         exportName={`${titulo.toLowerCase()}.csv`} onToast={onToast} footerLabel={titulo.toLowerCase()}
         columns={[
           { key: "nome", label: "Nome" },
@@ -118,7 +121,7 @@ function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos,
           { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,
-            render: (r) => (
+            render: (r) => onEditar && (
               <div style={{ display: "flex", gap: sp.s2, justifyContent: "flex-end" }}>
                 <Button small variant="secundario" onClick={() => onEditar(r)}>Editar</Button>
                 <button className="mdca-focus" aria-label={`Remover ${r.nome}`} onClick={() => onExcluir(r)} style={{ background: "none", border: "none", cursor: "pointer", padding: 6 }}>

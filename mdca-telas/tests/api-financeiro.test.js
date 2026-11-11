@@ -2,7 +2,6 @@ import { aoExpirarSessao, definirToken, ErroDaApi, mensagemDeErro } from "../src
 import * as api from "../src/api/financeiro.js";
 
 const FIN = "http://financeiro.test/api/v1";
-const PES = "http://pessoas.test/api/v1";
 const json = (corpo, status = 200) => ({ ok: status < 400, status, json: async () => corpo, blob: async () => new Blob() });
 
 const EU = { id: 2, nome: "Carlos", email: "c@x.test", papeis: ["admin"], papelFinanceiro: null, permissoes: { ver: true, lancar: true, prestacaoContas: true, administrar: true } };
@@ -19,33 +18,27 @@ function rotas(mapa) {
 
 afterEach(() => { definirToken(null); aoExpirarSessao(null); });
 
-test("login usa pessoas, e o resto vai ao financeiro com o token", async () => {
+test("carga do financeiro usa o token do login de pessoas", async () => {
+  definirToken("abc");
   rotas({
-    [`POST ${PES}/auth/login`]: json({ token: "abc", usuario: {} }),
     [`GET ${FIN}/auth/eu`]: json(EU),
-    [`GET ${FIN}/projetos`]: json([{ id: 1, nome: "P", tipo: "x", ativo: true }]),
     [`GET ${FIN}/contas-financeiras`]: json([{ id: 3, projetoId: 1, nome: "Caixa", ativa: true }]),
     [`GET ${FIN}/lancamentos`]: json({ itens: [{ id: 9 }], total: 1, pagina: 1, tamanho: 500 }),
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: ["Alimentação"], entrada: ["Doação PF"] } }),
   });
-  const carga = await api.entrar(" c@x.test ", "s");
+  const carga = await api.carregar();
 
-  const [, login] = fetch.mock.calls[0];
-  expect(login.headers.Authorization).toBeUndefined();
-  expect(JSON.parse(login.body).email).toBe("c@x.test");
-  expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer abc");
-  expect(carga.usuario).toMatchObject({ id: 2, acessos: ["financeiro"], projetos: [1] });
-  expect(carga.projetos[0]).toMatchObject({ status: "Em andamento", coordenador: "—" });
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer abc");
+  expect(carga.permissoes.lancar).toBe(true);
   expect(carga.lancamentos).toEqual([{ id: 9 }]);
   expect(carga.categorias.saida).toEqual(["Alimentação"]);
 });
 
 test("busca todas as páginas de lançamentos", async () => {
+  definirToken("abc");
   const paginas = [];
   rotas({
-    [`POST ${PES}/auth/login`]: json({ token: "abc" }),
     [`GET ${FIN}/auth/eu`]: json(EU),
-    [`GET ${FIN}/projetos`]: json([]),
     [`GET ${FIN}/contas-financeiras`]: json([]),
     [`GET ${FIN}/lancamentos`]: (url) => {
       const pagina = Number(new URL(url).searchParams.get("pagina"));
@@ -54,20 +47,18 @@ test("busca todas as páginas de lançamentos", async () => {
     },
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: [], entrada: [] } }),
   });
-  const carga = await api.entrar("c@x.test", "s");
+  const carga = await api.carregar();
   expect(paginas).toEqual([1, 2]);
   expect(carga.lancamentos.map((l) => l.id)).toEqual([1, 2, 3]);
 });
 
-test("conta sem acesso ao portal não entra e não fica com token", async () => {
-  rotas({
-    [`POST ${PES}/auth/login`]: json({ token: "abc" }),
-    [`GET ${FIN}/auth/eu`]: json({ ...EU, permissoes: { ...EU.permissoes, ver: false } }),
-  });
-  await expect(api.entrar("c@x.test", "s")).rejects.toMatchObject({ status: 403 });
-  rotas({ [`POST ${FIN}/lancamentos`]: json({ id: 1 }, 201) });
-  await api.criarLancamento(NOVO);
-  expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
+test("conta sem acesso ao financeiro não carrega lançamento nenhum", async () => {
+  definirToken("abc");
+  rotas({ [`GET ${FIN}/auth/eu`]: json({ ...EU, permissoes: { ...EU.permissoes, ver: false } }) });
+  const carga = await api.carregar();
+  expect(carga.permissoes.ver).toBe(false);
+  expect(carga.lancamentos).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 test("erro do servidor chega com o motivo do campo", async () => {

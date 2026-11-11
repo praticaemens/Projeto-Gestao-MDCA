@@ -26,16 +26,21 @@ test("detalhe do projeto preserva as abas e abre um lançamento", async () => {
   expect(screen.getByText("Nenhuma pessoa vinculada a este projeto ainda.")).toBeInTheDocument();
 });
 
-test("novo projeto exige nome e cria projeto com coordenação padrão", async () => {
+test("novo projeto exige nome e manda eixo e coordenação escolhidos", async () => {
   const user = userEvent.setup();
   const onCreate = jest.fn();
-  render(<NovoProjetoModal onCancel={() => {}} onCreate={onCreate} />);
+  const eixos = [{ id: 4, nome: "Educação" }, { id: 5, nome: "Cultura" }];
+  const pessoas = [{ id: 9, nome: "Camila" }];
+  render(<NovoProjetoModal eixos={eixos} pessoas={pessoas} onCancel={() => {}} onCreate={onCreate} />);
   await user.click(screen.getByRole("button", { name: "Criar projeto" }));
   expect(onCreate).not.toHaveBeenCalled();
   expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
   await user.type(screen.getAllByRole("textbox")[0], "Novo projeto");
+  const [eixo, coordenacao] = screen.getAllByRole("combobox");
+  await user.selectOptions(eixo, "5");
+  await user.selectOptions(coordenacao, "9");
   await user.click(screen.getByRole("button", { name: "Criar projeto" }));
-  expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ nome: "Novo projeto", coordenador: "A definir", status: "Em andamento" }));
+  expect(onCreate).toHaveBeenCalledWith({ nome: "Novo projeto", eixoAtuacaoId: 5, coordenadorId: 9 });
 });
 
 test("vincular pessoas exige seleção e retorna os ids escolhidos", async () => {

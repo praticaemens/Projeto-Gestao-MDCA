@@ -36,12 +36,14 @@ function ProjectCard({ titulo, resumo, progresso, rotuloProgresso, atualizado, c
       <div style={{ padding: sp.s4, display: "flex", flexDirection: "column", gap: 10 }}>
         <span style={{ fontFamily: "'Instrument Sans'", fontWeight: 600, fontSize: 17, color: col.n900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titulo}</span>
         <span style={{ ...type.legenda, color: col.n600 }}>{resumo}</span>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ height: 6, borderRadius: 3, background: col.n200, overflow: "hidden" }}>
-            <div style={{ height: 6, borderRadius: 3, background: col.g500, width: `${progresso}%` }} />
+        {progresso != null && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ height: 6, borderRadius: 3, background: col.n200, overflow: "hidden" }}>
+              <div style={{ height: 6, borderRadius: 3, background: col.g500, width: `${progresso}%` }} />
+            </div>
+            <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{rotuloProgresso ?? `${progresso}% concluído`}</span>
           </div>
-          <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{rotuloProgresso ?? `${progresso}% concluído`}</span>
-        </div>
+        )}
         <span style={{ fontFamily: "'IBM Plex Sans'", fontSize: 12, color: col.n600 }}>{atualizado}</span>
       </div>
     </div>
@@ -59,16 +61,17 @@ function PainelProjetosAdm({ projetos, saudacao, onAbrir, onNovo, onAlterarCapa 
     return projetos
       .filter((p) => status === "Todos" || p.status === status)
       .filter((p) => !q || p.nome.toLowerCase().includes(q) || p.coordenador.toLowerCase().includes(q))
-      .sort((a, b) => (ordem === "nome" ? a.nome.localeCompare(b.nome, "pt-BR") : (b.progresso ?? 0) - (a.progresso ?? 0)));
+      .sort((a, b) => (ordem === "nome" ? a.nome.localeCompare(b.nome, "pt-BR") : (b.criadoEm || "").localeCompare(a.criadoEm || "")));
   }, [projetos, status, busca, ordem]);
 
-  const resumo = (p) => `${p.tarefas ?? 0} ${p.tarefas === 1 ? "tarefa" : "tarefas"} · ${p.anotacoes ?? 0} ${p.anotacoes === 1 ? "anotação" : "anotações"}`;
+  const resumo = (p) => `Coordenação: ${p.coordenador || "A definir"}`;
+  const desde = (p) => (p.inicio ? `Desde ${p.inicio}` : "");
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: sp.s3 }}>
         {saudacao}
-        <Button variant="primario" icon={Plus} onClick={onNovo}>Novo Projeto</Button>
+        {onNovo && <Button variant="primario" icon={Plus} onClick={onNovo}>Novo Projeto</Button>}
       </div>
 
       <div style={{ display: "flex", gap: sp.s3, flexWrap: "wrap", alignItems: "center" }}>
@@ -80,7 +83,7 @@ function PainelProjetosAdm({ projetos, saudacao, onAbrir, onNovo, onAlterarCapa 
             style={{ height: 38, width: "100%", padding: "0 14px 0 38px", borderRadius: radius.r2, border: `1px solid ${col.n100}`, background: col.n0, ...type.corpoCompacto, color: col.n900 }}
           />
         </label>
-        <SelectBox value={ordem} onChange={setOrdem} options={[{ value: "nome", label: "Ordenar por nome do projeto" }, { value: "progresso", label: "Ordenar por progresso" }]} width={235} />
+        <SelectBox value={ordem} onChange={setOrdem} options={[{ value: "nome", label: "Ordenar por nome do projeto" }, { value: "recentes", label: "Mais recentes primeiro" }]} width={235} />
         <SelectBox value={visao} onChange={setVisao} options={[{ value: "cartao", label: "Cartão" }, { value: "lista", label: "Lista" }]} width={110} />
       </div>
 
@@ -88,9 +91,9 @@ function PainelProjetosAdm({ projetos, saudacao, onAbrir, onNovo, onAlterarCapa 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 320px))", gap: 20 }}>
           {lista.map((p) => (
             <ProjectCard
-              key={p.id} titulo={p.nome} resumo={resumo(p)} progresso={p.progresso ?? 0}
-              atualizado={p.atualizado ?? "Atualizado agora"} capa={p.capa ?? fx.g400} imagem={p.imagem} onClick={() => onAbrir(p)}
-              onAlterarImagem={(arquivo) => onAlterarCapa(p, arquivo)}
+              key={p.id} titulo={p.nome} resumo={resumo(p)} progresso={p.progresso}
+              atualizado={desde(p)} capa={p.capa ?? fx.g400} imagem={p.imagem} onClick={() => onAbrir(p)}
+              onAlterarImagem={onAlterarCapa ? (arquivo) => onAlterarCapa(p, arquivo) : undefined}
             />
           ))}
         </div>
@@ -103,7 +106,7 @@ function PainelProjetosAdm({ projetos, saudacao, onAbrir, onNovo, onAlterarCapa 
             >
               <span style={{ fontWeight: 500, color: col.n900 }}>{p.nome}</span>
               <span style={{ color: col.n600 }}>{resumo(p)}</span>
-              <span style={{ color: col.n600 }}>{p.progresso ?? 0}% concluído</span>
+              <span style={{ color: col.n600 }}>{p.status}</span>
             </button>
           ))}
         </Card>

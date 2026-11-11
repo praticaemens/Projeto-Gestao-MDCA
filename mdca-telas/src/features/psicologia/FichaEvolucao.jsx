@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { col, type, sp, radius, shadow } from "../../design/tokens.js";
-import { PROGRAMAS, TECNICOS } from "../../demo/psicologia.js";
 import { usePopoverClose } from "../../components/usePopoverClose.js";
 import { Button, PageHeader } from "../../components/ui.jsx";
 import { ArrowLeft, Info, Calendar, ChevronDown, AlertCircle } from "lucide-react";
@@ -49,15 +48,15 @@ function PillSelect({ value, options, onChange }) {
   );
 }
 
-export function FichaEvolucaoScreen({ projeto, onVoltarPainel, onVoltarProjeto, onSalvar }) {
+export function FichaEvolucaoScreen({ projeto, programas = [], tecnicos = [], onVoltarPainel, onVoltarProjeto, onSalvar }) {
   const dataHoje = new Date().toLocaleDateString("pt-BR");
-  const [f, setF] = useState({ educando: "", data: dataHoje, registro: "", encaminhamento: "", programa: PROGRAMAS[0], tecnico: TECNICOS[0] });
+  const [f, setF] = useState({ educando: "", data: dataHoje, registro: "", encaminhamento: "", programa: projeto.nome, tecnico: tecnicos[0] || "" });
   const [erro, setErro] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   function salvar() {
     if (!f.educando.trim() || !f.registro.trim()) { setErro(true); return; }
-    onSalvar({ id: Date.now(), projetoId: projeto.id, ...f, educando: f.educando.trim(), registro: f.registro.trim(), encaminhamento: f.encaminhamento.trim() });
+    onSalvar({ projetoId: projeto.id, ...f, educando: f.educando.trim(), registro: f.registro.trim(), encaminhamento: f.encaminhamento.trim() });
   }
 
   const linkCrumb = { background: "none", border: "none", padding: 0, cursor: "pointer", ...type.legenda, color: col.n600 };
@@ -105,10 +104,10 @@ export function FichaEvolucaoScreen({ projeto, onVoltarPainel, onVoltarProjeto, 
           </FichaField>
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
             <FichaField label="Educando / Programa" width={240}>
-              <PillSelect value={f.programa} options={PROGRAMAS} onChange={(v) => setF({ ...f, programa: v })} />
+              <PillSelect value={f.programa} options={programas} onChange={(v) => setF({ ...f, programa: v })} />
             </FichaField>
             <FichaField label="Técnico responsável pelo atendimento" width={280}>
-              <PillSelect value={f.tecnico} options={TECNICOS} onChange={(v) => setF({ ...f, tecnico: v })} />
+              <PillSelect value={f.tecnico} options={tecnicos} onChange={(v) => setF({ ...f, tecnico: v })} />
             </FichaField>
           </div>
           {erro && (

@@ -78,7 +78,7 @@ export function CalendarioScreen({ eventos, projetos, criancas, pessoas, ocultos
               <span style={{ width: 10, height: 10, borderRadius: 3, background: c2.bg, border: `1px solid ${c2.text}` }} /> {c2.label}
             </span>
           ))}
-          <Button variant="primario" icon={Plus} onClick={onNovo}>Novo evento</Button>
+          {onNovo && <Button variant="primario" icon={Plus} onClick={onNovo}>Novo evento</Button>}
         </div>
       </div>
 

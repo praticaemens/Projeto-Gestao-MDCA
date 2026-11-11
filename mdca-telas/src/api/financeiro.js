@@ -1,31 +1,8 @@
-import { API_FINANCEIRO, API_PESSOAS } from "./config.js";
-import { baixarArquivo, definirToken, ErroDaApi, requisitar } from "./cliente.js";
+import { API_FINANCEIRO } from "./config.js";
+import { baixarArquivo, definirToken, requisitar } from "./cliente.js";
 
 const TAMANHO_DA_PAGINA = 500;
 const CONTAS_DO_GERAL = ["Conta corrente — Financeiro geral", "Caixa — Financeiro geral"];
-
-/* Projeto do contrato com pessoas, na forma que as telas de projeto esperam.
-   Coordenação e início não fazem parte da superfície do contrato. */
-export const projetoDaApi = (p) => ({
-  ...p,
-  coordenador: "—",
-  inicio: "—",
-  status: p.ativo ? "Em andamento" : "Encerrado",
-  tarefas: 0,
-  anotacoes: 0,
-  progresso: 0,
-  atualizado: "",
-});
-
-const usuarioDaApi = (eu) => ({
-  id: eu.id,
-  nome: eu.nome,
-  email: eu.email,
-  perfil: "financeiro",
-  acessos: ["financeiro"],
-  projetos: [],
-  permissoes: eu.permissoes,
-});
 
 const corpoDoLancamento = (l) => ({
   valor: Number(l.valor.toFixed(2)),
@@ -51,37 +28,23 @@ async function listarLancamentos() {
   }
 }
 
-/** Login no módulo pessoas e carga inicial do portal. Só devolve quando tudo chegou. */
-export async function entrar(email, senha) {
-  const { token } = await requisitar(`${API_PESSOAS}/auth/login`, {
-    metodo: "POST",
-    corpo: { email: email.trim(), senha },
-    semAutenticacao: true,
-  });
-  definirToken(token);
-  try {
-    const eu = await requisitar(`${API_FINANCEIRO}/auth/eu`);
-    if (!eu.permissoes.ver) {
-      throw new ErroDaApi(403, "sem_permissao", "Sua conta não tem acesso ao portal financeiro. Peça a quem administra o portal.");
-    }
-    const [projetos, contasFinanceiras, lancamentos, opcoes] = await Promise.all([
-      requisitar(`${API_FINANCEIRO}/projetos`),
-      requisitar(`${API_FINANCEIRO}/contas-financeiras`),
-      listarLancamentos(),
-      requisitar(`${API_FINANCEIRO}/opcoes`),
-    ]);
-    return {
-      usuario: { ...usuarioDaApi(eu), projetos: projetos.map((p) => p.id) },
-      projetos: projetos.map(projetoDaApi),
-      contasFinanceiras,
-      lancamentos,
-      // Categorias ativas do banco, por tipo — as listas dos formulários e filtros.
-      categorias: opcoes.categorias,
-    };
-  } catch (erro) {
-    definirToken(null);
-    throw erro;
-  }
+/** Carga do portal financeiro, com o token do login de pessoas já definido
+    (`api/pessoas.js::entrar`). As permissões daqui são as do financeiro. */
+export async function carregar() {
+  const eu = await requisitar(`${API_FINANCEIRO}/auth/eu`);
+  if (!eu.permissoes.ver) return { permissoes: eu.permissoes, contasFinanceiras: [], lancamentos: [], categorias: { entrada: [], saida: [] } };
+  const [contasFinanceiras, lancamentos, opcoes] = await Promise.all([
+    requisitar(`${API_FINANCEIRO}/contas-financeiras`),
+    listarLancamentos(),
+    requisitar(`${API_FINANCEIRO}/opcoes`),
+  ]);
+  return {
+    permissoes: eu.permissoes,
+    contasFinanceiras,
+    lancamentos,
+    // Categorias ativas do banco, por tipo — as listas dos formulários e filtros.
+    categorias: opcoes.categorias,
+  };
 }
 
 export function sair() { definirToken(null); }

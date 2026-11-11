@@ -99,3 +99,39 @@ def exige_papeis(*codigos: str):
         return usuario
 
     return verificar
+
+
+_MENSAGENS = {
+    "administrar": "So a administracao pode fazer isso.",
+    "gerir": "Seu perfil nao pode alterar projetos, criancas ou eventos.",
+    "ver_equipe": "Seu perfil nao tem acesso a lista de pessoas.",
+    "ver_criancas": "Seu perfil nao tem acesso ao cadastro de criancas.",
+    "preencher_fichas": "Seu perfil nao tem acesso as fichas.",
+    "atender": "Atendimentos sao restritos a psicologia.",
+}
+
+
+def exige(permissao: str):
+    """Mesma forma do financeiro (`financeiro/backend/app/auth/dependencies.py`):
+    a regra mora em `app/auth/permissoes.py`, a rota pede pelo nome.
+    Autorizacao sempre no backend — esconder botao na tela nao e controle."""
+    if permissao not in _MENSAGENS:
+        raise ValueError(f"permissao desconhecida: {permissao}")
+
+    def verificar(atual: UsuarioLogado) -> UsuarioAutenticado:
+        if not getattr(atual.permissoes, permissao):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"codigo": "sem_permissao", "mensagem": _MENSAGENS[permissao]},
+            )
+        return atual
+
+    return verificar
+
+
+PodeAdministrar = Annotated[UsuarioAutenticado, Depends(exige("administrar"))]
+PodeGerir = Annotated[UsuarioAutenticado, Depends(exige("gerir"))]
+PodeVerEquipe = Annotated[UsuarioAutenticado, Depends(exige("ver_equipe"))]
+PodeVerCriancas = Annotated[UsuarioAutenticado, Depends(exige("ver_criancas"))]
+PodePreencherFichas = Annotated[UsuarioAutenticado, Depends(exige("preencher_fichas"))]
+PodeAtender = Annotated[UsuarioAutenticado, Depends(exige("atender"))]

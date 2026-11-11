@@ -27,7 +27,9 @@ from app.core.security import HASH_DUMMY, EmailInvalido, normalizar_email, verif
 from app.models.papel import Papel
 from app.models.usuario import Usuario
 from app.models.usuario_papel import usuario_papel
-from app.schemas.auth import CredenciaisDeLogin, RespostaDeLogin, UsuarioAutenticado
+from app.core.security import SenhaInvalida
+from app.schemas.auth import CredenciaisDeLogin, RespostaDeLogin, TrocaDeSenha, UsuarioAutenticado
+from app.services import usuarios as servico_usuarios
 
 router = APIRouter(tags=["autenticacao"])
 
@@ -110,3 +112,48 @@ def eu(usuario: UsuarioLogado) -> UsuarioAutenticado:
     dependencia confere `ativo` no banco a cada chamada.
     """
     return usuario
+
+
+@router.post("/auth/senha", status_code=status.HTTP_204_NO_CONTENT)
+def trocar_senha(
+    dados: TrocaDeSenha,
+    usuario: UsuarioLogado,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """A propria pessoa troca a senha, confirmando a atual (tela
+    Configuracoes). Conta no rate limit do login: senao, com um token
+    roubado, esta rota viraria um jeito de adivinhar a senha sem limite."""
+    if not dentro_do_limite(db, email_normalizado=usuario.email, ip=_ip_do_cliente(request)):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "codigo": "muitas_tentativas",
+                "mensagem": "Muitas tentativas. Espere alguns minutos e tente de novo.",
+            },
+        )
+    try:
+        servico_usuarios.trocar_senha(
+            db, usuario_id=usuario.id, senha_atual=dados.senha_atual, senha_nova=dados.senha_nova
+        )
+    except servico_usuarios.SenhaAtualIncorreta:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "codigo": "senha_atual_incorreta",
+                "mensagem": "Senha atual incorreta.",
+                "detalhes": [{"campo": "senhaAtual", "erro": "Senha atual incorreta."}],
+            },
+        ) from None
+    except SenhaInvalida as erro:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "codigo": "senha_invalida",
+                "mensagem": str(erro),
+                "detalhes": [{"campo": "senhaNova", "erro": str(erro)}],
+            },
+        ) from None
+    db.commit()

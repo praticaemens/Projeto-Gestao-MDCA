@@ -1,17 +1,15 @@
 import { useState, useEffect, useRef } from "react";
 import logo2 from "./assets/logo2.jpeg";
 import { PALETA_CLARA, PALETA_ESCURA, col, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
-import { isoDe, isoDeDM, hoje } from "./lib/datas.js";
-import { CONTAS_INICIAIS, PROJETOS_INICIAIS, CRIANCAS_INICIAIS } from "./demo/gestao.js";
-import { CONTAS_FINANCEIRAS_INICIAIS, LANCAMENTOS_INICIAIS, CATEGORIAS_DEMO } from "./demo/financeiro.js";
-import { aoExpirarSessao, cancelada, mensagemDeErro } from "./api/cliente.js";
+import { isoDe } from "./lib/datas.js";
+import { aoExpirarSessao, cancelada, ErroDaApi, mensagemDeErro } from "./api/cliente.js";
 import * as apiFinanceiro from "./api/financeiro.js";
-import { ATENDIMENTOS_INICIAIS } from "./demo/psicologia.js";
-import { EVENTOS_INICIAIS } from "./demo/calendario.js";
+import * as apiPessoas from "./api/pessoas.js";
+import { PAPEIS as PAPEIS_API, ROTULO_PAPEL } from "./api/pessoas.js";
 import { DensityContext } from "./components/DensityContext.js";
 import { Button, Field } from "./components/ui.jsx";
 import { inputStyle } from "./components/inputStyle.js";
-import { PERFIS, PerfilTag } from "./components/status.jsx";
+import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
 import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
@@ -22,6 +20,7 @@ import { eventosAniversario, chaveFiltro, VISTO_KEY, vistoInicial, FILTROS_KEY, 
 import { ConfiguracoesScreen } from "./features/configuracoes/ConfiguracoesScreen.jsx";
 import { prepararFotoPerfil } from "./features/configuracoes/foto.js";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
+import { menuDaConta, SEM_PORTAL } from "./lib/portais.js";
 import {
   Moon, Sun,
 } from "lucide-react";
@@ -43,26 +42,17 @@ function temaInicial() {
 /* =================================================================
    LOGIN
 ==================================================================*/
-function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema }) {
+function LoginScreen({ onLoginApi, aviso, tema, onAlternarTema }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState(aviso);
   const [enviando, setEnviando] = useState(false);
-  // A conta de demonstração do Financeiro deu lugar à conta real; as demais seguem
-  // entrando aqui, inclusive quem recebeu acesso ao Financeiro dentro da demonstração.
-  const contasDemo = contas.filter((c) => c.perfil !== "financeiro");
 
   async function entrar(e) {
     e.preventDefault();
     if (enviando) return;
-    const conta = contasDemo.find((c) => c.email.toLowerCase() === email.trim().toLowerCase());
-    if (conta) {
-      if (conta.senha !== senha) { setErro("Senha incorreta. Confira e tente novamente."); return; }
-      setErro(null);
-      onLogin(conta);
-      return;
-    }
+    if (!email.trim() || !senha) { setErro("Informe o e-mail e a senha."); return; }
     setErro(null);
     setEnviando(true);
     try {
@@ -86,7 +76,7 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: sp.s3 }}>
           <img src={logo2} alt="MDCA" width={140} height={140} style={{ display: "block", objectFit: "contain", borderRadius: radius.r3 }} />
           <div style={{ textAlign: "center" }}>
-            <div style={{ ...type.corpoCompacto, color: col.n500 }}>Cada portal exige a conta correspondente</div>
+            <div style={{ ...type.corpoCompacto, color: col.n500 }}>Entre com a conta que a administração criou para você</div>
           </div>
         </div>
 
@@ -95,12 +85,12 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
             <form onSubmit={entrar} style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
               {erro && <ErrorBanner message={erro} onRetry={() => setErro(null)} />}
               <Field label="E-mail">
-                <input className="mdca-focus" style={inputStyle(!!erro)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@mdca.org.br" />
+                <input className="mdca-focus" type="email" autoComplete="username" style={inputStyle(!!erro)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@mdca.org.br" />
               </Field>
               <Field label="Senha">
-                <input className="mdca-focus" type="password" style={inputStyle(!!erro)} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" />
+                <input className="mdca-focus" type="password" autoComplete="current-password" style={inputStyle(!!erro)} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" />
               </Field>
-              <Button variant="primario" type="submit" full>Entrar</Button>
+              <Button variant="primario" type="submit" full disabled={enviando}>{enviando ? "Entrando…" : "Entrar"}</Button>
               <button type="button" onClick={() => setMode("recover")} style={{ background: "none", border: "none", color: col.g700, cursor: "pointer", ...type.corpoCompacto, alignSelf: "center" }}>Esqueci minha senha</button>
             </form>
           )}
@@ -112,22 +102,6 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
             </div>
           )}
         </div>
-
-        <div style={{ width: "100%", background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, padding: sp.s4 }}>
-          <div style={{ ...type.rotulo, color: col.n500, marginBottom: sp.s3 }}>Portais de demonstração · senha mdca</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: sp.s2 }}>
-            {contasDemo.slice(0, 2).map((c) => (
-              <button
-                key={c.id} className="mdca-focus"
-                onClick={() => { setEmail(c.email); setSenha("mdca"); setErro(null); setMode("login"); }}
-                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: sp.s3, padding: "8px 10px", borderRadius: radius.r2, border: `1px solid ${col.n100}`, background: col.n25, cursor: "pointer", textAlign: "left" }}
-              >
-                <span style={{ ...type.corpoCompacto, color: col.n700 }}>{c.email}</span>
-                <PerfilTag perfil={c.perfil} />
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -136,25 +110,29 @@ function LoginScreen({ contas, onLogin, onLoginApi, aviso, tema, onAlternarTema 
 /* =================================================================
    APP
 ==================================================================*/
+const CATEGORIAS_VAZIAS = { entrada: [], saida: [] };
+
 export default function App() {
-  const [contas, setContas] = useState(CONTAS_INICIAIS);
+  const [contas, setContas] = useState([]); // pessoas que a conta pode ver
   const [usuario, setUsuario] = useState(null);
   const [collapsed, setCollapsed] = useState(false);
   const [portal, setPortal] = useState(null);
   const [section, setSection] = useState(null);
 
-  const [projetos, setProjetos] = useState(PROJETOS_INICIAIS);
-  const [contasFinanceiras, setContasFinanceiras] = useState(CONTAS_FINANCEIRAS_INICIAIS);
-  const [lancamentos, setLancamentos] = useState(LANCAMENTOS_INICIAIS);
-  const [atendimentos, setAtendimentos] = useState(ATENDIMENTOS_INICIAIS);
+  const [projetos, setProjetos] = useState([]);
+  const [eixos, setEixos] = useState([]);
+  const [contasFinanceiras, setContasFinanceiras] = useState([]);
+  const [lancamentos, setLancamentos] = useState([]);
+  const [atendimentos, setAtendimentos] = useState([]);
   const [solicitacoes, setSolicitacoes] = useState([]);
-  const [criancas, setCriancas] = useState(CRIANCAS_INICIAIS);
-  const [eventos, setEventos] = useState(EVENTOS_INICIAIS);
+  const [criancas, setCriancas] = useState([]);
+  const [eventos, setEventos] = useState([]);
   const [fichasPreenchidas, setFichasPreenchidas] = useState([]);
+  // Capas de projeto: só neste navegador (não há armazenamento de arquivo no backend).
+  const [capas, setCapas] = useState({});
 
   const [projetoAberto, setProjetoAberto] = useState(null);
   const [fichaProjeto, setFichaProjeto] = useState(null); // projeto da ficha de evolução em edição
-  const [, setFichas] = useState([]);
   const [lancamentoAberto, setLancamentoAberto] = useState(null);
   const [modal, setModal] = useState(null); // {tipo, payload}
   const [confirm, setConfirm] = useState(null);
@@ -163,13 +141,11 @@ export default function App() {
   const [avisoLogin, setAvisoLogin] = useState(null);
   const salvando = useRef(false);
   const contasEmCriacao = useRef(new Set());
-  const [categorias, setCategorias] = useState(CATEGORIAS_DEMO);
+  const [categorias, setCategorias] = useState(CATEGORIAS_VAZIAS);
   const [prestacao, setPrestacao] = useState({ estado: "ok", relatorio: null });
   // Cada entrada e saída abre uma sessão nova. Resposta que chega depois da troca é descartada.
   const sessaoRef = useRef(0);
   const daSessao = () => { const id = sessaoRef.current; return () => id === sessaoRef.current; };
-  // Estado da demonstração guardado enquanto a conta real usa o app; volta intacto na saída.
-  const demoGuardado = useRef(null);
 
   const [showConfig, setShowConfig] = useState(false);
   const [configTab, setConfigTab] = useState("perfil");
@@ -207,125 +183,153 @@ export default function App() {
     return () => aoExpirarSessao(null);
   }, []);
 
-  const portais = usuario ? usuario.acessos : [];
-  const ehAdm = usuario?.acessos.includes("administrativo");
-  const podeFinanceiro = usuario?.acessos.includes("financeiro");
-  // Conta real traz `permissoes` da API; sem isso, é uma sessão de demonstração.
-  const sessaoApi = !!usuario?.permissoes;
-  const podeLancar = podeFinanceiro && (usuario?.permissoes?.lancar ?? true);
-  const podePrestacao = ehAdm || !!usuario?.permissoes?.prestacaoContas;
-  const pendentes = solicitacoes.filter((s) => s.status === "Pendente").length;
+  const perm = usuario?.permissoes || {};
+  const portais = usuario ? usuario.portais : [];
+  const nav = usuario ? usuario.nav : NAV;
+  const gestao = !!perm.gerir; // admin e coordenação: todos os projetos
+  const podeFinanceiro = portais.includes("financeiro");
+  const podeLancar = podeFinanceiro && !!usuario?.financeiro?.lancar;
+  const podePrestacao = !!usuario?.financeiro?.prestacaoContas;
+  const pendentes = perm.administrar ? solicitacoes.filter((s) => s.status === "Pendente").length : 0;
+  const papeisPermitidos = perm.administrar ? PAPEIS_API : [];
 
-  function atualizarConta(id, patch) {
-    setContas((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-    setUsuario((u) => (u && u.id === id ? { ...u, ...patch } : u));
+  /** Chama a API e só aplica a resposta se a sessão ainda for a mesma. */
+  async function executar(acao, aoConcluir) {
+    const ativa = daSessao();
+    try {
+      const resultado = await acao();
+      if (!ativa()) return false;
+      aoConcluir?.(resultado);
+      return true;
+    } catch (erro) {
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+      return false;
+    }
   }
 
-  function trocarSenha(atual, nova) {
-    if (usuario.senha !== atual) return false;
-    atualizarConta(usuario.id, { senha: nova });
-    showToast("Senha atualizada.");
-    return true;
+  async function trocarSenha(atual, nova) {
+    try {
+      await apiPessoas.trocarSenha(atual, nova);
+      showToast("Senha atualizada.");
+      return null;
+    } catch (erro) {
+      return cancelada(erro) ? null : mensagemDeErro(erro);
+    }
   }
 
-  function login(conta) {
-    const atual = contas.find((c) => c.id === conta.id) || conta;
-    setUsuario(atual);
-    const primeiro = atual.acessos[0];
-    setPortal(primeiro);
-    setSection(NAV[primeiro].items[0].key);
-    setProjetoAberto(null);
-    setShowConfig(false);
+  function salvarPerfil(nome) {
+    if (!perm.administrar) { showToast("Para mudar o nome, fale com quem administra o sistema."); return; }
+    const original = contas.find((c) => c.id === usuario.id) || usuario;
+    executar(() => apiPessoas.editarPessoa({ ...original, nome }, original), (salvo) => {
+      setContas((cs) => cs.map((c) => (c.id === salvo.id ? { ...c, ...salvo } : c)));
+      setUsuario((u) => ({ ...u, nome: salvo.nome }));
+      showToast("Perfil atualizado.");
+    });
   }
 
   async function entrarPelaApi(email, senha) {
     const id = ++sessaoRef.current;
-    const carga = await apiFinanceiro.entrar(email, senha);
-    if (id !== sessaoRef.current) return;
-    demoGuardado.current = { contas, projetos, contasFinanceiras, lancamentos, atendimentos, criancas, eventos, solicitacoes, fichasPreenchidas };
-    setProjetos(carga.projetos);
-    setContasFinanceiras(carga.contasFinanceiras);
-    setLancamentos(carga.lancamentos);
-    setCategorias(carga.categorias);
-    setPrestacao({ estado: "ok", relatorio: null });
-    // Pessoas, crianças, eventos e atendimentos de demonstração não pertencem aos projetos reais.
-    setContas([carga.usuario]); setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
-    setAvisoLogin(null);
-    setUsuario(carga.usuario);
-    setPortal("financeiro");
-    setSection(NAV.financeiro.items[0].key);
-    setProjetoAberto(null);
-    setShowConfig(false);
+    const eu = await apiPessoas.entrar(email, senha);
+    try {
+      let portaisDaConta = eu.permissoes?.portais || [];
+      if (!portaisDaConta.length) throw new ErroDaApi(403, "sem_portal", SEM_PORTAL);
+      const [carga, fin] = await Promise.all([
+        apiPessoas.carregar(eu),
+        portaisDaConta.includes("financeiro") ? apiFinanceiro.carregar() : null,
+      ]);
+      if (id !== sessaoRef.current) return;
+      if (fin && !fin.permissoes.ver) portaisDaConta = portaisDaConta.filter((p) => p !== "financeiro");
+      if (!portaisDaConta.length) throw new ErroDaApi(403, "sem_portal", SEM_PORTAL);
+      const menu = menuDaConta(eu.permissoes, portaisDaConta);
+      setContas(carga.pessoas);
+      setProjetos(carga.projetos);
+      setEixos(carga.eixos);
+      setCriancas(carga.criancas);
+      setEventos(carga.eventos);
+      setSolicitacoes(carga.solicitacoes);
+      setFichasPreenchidas(carga.fichas);
+      setAtendimentos(carga.atendimentos);
+      setContasFinanceiras(fin?.contasFinanceiras || []);
+      setLancamentos(fin?.lancamentos || []);
+      setCategorias(fin?.categorias || CATEGORIAS_VAZIAS);
+      setPrestacao({ estado: "ok", relatorio: null });
+      setAvisoLogin(null);
+      setUsuario({ ...carga.usuario, portais: portaisDaConta, nav: menu, financeiro: fin?.permissoes || null });
+      const primeiro = portaisDaConta[0];
+      setPortal(primeiro);
+      setSection(menu[primeiro].items[0].key);
+      setProjetoAberto(null);
+      setShowConfig(false);
+    } catch (erro) {
+      if (id === sessaoRef.current) apiPessoas.sair();
+      throw erro;
+    }
   }
 
   function logout() {
     sessaoRef.current += 1;
     salvando.current = false;
     contasEmCriacao.current.clear();
-    apiFinanceiro.sair();
+    apiPessoas.sair();
     setUsuario(null); setPortal(null); setSection(null); setProjetoAberto(null); setFichaProjeto(null); setLancamentoAberto(null);
     setModal(null); setConfirm(null); setDesfazer(null); setToast(null);
-    // Saída da demonstração não mexe em nada: pedidos e acessos concedidos continuam para a próxima conta.
-    const demo = demoGuardado.current;
-    if (!demo) return;
-    demoGuardado.current = null;
-    setContas(demo.contas); setProjetos(demo.projetos); setContasFinanceiras(demo.contasFinanceiras); setLancamentos(demo.lancamentos);
-    setAtendimentos(demo.atendimentos); setCriancas(demo.criancas); setEventos(demo.eventos); setSolicitacoes(demo.solicitacoes); setFichasPreenchidas(demo.fichasPreenchidas);
-    setCategorias(CATEGORIAS_DEMO); setPrestacao({ estado: "ok", relatorio: null });
+    // Nada da conta que saiu fica na tela para a próxima.
+    setContas([]); setProjetos([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
+    setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
+    setCategorias(CATEGORIAS_VAZIAS); setPrestacao({ estado: "ok", relatorio: null });
   }
 
   function navegar(p, s) { setPortal(p); setSection(s); setProjetoAberto(null); setFichaProjeto(null); setShowConfig(false); }
 
-  function salvarFicha(ficha) {
-    setFichas((l) => [ficha, ...l]);
-    setFichaProjeto(null);
-    showToast("Ficha de evolução salva.");
+  /* ---- fichas ---- */
+  function salvarFichaEvolucao(f) {
+    const { projetoId, ...valores } = f;
+    executar(() => apiPessoas.salvarFicha({ modelo: "evolucao", projetoId, valores }), (ficha) => {
+      setFichasPreenchidas((l) => [ficha, ...l]);
+      setProjetoAberto(fichaProjeto);
+      setFichaProjeto(null);
+      showToast("Ficha de evolução salva.");
+    });
+  }
+  function salvarFichaPreenchida(f) {
+    executar(() => apiPessoas.salvarFicha(f), (ficha) => {
+      setFichasPreenchidas((l) => [ficha, ...l]); // fichas salvas não são editáveis
+      showToast("Ficha salva e associada.");
+    });
   }
 
   /* ---- lançamentos ---- */
   async function criarLancamento(novo) {
-    if (sessaoApi) {
-      if (salvando.current) return;
-      salvando.current = true;
-      const ativa = daSessao();
-      try {
-        const { lancamento, erroComprovante } = await apiFinanceiro.criarLancamento(novo);
-        if (!ativa()) return;
-        setLancamentos((l) => [lancamento, ...l]);
-        setModal(null);
-        showToast(erroComprovante ? `Lançamento registrado, mas o comprovante não foi enviado: ${mensagemDeErro(erroComprovante)}` : "Lançamento registrado.");
-      } catch (erro) {
-        if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
-      } finally {
-        if (ativa()) salvando.current = false;
-      }
-      return;
+    if (salvando.current) return;
+    salvando.current = true;
+    const ativa = daSessao();
+    try {
+      const { lancamento, erroComprovante } = await apiFinanceiro.criarLancamento(novo);
+      if (!ativa()) return;
+      setLancamentos((l) => [lancamento, ...l]);
+      setModal(null);
+      showToast(erroComprovante ? `Lançamento registrado, mas o comprovante não foi enviado: ${mensagemDeErro(erroComprovante)}` : "Lançamento registrado.");
+    } catch (erro) {
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+    } finally {
+      if (ativa()) salvando.current = false;
     }
-    setLancamentos((l) => [novo, ...l]);
-    setModal(null);
-    showToast("Lançamento registrado.");
   }
   async function salvarLancamento(up) {
-    if (sessaoApi) {
-      if (salvando.current) return;
-      salvando.current = true;
-      const ativa = daSessao();
-      try {
-        const { lancamento, erroComprovante } = await apiFinanceiro.salvarLancamento(up, lancamentoAberto);
-        if (!ativa()) return;
-        setLancamentos((l) => l.map((x) => (x.id === lancamento.id ? lancamento : x)));
-        setLancamentoAberto(null);
-        showToast(erroComprovante ? `Alterações salvas, mas o comprovante não foi atualizado: ${mensagemDeErro(erroComprovante)}` : "Alterações salvas.");
-      } catch (erro) {
-        if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
-      } finally {
-        if (ativa()) salvando.current = false;
-      }
-      return;
+    if (salvando.current) return;
+    salvando.current = true;
+    const ativa = daSessao();
+    try {
+      const { lancamento, erroComprovante } = await apiFinanceiro.salvarLancamento(up, lancamentoAberto);
+      if (!ativa()) return;
+      setLancamentos((l) => l.map((x) => (x.id === lancamento.id ? lancamento : x)));
+      setLancamentoAberto(null);
+      showToast(erroComprovante ? `Alterações salvas, mas o comprovante não foi atualizado: ${mensagemDeErro(erroComprovante)}` : "Alterações salvas.");
+    } catch (erro) {
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+    } finally {
+      if (ativa()) salvando.current = false;
     }
-    setLancamentos((l) => l.map((x) => (x.id === up.id ? up : x)));
-    setLancamentoAberto(null);
-    showToast("Alterações salvas.");
   }
 
   async function baixarComprovante(lancamento) {
@@ -337,7 +341,7 @@ export default function App() {
     }
   }
   async function garantirContas(projetoId) {
-    if (!sessaoApi || !podeLancar) return;
+    if (!podeLancar) return;
     const id = projetoId ? Number(projetoId) : null;
     if (contasFinanceiras.some((conta) => conta.projetoId === id) || contasEmCriacao.current.has(id)) return;
     contasEmCriacao.current.add(id);
@@ -352,8 +356,8 @@ export default function App() {
     }
   }
 
-  /* ---- prestação de contas: na sessão integrada, o total vem do servidor ---- */
-  const verPrestacao = sessaoApi && podePrestacao && portal === "financeiro" && section === "prestacao";
+  /* ---- prestação de contas: o total vem do servidor ---- */
+  const verPrestacao = podePrestacao && portal === "financeiro" && section === "prestacao";
   async function carregarPrestacao() {
     const ativa = daSessao();
     try {
@@ -370,68 +374,81 @@ export default function App() {
   useEffect(() => { if (verPrestacao) carregarPrestacao(); }, [verPrestacao, lancamentos]);
 
   /* ---- pessoas ---- */
-  function salvarPessoa(p) {
-    setContas((c) => (c.some((x) => x.id === p.id) ? c.map((x) => (x.id === p.id ? { ...x, ...p } : x)) : [...c, p]));
-    setUsuario((u) => (u && u.id === p.id ? { ...u, ...p } : u));
-    setModal(null);
-    showToast(`${p.nome} salvo.`);
+  function salvarPessoa(f) {
+    const original = f.id ? contas.find((c) => c.id === f.id) : null;
+    executar(() => (original ? apiPessoas.editarPessoa(f, original) : apiPessoas.criarPessoa(f)), (salvo) => {
+      setContas((c) => (c.some((x) => x.id === salvo.id) ? c.map((x) => (x.id === salvo.id ? { ...x, ...salvo } : x)) : [...c, salvo]));
+      setUsuario((u) => (u && u.id === salvo.id ? { ...u, nome: salvo.nome, email: salvo.email, nascimento: salvo.nascimento, projetos: salvo.projetos } : u));
+      setModal(null);
+      showToast(`${salvo.nome} salvo.`);
+    });
   }
 
   /* ---- crianças ---- */
   function salvarCrianca(c) {
-    setCriancas((l) => (l.some((x) => x.id === c.id) ? l.map((x) => (x.id === c.id ? c : x)) : [...l, c]));
-    setModal(null);
-    showToast(`${c.nome} salva.`);
+    executar(() => apiPessoas.salvarCrianca(c), (salva) => {
+      setCriancas((l) => (l.some((x) => x.id === salva.id) ? l.map((x) => (x.id === salva.id ? salva : x)) : [...l, salva]));
+      setModal(null);
+      showToast(`${salva.nome} salva.`);
+    });
   }
 
   /* ---- adicionar ao projeto ---- */
   function adicionarCriancasAoProjeto(projeto, ids) {
-    setCriancas((l) => l.map((c) => (ids.includes(c.id) ? { ...c, projetoId: projeto.id } : c)));
-    setModal(null);
-    showToast(ids.length > 1 ? `${ids.length} crianças adicionadas ao projeto.` : "Criança adicionada ao projeto.");
+    executar(() => Promise.all(ids.map((id) => apiPessoas.moverCrianca(id, projeto.id))), (movidas) => {
+      setCriancas((l) => l.map((c) => movidas.find((m) => m.id === c.id) || c));
+      setModal(null);
+      showToast(ids.length > 1 ? `${ids.length} crianças adicionadas ao projeto.` : "Criança adicionada ao projeto.");
+    });
   }
   function adicionarPessoasAoProjeto(projeto, ids) {
-    const vincular = (c) => (ids.includes(c.id) ? { ...c, projetos: [...new Set([...(c.projetos || []), projeto.id])] } : c);
-    setContas((cs) => cs.map(vincular));
-    setUsuario((u) => (u ? vincular(u) : u));
-    setModal(null);
-    showToast(ids.length > 1 ? `${ids.length} funcionários adicionados ao projeto.` : "Funcionário adicionado ao projeto.");
+    executar(() => Promise.all(ids.map((id) => apiPessoas.adicionarMembro(projeto.id, id))), () => {
+      const vincular = (c) => (ids.includes(c.id) ? { ...c, projetos: [...new Set([...(c.projetos || []), projeto.id])] } : c);
+      setContas((cs) => cs.map(vincular));
+      setUsuario((u) => (u ? vincular(u) : u));
+      setModal(null);
+      showToast(ids.length > 1 ? `${ids.length} funcionários adicionados ao projeto.` : "Funcionário adicionado ao projeto.");
+    });
   }
 
   /* ---- remover do projeto (com "Desfazer") ---- */
   function removerCriancaDoProjeto(crianca, projeto) {
-    setDesfazer({ tipo: "criancaProjeto", dados: [{ id: crianca.id, projetoId: projeto.id }] });
-    setCriancas((l) => l.map((c) => (c.id === crianca.id ? { ...c, projetoId: null } : c)));
-    showToast(`${crianca.nome} saiu do projeto.`, true);
+    executar(() => apiPessoas.moverCrianca(crianca.id, null), (movida) => {
+      setDesfazer({ tipo: "criancaProjeto", dados: [{ id: crianca.id, projetoId: projeto.id }] });
+      setCriancas((l) => l.map((c) => (c.id === movida.id ? movida : c)));
+      showToast(`${crianca.nome} saiu do projeto.`, true);
+    });
   }
   function removerPessoaDoProjeto(pessoa, projeto) {
-    setDesfazer({ tipo: "pessoaProjeto", dados: [{ id: pessoa.id, projetoId: projeto.id }] });
-    const desvincular = (c) => (c.id === pessoa.id ? { ...c, projetos: (c.projetos || []).filter((x) => x !== projeto.id) } : c);
-    setContas((cs) => cs.map(desvincular));
-    setUsuario((u) => (u ? desvincular(u) : u));
-    showToast(`${pessoa.nome} saiu do projeto.`, true);
+    executar(() => apiPessoas.removerMembro(projeto.id, pessoa.id), () => {
+      setDesfazer({ tipo: "pessoaProjeto", dados: [{ id: pessoa.id, projetoId: projeto.id }] });
+      const desvincular = (c) => (c.id === pessoa.id ? { ...c, projetos: (c.projetos || []).filter((x) => x !== projeto.id) } : c);
+      setContas((cs) => cs.map(desvincular));
+      setUsuario((u) => (u ? desvincular(u) : u));
+      showToast(`${pessoa.nome} saiu do projeto.`, true);
+    });
   }
 
-  /* ---- foto de perfil ---- */
+  /* ---- foto de perfil: só neste navegador ---- */
   async function alterarFoto(arquivo) {
     if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
     if (arquivo.size > 5 * 1024 * 1024) { showToast("A foto deve ter no máximo 5 MB."); return; }
     try {
       const foto = await prepararFotoPerfil(arquivo);
-      atualizarConta(usuario.id, { foto });
+      setUsuario((u) => ({ ...u, foto }));
       showToast("Foto de perfil atualizada.");
     } catch {
       showToast("Não foi possível ler a imagem.");
     }
   }
   function removerFoto() {
-    atualizarConta(usuario.id, { foto: undefined });
+    setUsuario((u) => ({ ...u, foto: undefined }));
     showToast("Foto de perfil removida.");
   }
 
-  /* ---- capa dos projetos ---- */
+  /* ---- capa dos projetos: só neste navegador ---- */
   function alterarCapa(projeto, arquivo) {
-    const definir = (imagem) => setProjetos((l) => l.map((x) => (x.id === projeto.id ? { ...x, imagem } : x)));
+    const definir = (imagem) => setCapas((c) => ({ ...c, [projeto.id]: imagem }));
     if (!arquivo) { definir(undefined); showToast("Imagem de capa removida."); return; }
     if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
     if (arquivo.size > 3 * 1024 * 1024) { showToast("A imagem deve ter no máximo 3 MB."); return; }
@@ -441,63 +458,93 @@ export default function App() {
     leitor.readAsDataURL(arquivo);
   }
 
-  function salvarProjeto(p) {
-    setProjetos((l) => l.map((x) => (x.id === p.id ? p : x)));
-    setProjetoAberto((a) => (a && a.id === p.id ? p : a));
-    setModal(null);
-    showToast("Configurações do projeto salvas.");
+  function criarProjeto(p) {
+    executar(() => apiPessoas.criarProjeto(p), (novo) => {
+      setProjetos((l) => [...l, novo]);
+      if (p.coordenadorId) {
+        setContas((cs) => cs.map((c) => (c.id === p.coordenadorId ? { ...c, projetos: [...new Set([...(c.projetos || []), novo.id])] } : c)));
+      }
+      setModal(null);
+      showToast("Projeto criado.");
+    });
   }
 
-  function salvarFichaPreenchida(f) {
-    setFichasPreenchidas((l) => (l.some((x) => x.id === f.id) ? l : [f, ...l])); // fichas salvas não são editáveis
-    showToast("Ficha salva e associada.");
+  function salvarProjeto(p) {
+    const original = projetos.find((x) => x.id === p.id);
+    executar(() => apiPessoas.salvarProjeto(p, original), (salvo) => {
+      setCapas((c) => ({ ...c, [p.id]: p.imagem }));
+      setProjetos((l) => l.map((x) => (x.id === salvo.id ? salvo : x)));
+      if (p.coordenadorId) {
+        setContas((cs) => cs.map((c) => (c.id === p.coordenadorId ? { ...c, projetos: [...new Set([...(c.projetos || []), p.id])] } : c)));
+      }
+      setProjetoAberto((a) => (a && a.id === salvo.id ? salvo : a));
+      setModal(null);
+      showToast("Configurações do projeto salvas.");
+    });
   }
 
   /* ---- solicitações ---- */
   function solicitarAcesso(acesso, justificativa) {
-    setSolicitacoes((s) => [
-      { id: Date.now(), data: hoje(), nome: usuario.nome, email: usuario.email, acesso, justificativa, status: "Pendente" },
-      ...s,
-    ]);
-    showToast("Solicitação enviada à coordenação administrativa.");
+    executar(() => apiPessoas.solicitarAcesso(acesso, justificativa), (nova) => {
+      setSolicitacoes((s) => [nova, ...s]);
+      showToast("Solicitação enviada à administração.");
+    });
   }
   function aprovarSolicitacao(s) {
-    setSolicitacoes((list) => list.map((x) => (x.id === s.id ? { ...x, status: "Aprovado" } : x)));
-    setContas((cs) => cs.map((c) => (c.email === s.email && !c.acessos.includes(s.acesso) ? { ...c, acessos: [...c.acessos, s.acesso] } : c)));
-    showToast(`Acesso ${PERFIS[s.acesso]?.label || s.acesso} liberado para ${s.nome}.`);
+    executar(() => apiPessoas.aprovarSolicitacao(s.id), (aprovada) => {
+      setSolicitacoes((list) => list.map((x) => (x.id === aprovada.id ? aprovada : x)));
+      showToast(`Acesso ${PERFIS[s.acesso === "psicologia" ? "psicologo" : s.acesso]?.label || s.acesso} liberado para ${s.nome}.`);
+    });
   }
   function recusarSolicitacao(s) {
-    setSolicitacoes((list) => list.map((x) => (x.id === s.id ? { ...x, status: "Recusado" } : x)));
-    showToast("Solicitação recusada.");
+    executar(() => apiPessoas.recusarSolicitacao(s.id), (recusada) => {
+      setSolicitacoes((list) => list.map((x) => (x.id === recusada.id ? recusada : x)));
+      showToast("Solicitação recusada.");
+    });
+  }
+
+  /* ---- calendário e atendimentos ---- */
+  function criarEvento(e) {
+    executar(() => apiPessoas.criarEvento(e), (novo) => {
+      setEventos((l) => [...l, novo]);
+      setModal(null);
+      showToast("Evento criado.");
+    });
+  }
+  function criarAtendimento(a) {
+    executar(() => apiPessoas.criarAtendimento(a), (novo) => {
+      setAtendimentos((l) => [novo, ...l]);
+      setModal(null);
+      showToast("Atendimento registrado.");
+    });
   }
 
   /* ---- exclusões ---- */
   async function confirmarExclusao() {
     const { tipo, alvo } = confirm;
+    const ativa = daSessao();
+    try {
+      if (tipo === "lancamento") await apiFinanceiro.excluirLancamento(alvo.id);
+      else if (tipo === "pessoa") {
+        if (alvo.id === usuario.id) { setConfirm(null); showToast("Você não pode remover a própria conta."); return; }
+        await apiPessoas.definirAtivo(alvo.id, false);
+      } else if (tipo === "evento") await apiPessoas.cancelarEvento(alvo.id);
+    } catch (erro) {
+      if (!ativa() || cancelada(erro)) return;
+      setConfirm(null);
+      showToast(mensagemDeErro(erro));
+      return;
+    }
+    if (!ativa()) return;
+    setDesfazer({ tipo, dados: [alvo] });
     if (tipo === "lancamento") {
-      if (sessaoApi) {
-        const ativa = daSessao();
-        try {
-          await apiFinanceiro.excluirLancamento(alvo.id);
-        } catch (erro) {
-          if (!ativa() || cancelada(erro)) return;
-          setConfirm(null);
-          showToast(mensagemDeErro(erro));
-          return;
-        }
-        if (!ativa()) return;
-      }
-      setDesfazer({ tipo, dados: [alvo] });
       setLancamentos((l) => l.filter((x) => x.id !== alvo.id));
       setLancamentoAberto(null);
       showToast("Lançamento excluído.", true);
     } else if (tipo === "pessoa") {
-      if (alvo.id === usuario.id) { setConfirm(null); showToast("Você não pode remover a própria conta."); return; }
-      setDesfazer({ tipo, dados: [alvo] });
       setContas((c) => c.filter((x) => x.id !== alvo.id));
       showToast(`${alvo.nome} removido.`, true);
     } else if (tipo === "evento") {
-      setDesfazer({ tipo, dados: [alvo] });
       setEventos((l) => l.filter((x) => x.id !== alvo.id));
       showToast("Evento excluído.", true);
     }
@@ -505,59 +552,67 @@ export default function App() {
   }
   async function undo() {
     if (!desfazer) return;
-    if (desfazer.tipo === "lancamento" && sessaoApi) {
-      const ativa = daSessao();
-      try {
-        const restaurado = await apiFinanceiro.restaurarLancamento(desfazer.dados[0].id);
-        if (!ativa()) return;
-        setLancamentos((l) => [...l, restaurado].sort((a, b) => a.id - b.id));
-      } catch (erro) {
-        if (!ativa() || cancelada(erro)) return;
-        setDesfazer(null);
-        showToast(mensagemDeErro(erro));
-        return;
+    const { tipo, dados } = desfazer;
+    const [alvo] = dados;
+    const ativa = daSessao();
+    try {
+      if (tipo === "lancamento") {
+        const restaurado = await apiFinanceiro.restaurarLancamento(alvo.id);
+        if (ativa()) setLancamentos((l) => [...l, restaurado].sort((a, b) => a.id - b.id));
+      } else if (tipo === "pessoa") {
+        await apiPessoas.definirAtivo(alvo.id, true);
+        if (ativa()) setContas((c) => [...c, alvo]);
+      } else if (tipo === "evento") {
+        const reativado = await apiPessoas.reativarEvento(alvo.id);
+        if (ativa()) setEventos((l) => [...l, reativado]);
+      } else if (tipo === "criancaProjeto") {
+        const movida = await apiPessoas.moverCrianca(alvo.id, alvo.projetoId);
+        if (ativa()) setCriancas((l) => l.map((c) => (c.id === movida.id ? movida : c)));
+      } else if (tipo === "pessoaProjeto") {
+        await apiPessoas.adicionarMembro(alvo.projetoId, alvo.id);
+        const revincular = (c) => (c.id === alvo.id ? { ...c, projetos: [...new Set([...(c.projetos || []), alvo.projetoId])] } : c);
+        if (ativa()) { setContas((cs) => cs.map(revincular)); setUsuario((u) => (u ? revincular(u) : u)); }
       }
-    } else if (desfazer.tipo === "lancamento") setLancamentos((l) => [...l, ...desfazer.dados].sort((a, b) => a.id - b.id));
-    if (desfazer.tipo === "pessoa") setContas((c) => [...c, ...desfazer.dados]);
-    if (desfazer.tipo === "evento") setEventos((l) => [...l, ...desfazer.dados]);
-    if (desfazer.tipo === "criancaProjeto") {
-      setCriancas((l) => l.map((c) => { const d = desfazer.dados.find((x) => x.id === c.id); return d ? { ...c, projetoId: d.projetoId } : c; }));
+    } catch (erro) {
+      if (!ativa() || cancelada(erro)) return;
+      setDesfazer(null);
+      showToast(mensagemDeErro(erro));
+      return;
     }
-    if (desfazer.tipo === "pessoaProjeto") {
-      const revincular = (c) => { const d = desfazer.dados.find((x) => x.id === c.id); return d ? { ...c, projetos: [...new Set([...(c.projetos || []), d.projetoId])] } : c; };
-      setContas((cs) => cs.map(revincular));
-      setUsuario((u) => (u ? revincular(u) : u));
-    }
+    if (!ativa()) return;
     setDesfazer(null); setToast(null);
   }
 
   if (!usuario) return (
     <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", minHeight: "100vh" }}>
       <GlobalStyle />
-      <LoginScreen contas={contas} onLogin={login} onLoginApi={entrarPelaApi} aviso={avisoLogin} tema={tema} onAlternarTema={alternarTema} />
+      <LoginScreen onLoginApi={entrarPelaApi} aviso={avisoLogin} tema={tema} onAlternarTema={alternarTema} />
     </div>
   );
 
   // Caminho no topo (ex.: Administrativo > Home > Projeto): cada etapa anterior é um atalho para voltar
-  const itemAtual = NAV[portal].items.find((i) => i.key === section);
+  const itemAtual = nav[portal].items.find((i) => i.key === section);
   const abrirProjetoDaFicha = () => { setProjetoAberto(fichaProjeto); setFichaProjeto(null); };
   const crumbs = showConfig
     ? [{ label: "Configurações" }]
     : [
-        { label: NAV[portal].label, onClick: () => navegar(portal, NAV[portal].items[0].key) },
+        { label: nav[portal].label, onClick: () => navegar(portal, nav[portal].items[0].key) },
         { label: itemAtual?.label || "", onClick: () => navegar(portal, section) },
         ...(fichaProjeto
           ? [{ label: fichaProjeto.nome, onClick: abrirProjetoDaFicha }, { label: "Nova ficha de evolução" }]
           : projetoAberto ? [{ label: projetoAberto.nome }] : []),
       ];
 
-  const projetosDoUsuario = projetos.filter((p) => (usuario.projetos || []).includes(p.id));
-  const projetosCalendario = ehAdm ? projetos : projetosDoUsuario;
+  const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
+  const projetosComCapa = projetos.map(comCapa);
+  const projetosDoUsuario = projetosComCapa.filter((p) => (usuario.projetos || []).includes(p.id));
+  // Quem só vê o financeiro (tesouraria, diretoria) vê o calendário de lançamentos de todos os projetos.
+  const projetosCalendario = gestao || !perm.verCriancas ? projetosComCapa : projetosDoUsuario;
   const idsCalendario = projetosCalendario.map((p) => p.id);
   const eventosCalendario = [
     ...eventos,
-    ...atendimentos.map((a) => ({ id: `at${a.id}`, data: isoDeDM(a.data), titulo: `Atendimento — ${a.crianca}`, projetoId: a.projetoId, tipo: "atendimento" })),
-    ...(podeFinanceiro || ehAdm ? lancamentos.map((l) => ({ id: `lc${l.id}`, data: l.dataISO || isoDeDM(l.data), titulo: l.descricao, projetoId: l.projetoId, tipo: "lancamento" })) : []),
+    ...atendimentos.map((a) => ({ id: `at${a.id}`, data: a.dataISO, titulo: `Atendimento — ${a.crianca}`, projetoId: a.projetoId, tipo: "atendimento" })),
+    ...(podeFinanceiro ? lancamentos.map((l) => ({ id: `lc${l.id}`, data: l.dataISO, titulo: l.descricao, projetoId: l.projetoId, tipo: "lancamento" })) : []),
   ].filter((e) => idsCalendario.includes(e.projetoId));
 
   // Bolinha vermelha no menu "Calendário": há algo marcado para hoje entre os itens que o usuário deixou visíveis
@@ -568,17 +623,22 @@ export default function App() {
   const assinaturaHoje = itensHoje.length ? `${hojeIsoApp}#${itensHoje.map((e) => e.id).sort().join(",")}` : "";
   const eventoHoje = assinaturaHoje !== "" && calVisto[usuario.id] !== assinaturaHoje;
 
+  const projetoAbertoComCapa = comCapa(projetoAberto);
+  const fichaPessoa = (p) => ({ ...p, papeis: papeisPermitidos });
+  const novaPessoa = (papel, projetosIniciais = []) => ({ nome: "", email: "", papel, projetos: projetosIniciais });
+  const tecnicos = contas.filter((p) => p.papeis.some((x) => x === "psicologo" || x === "educador" || x === "coordenacao")).map((p) => p.nome);
+
   return (
     <DensityContext.Provider value={{ density, setDensity }}>
     <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", color: col.n900, minHeight: "100vh", background: col.secSoft }}>
       <GlobalStyle />
       <div style={{ display: "flex", height: "100vh" }}>
-        <Sidebar collapsed={collapsed} portais={portais} portal={portal} section={section} onNavigate={navegar} pendentes={ehAdm ? pendentes : 0} eventoHoje={eventoHoje} />
+        <Sidebar collapsed={collapsed} portais={portais} nav={nav} portal={portal} section={section} onNavigate={navegar} pendentes={pendentes} eventoHoje={eventoHoje} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
           <Topbar
             crumbs={crumbs} collapsed={collapsed} onToggleCollapse={() => setCollapsed((c) => !c)}
-            usuario={usuario} pendentes={ehAdm ? pendentes : 0} onLogout={logout}
-            onVerSolicitacoes={ehAdm ? () => navegar("administrativo", "solicitacoes") : undefined}
+            usuario={usuario} pendentes={pendentes} onLogout={logout}
+            onVerSolicitacoes={perm.administrar ? () => navegar("administrativo", "solicitacoes") : undefined}
             onAbrirPerfil={() => { setConfigTab("perfil"); setShowConfig(true); }}
             onAbrirConfig={() => { setConfigTab("preferencias"); setShowConfig(true); }}
             tema={tema} onAlternarTema={alternarTema}
@@ -588,74 +648,72 @@ export default function App() {
             {showConfig && (
               <ConfiguracoesScreen
                 usuario={usuario} aba={configTab} onMudarAba={setConfigTab}
-                onSalvarPerfil={(nome) => { atualizarConta(usuario.id, { nome }); showToast("Perfil atualizado."); }}
+                onSalvarPerfil={salvarPerfil}
                 density={density} onMudarDensidade={setDensity}
                 tema={tema} onMudarTema={setTema}
                 onAlterarFoto={alterarFoto} onRemoverFoto={removerFoto}
                 notificacoes={usuario.notificacoesEmail ?? true}
-                onToggleNotificacoes={() => atualizarConta(usuario.id, { notificacoesEmail: !(usuario.notificacoesEmail ?? true) })}
+                onToggleNotificacoes={() => setUsuario((u) => ({ ...u, notificacoesEmail: !(u.notificacoesEmail ?? true) }))}
                 onTrocarSenha={trocarSenha}
               />
             )}
             {/* ---------------- FINANCEIRO ---------------- */}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "painel" && (
-              <PainelFinanceiro nome={usuario.nome} demonstrativo={!sessaoApi} lancamentos={lancamentos} projetos={projetos} onVerLancamentos={() => navegar("financeiro", "lancamentos")} onAbrirLancamento={setLancamentoAberto} />
+              <PainelFinanceiro nome={usuario.nome} demonstrativo={false} lancamentos={lancamentos} projetos={projetosComCapa} onVerLancamentos={() => navegar("financeiro", "lancamentos")} onAbrirLancamento={setLancamentoAberto} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "lancamentos" && (
-              <LancamentosScreen lancamentos={lancamentos} projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
+              <LancamentosScreen lancamentos={lancamentos} projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "projetos" && (
-              <ProjetosScreen projetos={projetos} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={ehAdm} />
+              <ProjetosScreen projetos={projetosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "prestacao" && (
               <PrestacaoContasScreen
                 lancamentos={lancamentos} permitido={podePrestacao && prestacao.estado !== "sem_acesso"} onToast={showToast}
-                relatorio={sessaoApi ? prestacao.relatorio || { itens: [] } : undefined}
+                relatorio={prestacao.relatorio || { itens: [] }}
                 // Sem relatório ainda, e sem erro: a primeira carga está a caminho.
-                estado={!sessaoApi ? "ok" : prestacao.estado === "ok" && !prestacao.relatorio ? "carregando" : prestacao.estado}
+                estado={prestacao.estado === "ok" && !prestacao.relatorio ? "carregando" : prestacao.estado}
                 onTentarNovamente={() => { setPrestacao({ estado: "ok", relatorio: null }); carregarPrestacao(); }}
-                solicitado={solicitacoes.some((s) => s.email === usuario.email && s.acesso === "administrativo" && s.status === "Pendente")}
-                // Pedido de acesso só existe na demonstração; conta real é orientada a falar com a administração.
-                onSolicitar={sessaoApi ? undefined : () => solicitarAcesso("administrativo", "Acesso à prestação de contas")}
-                textoSemAcesso={sessaoApi ? "Seu perfil não inclui a prestação de contas. Para ter acesso, fale com quem administra o portal financeiro." : undefined}
+                solicitado={false}
+                textoSemAcesso="Seu perfil não inclui a prestação de contas. Para ter acesso, fale com quem administra o sistema."
               />
             )}
 
             {/* ---------------- ADMINISTRATIVO ---------------- */}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "painel" && (
-              <PainelAdm nome={usuario.nome} projetos={projetos} onAbrirProjeto={setProjetoAberto} onNovoProjeto={() => setModal({ tipo: "projeto" })} onAlterarCapa={alterarCapa} />
+              <PainelAdm nome={usuario.nome} projetos={gestao ? projetosComCapa : projetosDoUsuario} onAbrirProjeto={setProjetoAberto} onNovoProjeto={gestao ? () => setModal({ tipo: "projeto" }) : undefined} onAlterarCapa={gestao ? alterarCapa : undefined} />
             )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "pessoas" && (
               <PessoasScreen
-                pessoas={contas} projetos={projetos} onToast={showToast}
-                onNova={() => setModal({ tipo: "pessoa" })}
-                onEditar={(p) => setModal({ tipo: "pessoa", payload: p })}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("educador") }) : undefined}
+                onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "funcionarios" && (
               <EquipeScreen
                 titulo="Funcionários" perfis={["financeiro", "administrativo"]} mostrarPerfil botao="Cadastrar funcionário"
-                pessoas={contas} projetos={projetos} onToast={showToast}
-                onNova={() => setModal({ tipo: "pessoa", payload: { nome: "", email: "", perfil: "administrativo", acessos: ["administrativo"], projetos: [] } })}
-                onEditar={(p) => setModal({ tipo: "pessoa", payload: p })}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("educador") }) : undefined}
+                onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "psicologos" && (
               <EquipeScreen
                 titulo="Psicólogos" perfis={["psicologo"]} botao="Cadastrar psicólogo"
-                pessoas={contas} projetos={projetos} onToast={showToast}
-                onNova={() => setModal({ tipo: "pessoa", payload: { nome: "", email: "", perfil: "psicologo", acessos: ["psicologia"], projetos: [] } })}
-                onEditar={(p) => setModal({ tipo: "pessoa", payload: p })}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("psicologo") }) : undefined}
+                onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "criancas" && (
               <CriancasScreen
-                criancas={criancas} projetos={projetos} onToast={showToast}
-                onNova={() => setModal({ tipo: "crianca" })}
-                onEditar={(c) => setModal({ tipo: "crianca", payload: c })}
+                criancas={criancas} projetos={projetosComCapa} onToast={showToast}
+                onNova={gestao ? () => setModal({ tipo: "crianca" }) : undefined}
+                onEditar={gestao ? (c) => setModal({ tipo: "crianca", payload: c }) : undefined}
               />
             )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "solicitacoes" && (
@@ -664,10 +722,10 @@ export default function App() {
 
             {/* ---------------- PSICOLOGIA ---------------- */}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "atendimentos" && (
-              <AtendimentosScreen atendimentos={atendimentos} projetos={projetos} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
+              <AtendimentosScreen atendimentos={atendimentos} projetos={projetosComCapa} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "meusprojetos" && (
-              <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro || ehAdm ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
+              <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
             )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "acesso" && (
               <SolicitarAcessoScreen usuario={usuario} solicitacoes={solicitacoes} onSolicitar={solicitarAcesso} />
@@ -677,42 +735,42 @@ export default function App() {
             {!showConfig && !fichaProjeto && !projetoAberto && section === "calendario" && (
               <>
               <MarcarCalendarioVisto assinatura={assinaturaHoje} onVisto={marcarCalendarioVisto} />
-              <CalendarioScreen eventos={eventosCalendario} projetos={projetosCalendario} criancas={criancas} pessoas={contas} ocultos={calOcultos} onMudarOcultos={mudarCalOcultos} onNovo={() => setModal({ tipo: "evento" })} />
+              <CalendarioScreen eventos={eventosCalendario} projetos={projetosCalendario} criancas={criancas} pessoas={contas} ocultos={calOcultos} onMudarOcultos={mudarCalOcultos} onNovo={perm.verCriancas ? () => setModal({ tipo: "evento" }) : undefined} />
               </>
             )}
             {!showConfig && !fichaProjeto && !projetoAberto && section === "fichas" && (
-              <FichasScreen fichas={fichasPreenchidas} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
+              <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
             )}
 
             {/* ---------------- FICHA DE EVOLUÇÃO ---------------- */}
             {!showConfig && fichaProjeto && (
               <FichaEvolucaoScreen
-                projeto={fichaProjeto}
+                projeto={fichaProjeto} programas={projetos.map((p) => p.nome)} tecnicos={tecnicos}
                 onVoltarPainel={() => { setFichaProjeto(null); setProjetoAberto(null); }}
                 onVoltarProjeto={() => { setProjetoAberto(fichaProjeto); setFichaProjeto(null); }}
-                onSalvar={(f) => { salvarFicha(f); setProjetoAberto(fichaProjeto); }}
+                onSalvar={salvarFichaEvolucao}
               />
             )}
 
             {/* ---------------- DETALHE DE PROJETO ---------------- */}
-            {!showConfig && !fichaProjeto && projetoAberto && (
+            {!showConfig && !fichaProjeto && projetoAbertoComCapa && (
               <ProjetoDetalhe
-                projeto={projetoAberto}
-                lancamentos={podeFinanceiro || ehAdm ? lancamentos : []}
+                projeto={projetoAbertoComCapa}
+                lancamentos={podeFinanceiro ? lancamentos : []}
                 contasFinanceiras={contasFinanceiras}
                 pessoas={contas} atendimentos={atendimentos}
-                criancas={ehAdm || usuario.acessos.includes("psicologia") ? criancas : null} eventos={eventos}
-                onAdicionarCrianca={ehAdm ? (p) => setModal({ tipo: "addCriancaProjeto", payload: p }) : undefined}
-                onAdicionarFuncionario={ehAdm ? (p) => setModal({ tipo: "addFuncionarioProjeto", payload: p }) : undefined}
-                onAdicionarEvento={(p) => setModal({ tipo: "evento", payload: p })}
-                onRemoverCrianca={ehAdm ? removerCriancaDoProjeto : undefined}
-                onRemoverFuncionario={ehAdm ? removerPessoaDoProjeto : undefined}
-                onRemoverEvento={(e) => setConfirm({ tipo: "evento", alvo: e })}
+                criancas={perm.verCriancas ? criancas : null} eventos={eventos}
+                onAdicionarCrianca={gestao ? (p) => setModal({ tipo: "addCriancaProjeto", payload: p }) : undefined}
+                onAdicionarFuncionario={gestao ? (p) => setModal({ tipo: "addFuncionarioProjeto", payload: p }) : undefined}
+                onAdicionarEvento={perm.verCriancas ? (p) => setModal({ tipo: "evento", payload: p }) : undefined}
+                onRemoverCrianca={gestao ? removerCriancaDoProjeto : undefined}
+                onRemoverFuncionario={gestao ? removerPessoaDoProjeto : undefined}
+                onRemoverEvento={perm.verCriancas ? (e) => setConfirm({ tipo: "evento", alvo: e }) : undefined}
                 onVoltar={() => setProjetoAberto(null)}
                 onAbrirLancamento={setLancamentoAberto}
-                onNovoLancamento={(p) => setModal({ tipo: "lancamento", payload: p })}
-                onNovaFicha={portal === "administrativo" ? setFichaProjeto : undefined}
-                onConfigurar={ehAdm ? (p) => setModal({ tipo: "configProjeto", payload: p }) : undefined}
+                onNovoLancamento={podeLancar ? (p) => setModal({ tipo: "lancamento", payload: p }) : undefined}
+                onNovaFicha={portal === "administrativo" && perm.preencherFichas ? setFichaProjeto : undefined}
+                onConfigurar={gestao ? (p) => setModal({ tipo: "configProjeto", payload: p }) : undefined}
                 onToast={showToast}
                 podeLancar={podeLancar}
               />
@@ -722,7 +780,7 @@ export default function App() {
 
         {lancamentoAberto && (
           <SidePanelLancamento
-            record={lancamentoAberto} projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
+            record={lancamentoAberto} projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
             onClose={() => setLancamentoAberto(null)} onSave={salvarLancamento}
             onProjetoEscolhido={garantirContas} onBaixarComprovante={baixarComprovante}
             onRequestDelete={(r) => setConfirm({ tipo: "lancamento", alvo: r })}
@@ -730,13 +788,13 @@ export default function App() {
         )}
 
         {modal?.tipo === "lancamento" && (
-          <NovoLancamentoModal projetos={projetos} categorias={categorias} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
+          <NovoLancamentoModal projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
         )}
         {modal?.tipo === "pessoa" && (
-          <NovaPessoaModal projetos={projetos} pessoa={modal.payload} onCancel={() => setModal(null)} onSave={salvarPessoa} />
+          <NovaPessoaModal projetos={projetosComCapa} pessoa={modal.payload} papeis={fichaPessoa(modal.payload).papeis} rotuloPapel={ROTULO_PAPEL} onCancel={() => setModal(null)} onSave={salvarPessoa} />
         )}
         {modal?.tipo === "crianca" && (
-          <NovaCriancaModal projetos={projetos} crianca={modal.payload} projetoInicial={modal.projetoInicial} onCancel={() => setModal(null)} onSave={salvarCrianca} />
+          <NovaCriancaModal projetos={projetosComCapa} crianca={modal.payload} projetoInicial={modal.projetoInicial} onCancel={() => setModal(null)} onSave={salvarCrianca} />
         )}
         {modal?.tipo === "addCriancaProjeto" && (
           <AdicionarAoProjetoModal
@@ -753,38 +811,34 @@ export default function App() {
           <AdicionarAoProjetoModal
             titulo="Adicionar funcionário ao projeto"
             mensagem={`Escolha quem passa a participar de "${modal.payload.nome}".`}
-            itens={contas.filter((p) => !(p.projetos || []).includes(modal.payload.id)).map((p) => ({ id: p.id, nome: p.nome, sub: PERFIS[p.perfil]?.label }))}
+            itens={contas.filter((p) => !(p.projetos || []).includes(modal.payload.id)).map((p) => ({ id: p.id, nome: p.nome, sub: ROTULO_PAPEL[p.papel] || PERFIS[p.perfil]?.label }))}
             vazio="Todos os funcionários cadastrados já estão neste projeto."
-            rotuloCriar="Cadastrar novo funcionário neste projeto"
-            onCriarNovo={() => setModal({ tipo: "pessoa", payload: { nome: "", email: "", perfil: "administrativo", acessos: ["administrativo"], projetos: [modal.payload.id] } })}
+            rotuloCriar={perm.administrar ? "Cadastrar novo funcionário neste projeto" : undefined}
+            onCriarNovo={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("educador", [modal.payload.id]) }) : undefined}
             onCancel={() => setModal(null)} onConfirm={(ids) => adicionarPessoasAoProjeto(modal.payload, ids)}
           />
         )}
         {modal?.tipo === "projeto" && (
-          <NovoProjetoModal onCancel={() => setModal(null)} onCreate={(p) => {
-            setProjetos((l) => [...l, p]);
-            setContasFinanceiras((l) => [...l, ...["Conta corrente", "Poupança", "Caixa"].map((tipo, indice) => ({ id: p.id * 10 + indice + 1, projetoId: p.id, nome: `${tipo} — ${p.nome}` }))]);
-            setModal(null); showToast("Projeto criado.");
-          }} />
+          <NovoProjetoModal eixos={eixos} pessoas={contas} onCancel={() => setModal(null)} onCreate={criarProjeto} />
         )}
         {modal?.tipo === "configProjeto" && (
-          <ConfigProjetoModal projeto={modal.payload} onCancel={() => setModal(null)} onSave={salvarProjeto} onToast={showToast} />
+          <ConfigProjetoModal projeto={comCapa(modal.payload)} pessoas={contas} onCancel={() => setModal(null)} onSave={salvarProjeto} onToast={showToast} />
         )}
         {modal?.tipo === "evento" && (
-          <NovoEventoModal projetos={modal.payload ? [modal.payload] : projetosCalendario} onCancel={() => setModal(null)} onCreate={(e) => { setEventos((l) => [...l, e]); setModal(null); showToast("Evento criado."); }} />
+          <NovoEventoModal projetos={modal.payload ? [modal.payload] : projetosCalendario} onCancel={() => setModal(null)} onCreate={criarEvento} />
         )}
         {modal?.tipo === "atendimento" && (
           <NovoAtendimentoModal
-            projetos={projetosDoUsuario.length ? projetosDoUsuario : projetos} usuario={usuario}
+            projetos={projetosDoUsuario} usuario={usuario}
             onCancel={() => setModal(null)}
-            onCreate={(a) => { setAtendimentos((l) => [a, ...l]); setModal(null); showToast("Atendimento registrado."); }}
+            onCreate={criarAtendimento}
           />
         )}
 
         {confirm && (
           <Modal
             title={confirm.tipo === "lancamento" ? "Excluir este lançamento?" : confirm.tipo === "evento" ? `Excluir o evento "${confirm.alvo.titulo}"?` : `Remover ${confirm.alvo.nome}?`}
-            message={confirm.tipo === "evento" ? "O evento sai do calendário. Você poderá desfazer logo em seguida." : confirm.tipo === "lancamento" ? "O lançamento sai da lista e dos totais. Você poderá desfazer logo em seguida." : "Você poderá desfazer logo em seguida."}
+            message={confirm.tipo === "evento" ? "O evento sai do calendário. Você poderá desfazer logo em seguida." : confirm.tipo === "lancamento" ? "O lançamento sai da lista e dos totais. Você poderá desfazer logo em seguida." : "A pessoa perde o acesso ao sistema (o cadastro e o histórico ficam). Você poderá desfazer logo em seguida."}
             confirmLabel={confirm.tipo === "lancamento" || confirm.tipo === "evento" ? "Excluir" : "Remover"}
             onCancel={() => setConfirm(null)} onConfirm={confirmarExclusao}
           />
