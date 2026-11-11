@@ -148,16 +148,17 @@ def test_banco_recusa_dia_de_atividade_incoerente(db, dia, inicio, fim, estado):
 
 
 def test_banco_recusa_grade_duplicada(db):
+
     ciclo_id = _ciclo(db, _projeto(db))
-    inserir = (
-        lambda: db.execute(  # noqa: E731
+    def inserir():
+        db.execute(
             text(
                 "INSERT INTO pessoas.dia_atividade (ciclo_id, dia_semana, hora_inicio, hora_fim) "
                 "VALUES (:c, 2, '14:00', '17:00')"
             ),
             {"c": ciclo_id},
         )
-    )
+
     inserir()
     with pytest.raises(IntegrityError) as erro:
         with db.begin_nested():
