@@ -58,6 +58,7 @@ consentimento (id, crianca_id, responsavel_id, tipo, assinado_em,
 - `arquivo_ref`: sempre nulo no MVP; existe para não precisar de migration quando o upload entrar.
 - Situação derivada: `vigente` quando `revogado_em` é nulo; `revogado` caso contrário. **No máximo um termo vigente por (criança, tipo)**, garantido por índice único parcial.
 - Nada desta tabela vai para o módulo financeiro.
+- **Schema `public` (desde a `0008_public`, 2026-11-10):** a tabela nasce com RLS ligado, política para `pessoas_app` e `pessoas_backup`, GRANT explícito por coluna, nenhum GRANT para `anon`, `authenticated` e `service_role` e nenhum para `financeiro_app`. Entra em `TABELAS_DO_MODULO`.
 
 ## Critérios de aceite
 
@@ -66,7 +67,7 @@ consentimento (id, crianca_id, responsavel_id, tipo, assinado_em,
 - [ ] Um segundo termo vigente do mesmo tipo para a mesma criança é recusado (409), na API e no banco.
 - [ ] Revogar exige data (não futura, não anterior à assinatura) e motivo; o termo fica no histórico.
 - [ ] A consulta da criança mostra a situação do consentimento.
-- [ ] Matricular criança sem termo vigente responde com o aviso de pendência, sem impedir.
+- [ ] Matricular criança sem termo vigente, **conforme a pergunta em aberto #1** (revisão do PR #24): se a resposta for **sinal**, responde com o aviso de pendência sem impedir; se for **bloqueio**, recusa com 422 `consentimento_pendente` e a razão. Até a resposta, o teste fica marcado como provisório.
 - [ ] `GET /consentimentos/pendencias` lista as crianças ativas sem termo vigente.
 - [ ] Sem rota de exclusão; `pessoas_app` sem `DELETE` em `consentimento`; toda escrita auditada.
 

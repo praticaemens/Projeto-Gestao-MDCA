@@ -16,6 +16,7 @@ Hoje, para saber quantas crianças estão ativas, quantas estão em cada projeto
 - Gráficos e relatórios por parceiro: a estratégia acordada é oferecer sempre os mesmos números (`CONTEXTO_MDCA.md` §5.5).
 - Exportar o **conteúdo** psicossocial. A RN08 diz que só o `psicologo` vê o conteúdo; ver a pergunta em aberto #1.
 - Documentos anexados: o upload ainda não existe. Quando a 008 entrar, os arquivos entram na exportação.
+- Atendimentos: quando a spec 007 entrar, o CSV de atendimentos entra na exportação **só com o metadado** (id, criança, data, profissional), sem o conteúdo (RN08). O metadado não é conteúdo psicossocial, e sem ele a MDCA perderia o registro de que os atendimentos aconteceram (constituição §5, revisão do PR #24).
 
 ## Regras de negócio
 
@@ -52,7 +53,7 @@ Hoje, para saber quantas crianças estão ativas, quantas estão em cada projeto
 
 ## Dados
 
-Nenhuma tabela nova. O painel e a exportação **leem** das tabelas das specs 001 a 006 e 014.
+Nenhuma tabela nova. O painel e a exportação **leem** das tabelas das specs 001 a 006 e 014, que desde a `0008_public` estão no schema `public`. A exportação lê **só as tabelas deste módulo** (`TABELAS_DO_MODULO`): as do financeiro são do outro time, que faz a própria exportação.
 
 ## Critérios de aceite
 
