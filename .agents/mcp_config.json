@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "supabase": {
+      "serverUrl": "https://mcp.supabase.com/mcp?read_only=true",
+      "headers": {
+        "Authorization": "Bearer sbp_fc9137af97e8a774b655c0339a2c0e90629f3f3e"
+      }
+    }
+  }
+}
