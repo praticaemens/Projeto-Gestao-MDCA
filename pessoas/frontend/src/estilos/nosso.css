@@ -236,3 +236,52 @@
 }
 .ds-filtros > .ds-select { width: auto; min-width: 10rem; }
 .ds-filtros > .ds-search { width: 16rem; }
+
+/* criancas: lista, formulário e perfil. */
+.ds-acoes-linha {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+.ds-inativas {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+}
+.ds-form-criancas {
+  gap: var(--space-4);
+}
+.ds-perfil-crianca {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  padding: var(--space-5);
+  flex-wrap: wrap;
+}
+.ds-perfil-crianca .ds-dl {
+  flex: 1;
+  min-width: 16rem;
+  margin: 0;
+}
+.ds-perfil-crianca__fichas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-5);
+}
+.ds-avatar-crianca {
+  width: 5rem;
+  height: 5rem;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  font-weight: var(--weight-semibold);
+  font-size: var(--font-size-t2);
+  color: var(--text-secondary);
+}
