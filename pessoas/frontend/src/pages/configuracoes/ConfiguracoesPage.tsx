@@ -1,12 +1,12 @@
 import { Card, Icon, PageHeader, Tag, papelNaTela } from "@/components/ui";
 import { useSessao } from "@/auth/useSessao";
 import { useDensidade, useTema } from "@/hooks/useTema";
+import { TrocarSenhaCard } from "./TrocarSenhaCard";
+import { PedirAcessoCard } from "./PedirAcessoCard";
 
 /**
- * Perfil de quem está logado e preferências de aparência. A troca de senha
- * e a edição do próprio nome ficam de fora até existirem os endpoints
- * correspondentes na spec 001 — o protótipo alterava um objeto em memória.
- * Foto de perfil e notificações também ficam de fora (sem backend).
+ * Perfil, troca de senha, pedido de acesso a outro portal e aparência.
+ * Foto de perfil, edição do próprio nome e notificações ficam de fora (sem backend).
  */
 export default function ConfiguracoesPage() {
   const { usuario } = useSessao();
@@ -38,6 +38,9 @@ export default function ConfiguracoesPage() {
           fica registrada na trilha de auditoria.
         </p>
       </Card>
+
+      <TrocarSenhaCard />
+      <PedirAcessoCard meuId={usuario.id} />
 
       <Card pad>
         <h2 className="ds-t3">Aparência</h2>

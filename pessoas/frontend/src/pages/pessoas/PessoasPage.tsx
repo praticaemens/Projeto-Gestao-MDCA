@@ -14,6 +14,7 @@ import {
 import { useAviso } from "@/components/layout/avisoContext";
 import { useDefinirUsuarioAtivo, useUsuarios } from "@/api/usuarios";
 import { useSessao } from "@/auth/useSessao";
+import { PessoaModal } from "./PessoaModal";
 import { ErroDaApi } from "@/types/api";
 import type { Usuario } from "@/types/usuario";
 
@@ -29,6 +30,10 @@ export default function PessoasPage() {
   const { usuario: eu, temPapel } = useSessao();
   const avisar = useAviso();
   const [confirmando, setConfirmando] = useState<Usuario | null>(null);
+  const [criando, setCriando] = useState(false);
+  const [editandoId, setEditandoId] = useState<number | null>(null);
+  // Só decide o que mostrar; quem autoriza é o backend (403).
+  const podeAdministrar = eu?.permissoes?.administrar ?? temPapel("admin");
 
   const colunas: Coluna<Usuario>[] = [
     { key: "nome", label: "Nome" },
@@ -56,7 +61,7 @@ export default function PessoasPage() {
     // A tabela da spec 001 diz `admin: CRUD, coordenacao: leitura`. A
     // coordenação enxerga a lista mas não muda acesso — o backend devolve
     // 403, e mostrar um botão que sempre falha é pior que não mostrar.
-    ...(temPapel("admin")
+    ...(podeAdministrar
       ? [{
       key: "acoes",
       label: "",
@@ -64,6 +69,10 @@ export default function PessoasPage() {
       sortable: false,
       align: "right" as const,
       render: (u: Usuario) => (
+        <span className="ds-page__actions pessoas-acoes">
+        <Button small variant="secundario" onClick={() => setEditandoId(u.id)}>
+          Editar pessoa
+        </Button>
         <Button
           small
           variant={u.ativo ? "secundario" : "terciario"}
@@ -77,6 +86,7 @@ export default function PessoasPage() {
         >
           {u.ativo ? "Revogar acesso" : "Reativar"}
         </Button>
+        </span>
       ),
         }]
       : []),
@@ -100,6 +110,7 @@ export default function PessoasPage() {
   }
 
   const usuarios = data?.itens ?? [];
+  const editando = usuarios.find((u) => u.id === editandoId);
 
   return (
     <div className="ds-page">
@@ -110,7 +121,34 @@ export default function PessoasPage() {
             ? `${data.total} cadastradas · ${usuarios.filter((u) => u.ativo).length} com acesso ativo`
             : "Carregando…"
         }
-      />
+      >
+        {podeAdministrar && (
+          <Button icon="plus" onClick={() => setCriando(true)}>
+            Nova pessoa
+          </Button>
+        )}
+      </PageHeader>
+
+      {criando && (
+        <PessoaModal
+          onFechar={() => setCriando(false)}
+          onSalvo={(m) => {
+            avisar(m);
+            setCriando(false);
+          }}
+        />
+      )}
+      {editando && (
+        <PessoaModal
+          key={editando.id}
+          pessoa={editando}
+          onFechar={() => setEditandoId(null)}
+          onSalvo={(m) => {
+            avisar(m);
+            setEditandoId(null);
+          }}
+        />
+      )}
 
       <DataTable
         urlNs="pes"

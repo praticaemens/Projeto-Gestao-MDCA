@@ -343,3 +343,62 @@
 .ds-eventos-futuros { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .ds-eventos-futuros__item { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
 .ds-eventos-futuros__data { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+/* pessoas: formulários de pessoa, configurações e pedidos de acesso. */
+.pessoas-form,
+.config-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+.pessoas-form__papeis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.pessoas-form__papeis legend {
+  width: 100%;
+}
+.pessoas-form__papel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-compact);
+}
+.pessoas-acoes {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.config-subtitulo {
+  margin-top: var(--space-5);
+}
+.config-pedidos,
+.solicitacoes {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.config-pedidos__item,
+.solicitacao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.config-pedidos__item {
+  justify-content: flex-start;
+}
+.solicitacao__acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
