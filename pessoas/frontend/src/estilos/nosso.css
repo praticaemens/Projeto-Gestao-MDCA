@@ -364,6 +364,44 @@
   width: 100%;
 }
 .pessoas-form__papel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-compact);
+}
+.pessoas-acoes {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.config-subtitulo {
+  margin-top: var(--space-5);
+}
+.config-pedidos,
+.solicitacoes {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.config-pedidos__item,
+.solicitacao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.config-pedidos__item {
+  justify-content: flex-start;
+}
+.solicitacao__acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
 
 /* fichas: formulário gerado do modelo, leitura e lista de modelos. */
 .fichas-form,
@@ -415,42 +453,6 @@
   gap: var(--space-2);
   font-size: var(--font-size-compact);
 }
-.pessoas-acoes {
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-}
-.config-subtitulo {
-  margin-top: var(--space-5);
-}
-.config-pedidos,
-.solicitacoes {
-  list-style: none;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-
-/* projetos: seções do detalhe e formulários em modal. */
-.ds-secao {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.config-pedidos__item,
-.solicitacao {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
-.config-pedidos__item {
-  justify-content: flex-start;
-}
-.solicitacao__acoes {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-
 .fichas-grade {
   display: grid;
   gap: var(--space-2);
@@ -469,7 +471,17 @@
 
 /* atendimentos: campos do modal. */
 .atendimentos-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
 
+/* projetos: seções do detalhe e formulários em modal. */
+.ds-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
 .ds-secao__cabecalho {
   display: flex;
   align-items: center;
@@ -487,7 +499,6 @@
   flex-direction: column;
   gap: var(--space-4);
 }
-
 .ds-textarea {
   resize: vertical;
   min-height: 5rem;
