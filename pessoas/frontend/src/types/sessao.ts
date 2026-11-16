@@ -8,11 +8,24 @@ export const PAPEIS = ["admin", "coordenacao", "educador", "psicologo", "tesoura
 export type Papel = (typeof PAPEIS)[number];
 
 /** Usuário logado, como o backend devolve em GET /auth/eu. */
+export interface Permissoes {
+  administrar: boolean;
+  gerir: boolean;
+  verEquipe: boolean;
+  verCriancas: boolean;
+  preencherFichas: boolean;
+  atender: boolean;
+  /** Portais do mdca-telas que a pessoa abre: administrativo, financeiro, psicologia. */
+  portais: string[];
+}
+
 export interface UsuarioLogado {
   id: number;
   nome: string;
   email: string;
   papeis: Papel[];
+  /** Calculadas pelo backend de `papeis` (spec 016). Só decidem o que mostrar; o backend confere de novo. */
+  permissoes?: Permissoes;
 }
 
 export interface RespostaLogin {
