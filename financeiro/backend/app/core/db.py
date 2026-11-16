@@ -1,9 +1,10 @@
 """Sessao e metadata deste modulo.
 
-**`schema="financeiro"` e a linha mais importante do arquivo.** Ela e o que
-garante que nenhum model deste modulo crie tabela no schema `pessoas`, que e
-do outro time — regra do `CLAUDE.md` da raiz e do
-`../../CONTRATO-PROJETO-CICLO.md`.
+Desde a migration 0002 o financeiro mora no schema `public`, ao lado do modulo
+pessoas (CONTRATO-PROJETO-CICLO.md, 2026-11-10). O que separa o que e de cada
+time deixou de ser o schema e passou a ser a lista `TABELAS_DO_MODULO`: e por
+ela que o autogenerate do Alembic decide o que pode tocar. Ha teste que falha
+se uma tabela do Base nao estiver nela, ou se estiver uma de pessoas.
 """
 
 from collections.abc import Generator
@@ -21,7 +22,16 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-metadata = MetaData(schema="financeiro", naming_convention=NAMING_CONVENTION)
+# Sem `schema=`: o Alembic reflete o schema padrao como `None`, e um
+# `schema="public"` explicito criaria diferenca onde nao ha.
+metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+# Tabelas DESTE modulo no `public`. Tabela fora desta lista (as de pessoas em
+# `app/models/compartilhado.py`, as do Supabase) nunca entra numa migration
+# daqui. Tabela nova do financeiro entra aqui no mesmo PR que a cria.
+TABELAS_DO_MODULO = frozenset({
+    "categoria", "conta_financeira", "lancamento", "comprovante", "orcamento", "item",
+})
 
 
 class Base(DeclarativeBase):
@@ -29,8 +39,8 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
-# hide_parameters: sem isso a mensagem de um erro de banco carrega os
-# parametros do comando para o log.
+# hide_parameters: sem isso a mensagem de um erro de banco leva os parametros
+# do comando (nome de doador, descricao) para o log.
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,

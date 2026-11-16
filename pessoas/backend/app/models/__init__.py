@@ -8,10 +8,17 @@ from app.models.organizacao import Organizacao
 from app.models.organizacao_eixo import organizacao_eixo
 from app.models.papel import Papel
 from app.models.projeto import Projeto
+from app.models.projeto_membro import ProjetoMembro
+from app.models.telas import Atendimento, Crianca, Evento, FichaPreenchida, SolicitacaoAcesso
 from app.models.usuario import Usuario
 from app.models.usuario_papel import usuario_papel
 
 __all__ = [
+    "Atendimento",
+    "Crianca",
+    "Evento",
+    "FichaPreenchida",
+    "SolicitacaoAcesso",
     "Base",
     "Ciclo",
     "DiaAtividade",
@@ -21,6 +28,7 @@ __all__ = [
     "Organizacao",
     "Papel",
     "Projeto",
+    "ProjetoMembro",
     "Usuario",
     "organizacao_eixo",
     "usuario_papel",

@@ -16,6 +16,10 @@ O documento de correções aponta uma divergência entre dois materiais do grupo
 | Educador(a) / Professor(a) | `educador` | Conduz atividades; registra presença/falta apenas dos ciclos aos quais está vinculado. | Backlog §2 |
 | Psicólogo(a) / Equipe Psicossocial | `psicologo` | Único papel com acesso ao **conteúdo** do atendimento psicossocial (RN08). | Backlog §2 |
 | Administrador(a) do Sistema | `admin` | Cadastros estruturantes, usuários e papéis. **Não** vê conteúdo psicossocial (RN08 aplica-se a todos, inclusive admin). | Backlog §2 |
+| Tesouraria | `tesouraria` | **Módulo financeiro.** Registra e altera lançamentos e contas. Nenhum acesso a dado de criança. | Migration `0008_public` (2026-11-10) |
+| Diretoria | `diretoria` | **Módulo financeiro.** Consulta o financeiro e a prestação de contas. Nenhum acesso a dado de criança. | Migration `0008_public` (2026-11-10) |
+
+> `tesouraria` e `diretoria` entraram na lista quando os dois módulos passaram a dividir o schema `public` com uma tabela `papel` só (`../../CONTRATO-PROJETO-CICLO.md`, "Schema único"). Eles não dão acesso a nada do módulo pessoas: nenhuma rota daqui os aceita em `exige_papeis`. Quem os concede é o `admin`, pelo `PUT /api/v1/acessos/{id}` do financeiro.
 
 ## Enquadramento como usuário ainda pendente
 

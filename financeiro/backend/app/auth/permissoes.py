@@ -1,0 +1,27 @@
+"""O que cada pessoa pode fazer neste modulo.
+
+Desde a migration 0002 os papeis sao uma lista so (`papel`/`usuario_papel`),
+dos dois modulos: `admin`, `coordenacao`, `educador`, `psicologo`,
+`tesouraria`, `diretoria`. A regra fica toda aqui, numa funcao pura.
+
+Correspondencia com a tela (`mdca-telas/src/App.jsx`):
+
+- `lancar` e o `podeFinanceiro` — criar, editar, excluir lancamento e conta;
+- `prestacao_contas` e o `ehAdm` da tela de prestacao de contas;
+- `administrar` cobre categorias, acessos e auditoria — so o `admin` geral;
+- `ver` e entrar no portal financeiro.
+"""
+
+from app.models.dominio import PapelFinanceiro
+
+
+def calcular(papeis: list[str]) -> dict[str, bool]:
+    administrar = "admin" in papeis
+    lancar = administrar or PapelFinanceiro.TESOURARIA in papeis
+    prestacao = administrar or PapelFinanceiro.DIRETORIA in papeis or "coordenacao" in papeis
+    return {
+        "ver": lancar or prestacao,
+        "lancar": lancar,
+        "prestacao_contas": prestacao,
+        "administrar": administrar,
+    }

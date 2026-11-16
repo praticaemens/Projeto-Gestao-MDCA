@@ -27,7 +27,9 @@
 --
 -- Por isso este script é idempotente e NUNCA dropa nada.
 
--- 1. Schemas. Um por módulo, dono único por schema.
+-- 1. Schemas. Um por módulo, dono único por schema — ATÉ as migrations
+--    0008_public (pessoas) e 0002_public (financeiro), que movem tudo para o
+--    `public` e apagam estes dois. Banco novo ainda passa por eles.
 CREATE SCHEMA IF NOT EXISTS pessoas;
 CREATE SCHEMA IF NOT EXISTS financeiro;
 
@@ -84,7 +86,7 @@ ALTER ROLE pessoas_app SET idle_in_transaction_session_timeout = '30s';
 -- 4. Conferência da postura da Data API do Supabase (ver PADROES_TECNICOS.md,
 --    "Data API do Supabase"). As três devem dar `false`/vazio — se alguma der
 --    diferente, o dado de criança está alcançável pela chave pública.
---    SELECT has_schema_privilege('anon','pessoas','USAGE');
---    SELECT has_schema_privilege('authenticated','pessoas','USAGE');
+--    (desde a migration 0008 as tabelas moram no `public`: o que importa e
+--    nenhum grant de tabela para os roles da Data API, e RLS ligado)
 --    SELECT * FROM information_schema.role_table_grants
---     WHERE table_schema='pessoas' AND grantee IN ('anon','authenticated','PUBLIC');
+--     WHERE table_schema='public' AND grantee IN ('anon','authenticated','service_role','PUBLIC');

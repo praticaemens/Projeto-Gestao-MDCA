@@ -122,7 +122,7 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
   ```sql
   GRANT DELETE ON pessoas.<tabela> TO pessoas_app;  -- por que esta tabela precisa
   ```
-  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Melhor ainda (e recomendado quando a spec 004 chegar): um teste que **enumera** `information_schema.role_table_grants` e falha se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` — checagem central, imune a esquecimento, em vez de uma lista de tabelas escrita à mão no teste.
+  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Além disso, **existe desde 2026-10-29** a checagem central pelo catálogo: `scripts/testa_privilegios.py` falha se a `pessoas_app` tiver `DELETE` em qualquer tabela do schema fora da allowlist `TABELAS_COM_DELETE` (hoje `usuario_papel`, `limite_login`, `organizacao_eixo`, `dia_atividade`) — imune a esquecimento, sem lista de tabelas proibidas escrita à mão. Tabela nova que precise de `DELETE` entra na allowlist, com justificativa no PR.
 - **`log_auditoria`** (criada uma vez, na spec 001) já nasce com:
   ```sql
   REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;
@@ -138,7 +138,14 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
 - **Todo campo sensível-mas-não-confidencial** (hoje, só `usuario.senha_hash`) tem seu nome adicionado à constante `CAMPOS_NUNCA_LOGADOS` no mesmo arquivo — diferente do ponto acima (que descarta `detalhes_json` inteiro por causa da *tabela*), este filtra por *nome de campo*, então vale para qualquer tabela que um dia tiver uma coluna com esse nome. RN09 permite logar valor anterior/novo de campos alterados para entidades não confidenciais — isso não é um convite para acumular hash de senha, token de sessão, ou qualquer segredo técnico numa tabela retida por 20 anos só porque um diff genérico de campos os incluiria. Ver `specs/001-cadastro-usuario-acesso/plano.md` §5 para a implementação de referência.
 - **Nenhum endpoint expõe estatística de `pessoas.limite_login` por chave individual** (ver `specs/001-.../plano.md` §2.8) — essa tabela existe só para a decisão interna de rate limit; um endpoint que devolvesse "quantas tentativas falhas para este e-mail" viraria um oráculo de existência de conta por outra via que não o próprio login.
 
-### Data API do Supabase (PostgREST) — o schema `pessoas` fica fora, e isso precisa continuar verdade
+### Data API do Supabase (PostgREST) — desde 2026-11-10 as tabelas estão no `public`, protegidas por RLS e por nenhum GRANT
+
+> **Mudou em 2026-11-10 (migration `0008_public`).** Os dois módulos passaram a viver no schema `public`, que a Data API expõe por padrão. A proteção deixou de ser "o schema não está exposto" e passou a ser:
+> - **RLS ligado em toda tabela**, com política só para as roles de aplicação (`pessoas_app`, `pessoas_backup`, `financeiro_app`). `anon`, `authenticated` e `service_role` não têm política: mesmo que um GRANT vaze, não leem linha nenhuma.
+> - **Nenhum GRANT para `anon`, `authenticated` e `service_role`**, nem nos default privileges do `public` (a migration os revoga).
+> - **Tabela nova nasce com RLS, política e GRANT explícitos** na própria migration, e entra em `app/core/db.py::TABELAS_DO_MODULO`. `scripts/testa_privilegios.py` e `scripts/valida_ambiente.py` reprovam tabela sem RLS e qualquer GRANT para os roles da Data API.
+>
+> O texto abaixo é o histórico de quando o schema era `pessoas`.
 
 O Supabase expõe automaticamente uma API REST sobre o Postgres, alcançável pela **publishable key** (a antiga *anon key*), que é pública por design — vai no bundle do frontend. A única autorização nesse caminho é Row Level Security, e **nenhuma tabela deste módulo tem RLS habilitado**. Ou seja: se o schema `pessoas` for exposto nessa API, o cadastro de crianças fica legível por qualquer pessoa que tenha a chave pública, sem passar por nenhuma linha do nosso backend, sem autenticação e sem auditoria — contornando por fora a constituição §1 e §6.
 

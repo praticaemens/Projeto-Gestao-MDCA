@@ -27,11 +27,12 @@ from app.core.security import (
     hash_senha,
     normalizar_email,
     validar_senha_nova,
+    verificar_senha,
 )
 from app.models.papel import Papel
 from app.models.usuario import Usuario
 from app.models.usuario_papel import usuario_papel
-from app.services.auditoria import registrar
+from app.services.auditoria import foto, registrar, registrar_mudanca
 
 PAPEL_ADMIN = "admin"
 
@@ -328,6 +329,54 @@ def definir_ativo(
         {"ativo": {"antes": not ativo, "depois": ativo}},
     )
     return True
+
+
+class SenhaAtualIncorreta(ErroUsuario):
+    pass
+
+
+def atualizar_dados(
+    db: Session, *, autor_id: int, usuario_id: int, campos: dict
+) -> bool:
+    """Nome, e-mail e nascimento (spec 016, tela "Editar pessoa"). So muda o
+    que veio; auditoria com valores antigos e novos. Devolve se mudou."""
+    with _mapeando_lock():
+        usuario = db.execute(
+            select(Usuario).where(Usuario.id == usuario_id).with_for_update()
+        ).scalar_one_or_none()
+    if usuario is None:
+        raise UsuarioNaoEncontrado(f"Usuario {usuario_id} nao existe.")
+    antes = foto(usuario, ("nome", "email", "nascimento"))
+    if "nome" in campos and campos["nome"] is not None:
+        nome = campos["nome"].strip()
+        if not nome or "\x00" in nome or len(nome) > TAMANHO_MAXIMO_NOME:
+            raise ErroUsuario("Nome invalido.")
+        usuario.nome = nome
+    if "email" in campos and campos["email"] is not None:
+        email = normalizar_email(campos["email"])
+        if email != usuario.email:
+            outro = db.scalar(select(Usuario.id).where(Usuario.email == email, Usuario.id != usuario_id))
+            if outro is not None:
+                raise EmailJaCadastrado("Ja existe usuario com este e-mail.")
+            usuario.email = email
+    if "nascimento" in campos:
+        usuario.nascimento = campos["nascimento"]
+    db.flush()
+    depois = foto(usuario, ("nome", "email", "nascimento"))
+    registrar_mudanca(db, autor_id, "atualizar", "usuario", usuario_id, antes=antes, depois=depois)
+    return antes != depois
+
+
+def trocar_senha(db: Session, *, usuario_id: int, senha_atual: str, senha_nova: str) -> None:
+    """A propria pessoa troca a senha, confirmando a atual. A auditoria
+    registra so que trocou — nunca valor (CAMPOS_NUNCA_LOGADOS)."""
+    usuario = db.execute(select(Usuario).where(Usuario.id == usuario_id).with_for_update()).scalar_one()
+    if not verificar_senha(senha_atual, usuario.senha_hash):
+        raise SenhaAtualIncorreta("Senha atual incorreta.")
+    validar_senha_nova(senha_nova)
+    usuario.senha_hash = hash_senha(senha_nova)
+    db.flush()
+    registrar(db, usuario_id, "trocar_senha", "usuario", usuario_id)
 
 
 def criar_primeiro_admin(db: Session, *, nome: str, email: str, senha: str) -> Usuario:

@@ -4,7 +4,7 @@
 
 ## Em duas frases
 
-O **backend** tem banco, segurança e serviços de usuário funcionando e testados, mas **nenhuma rota HTTP** — nada é alcançável por HTTP ainda. O **frontend** não começou: existe a pasta e a stack decidida, mais nada.
+O **backend** está publicado em staging (Render + Supabase), com login, RBAC e as rotas de leitura das specs 001 e 002; as rotas de escrita existem no código e ainda não foram publicadas. O **frontend** está publicado no Cloudflare Pages, com login, painel, projetos e "Pessoas e acessos" lendo do banco. Os detalhes e as datas de cada entrega estão nas trilhas abaixo; o que vem a seguir é a spec 003 (criança e família).
 
 ## Quem está em quê
 
@@ -128,8 +128,9 @@ Primeiro admin, quando for usar de verdade:
 - **A API está publicada** (2026-09-30): `https://projeto-gestao-mdca.onrender.com`, em staging, lendo o Supabase. Verificada de fora com login real de conta do seed. O backend do financeiro também: `https://mdca-financeiro.onrender.com` (só o `/saude`, é esqueleto).
 - **A API existe** (2026-09-30). `app/main.py` no ar com `GET /saude`, `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, mais o envelope de erro do `PADROES` §2, CORS restrito, `/docs` desligado em produção e o middleware `UmSaltoDeProxy`. Autorização por papel pronta para as próximas rotas: `Depends(exige_papeis("admin", "coordenacao"))`. **218 testes**, lint limpo, `alembic check` vazio.
 - **As rotas das telas existem** (2026-09-30): `GET /usuarios`, `PATCH /usuarios/{id}`, `GET /projetos`, `PATCH /projetos/{id}`, `GET /ciclos`, `GET /eixos-de-atuacao` — todas paginadas no envelope do contrato e com o RBAC das tabelas de permissão das specs 001 e 002. **242 testes.** As quatro telas do frontend passam a mostrar dado de verdade assim que apontarem para o backend.
-  - O que ainda **não** existe: criar/editar projeto, ciclo e grade por rota; criação de usuário e concessão de papel por rota (hoje só pelo CLI e pelo seed); consulta de auditoria (US-03); parâmetros da organização (US-01).
-- **Hospedagem do backend trocada para o Render** (2026-09-29). O Google Cloud exigiu depósito de R$ 150 para ativar o faturamento, o que derrubou a premissa de camada gratuita. Região `virginia`, do lado do banco. Runbook completo, comparativo das seis opções e o que se perde (o serviço dorme após 15 min ocioso): `DEPLOY.md`. **Nada publicado ainda** — falta `app/main.py` e falta criar o serviço.
+- **As rotas de escrita da primeira entrega existem** (2026-10-06): criar/editar projeto, abrir/editar/renovar ciclo e reescrever a grade de dias (`PUT /ciclos/{id}/dias`); criar usuário e conceder/revogar papel; `GET`/`PATCH /organizacao` (US-01); `GET /auditoria` (US-03). Todas com RBAC das specs e auditoria na mesma transação. **298 testes.** Detalhe em `specs/001-*/tarefas.md` e `specs/002-*/tarefas.md`.
+  - O que ainda **não** existe: as telas do frontend para essas rotas.
+- **Hospedagem do backend trocada para o Render** (2026-09-29). O Google Cloud exigiu depósito de R$ 150 para ativar o faturamento, o que derrubou a premissa de camada gratuita. Região `virginia`, do lado do banco. Runbook completo, comparativo das seis opções e o que se perde (o serviço dorme após 15 min ocioso): `DEPLOY.md`. Publicado em 2026-09-30 (ver o item da API acima).
 - **Dados fictícios no banco** (2026-09-29): `python -m seeds.dados_ficticios`, de `backend/`. 8 usuários (os quatro papéis, um desativado), 24 projetos, 19 ciclos com renovação encadeada, 25 dias de atividade, tudo auditado. Catálogo em `seeds/dados.py`; é idempotente e *declarativo* — rodar de novo devolve o ambiente ao estado do catálogo, inclusive depois de um `--desativar`. Recusa banco remoto sem `--confirmar-remoto`, recusa `production` sempre, e a senha das contas é sorteada por execução.
 - **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
 - **Nada de dado real de criança em dev ou teste.** Só dados fictícios.

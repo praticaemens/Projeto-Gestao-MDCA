@@ -1,4 +1,6 @@
-# Backup do schema `pessoas` — plano B
+# Backup das tabelas de pessoas — plano B
+
+> **Desde 2026-11-10 (migration `0008_public`) as tabelas de pessoas moram no `public`, ao lado das do financeiro.** O `backup_pessoas.sh` passou a despejar o `public` **menos o que a `pessoas_backup` não pode ler**: as tabelas do financeiro, inclusive as que ele criar no futuro, saem sozinhas. Com `--enable-row-security`, a `log_auditoria` (que é das duas trilhas) entra só com as linhas `modulo = 'pessoas'`. Onde este documento fala em "schema `pessoas`", leia "tabelas de pessoas no `public`".
 
 > Decidido em 2026-09-15. O plano Free do Supabase **não faz backup nenhum** (backup diário só existe a partir do Pro, e guarda 7 dias), e este sistema promete guarda de 20 anos (`CONTEXTO_MDCA.md` §7.2). Enquanto a MDCA não assumir o custo do Pro, o backup é nosso.
 

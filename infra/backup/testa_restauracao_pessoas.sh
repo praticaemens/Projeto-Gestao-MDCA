@@ -20,25 +20,25 @@ esac
 leitura=$(psql "$destino" -Atc "SELECT
   coalesce(inet_server_addr() IS NULL OR inet_server_addr() <<= inet '127.0.0.0/8'
            OR inet_server_addr() = inet '::1', false),
-  to_regnamespace('pessoas') IS NOT NULL,
+  to_regclass('public.usuario') IS NOT NULL,
   current_database()") || { echo "recusado: nao consegui conectar no destino" >&2; exit 2; }
 IFS='|' read -r local_ tem_schema banco <<<"$leitura"
 [[ "$local_" == "t" ]] || { echo "recusado: o destino ($banco) nao esta em loopback" >&2; exit 2; }
-[[ "$tem_schema" == "f" ]] || { echo "recusado: o destino ja tem schema pessoas — use um banco vazio" >&2; exit 2; }
+[[ "$tem_schema" == "f" ]] || { echo "recusado: o destino ja tem as tabelas de pessoas no public — use um banco vazio" >&2; exit 2; }
 
 # --no-owner/--no-acl: as roles de producao nao existem no banco de teste.
 age --decrypt --identity "$chave" "$arquivo" \
   | pg_restore --dbname="$destino" --no-owner --no-acl --exit-on-error
 
 psql "$destino" -At -v ON_ERROR_STOP=1 <<'SQL'
-SELECT 'migration aplicada: ' || version_num FROM pessoas.alembic_version;
-SELECT 'papeis: ' || count(*) FROM pessoas.papel;
-SELECT 'usuarios: ' || count(*) FROM pessoas.usuario;
-SELECT 'registros de auditoria: ' || count(*) FROM pessoas.log_auditoria;
-SELECT 'ultimo registro de auditoria: ' || coalesce(max(ocorrido_em)::text, '(nenhum)') FROM pessoas.log_auditoria;
+SELECT 'migration aplicada: ' || version_num FROM public.alembic_version_pessoas;
+SELECT 'papeis: ' || count(*) FROM public.papel;
+SELECT 'usuarios: ' || count(*) FROM public.usuario;
+SELECT 'registros de auditoria: ' || count(*) FROM public.log_auditoria;
+SELECT 'ultimo registro de auditoria: ' || coalesce(max(ocorrido_em)::text, '(nenhum)') FROM public.log_auditoria;
 SELECT 'triggers de atualizado_em: ' || count(*) FROM pg_trigger t
   JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = 'pessoas' AND NOT t.tgisinternal;
+  WHERE n.nspname = 'public' AND NOT t.tgisinternal;
 SQL
 
 # So aqui: antes, um erro na conferencia acima passava e o script dizia "ok".

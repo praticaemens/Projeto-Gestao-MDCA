@@ -1,4 +1,4 @@
-import { Card, Icon, PageHeader, Tag, PAPEL_NA_TELA } from "@/components/ui";
+import { Card, Icon, PageHeader, Tag, papelNaTela } from "@/components/ui";
 import { useSessao } from "@/auth/useSessao";
 import { useDensidade, useTema } from "@/hooks/useTema";
 
@@ -28,7 +28,7 @@ export default function ConfiguracoesPage() {
           <dd>
             <span className="ds-tag-lista">
               {usuario.papeis.map((papel) => (
-                <Tag key={papel} {...PAPEL_NA_TELA[papel]} />
+                <Tag key={papel} {...papelNaTela(papel)} />
               ))}
             </span>
           </dd>

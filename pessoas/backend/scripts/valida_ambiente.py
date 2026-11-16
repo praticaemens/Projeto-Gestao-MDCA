@@ -156,13 +156,11 @@ def main() -> int:
                     "role de migration nao e pessoas_app",
                     q("SELECT current_user") != "pessoas_app",
                 )
+                # Desde a migration 0008 os dois modulos vivem no `public`; os
+                # schemas `pessoas`/`financeiro` so existem antes dela.
                 check(
-                    "schema pessoas existe",
-                    q("SELECT to_regnamespace('pessoas') IS NOT NULL") is True,
-                )
-                check(
-                    "schema financeiro existe",
-                    q("SELECT to_regnamespace('financeiro') IS NOT NULL") is True,
+                    "tabelas de pessoas no public (migration 0008 aplicada)",
+                    q("SELECT to_regclass('public.usuario') IS NOT NULL") is True,
                 )
                 check(
                     "role pessoas_app existe e tem LOGIN",
@@ -221,33 +219,28 @@ def main() -> int:
                     )
                     is True,
                 )
+                # A Data API do Supabase expoe o `public`: o que protege as
+                # tabelas e nenhum grant para os roles dela + RLS ligado.
                 check(
-                    "nenhuma tabela no schema public",
-                    q("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+                    "nenhum grant de tabela no public para anon/authenticated/service_role/PUBLIC",
+                    q(
+                        "SELECT count(*) FROM information_schema.role_table_grants "
+                        "WHERE table_schema = 'public' "
+                        "AND grantee IN ('anon', 'authenticated', 'service_role', 'PUBLIC')"
+                    )
                     == 0,
                 )
-                tem_schema = q("SELECT to_regnamespace('pessoas') IS NOT NULL")
-                for papel in ("anon", "authenticated", "service_role"):
-                    if tem_schema and q(f"SELECT to_regrole('{papel}') IS NOT NULL"):
-                        check(
-                            f"Data API: {papel} sem USAGE em pessoas",
-                            q(
-                                f"SELECT has_schema_privilege('{papel}', 'pessoas', 'USAGE')"
-                            )
-                            is False,
-                        )
-                if tem_schema:
-                    check(
-                        "nenhum grant de tabela em pessoas para anon/authenticated/service_role/PUBLIC",
-                        q(
-                            "SELECT count(*) FROM information_schema.role_table_grants "
-                            "WHERE table_schema = 'pessoas' "
-                            "AND grantee IN ('anon', 'authenticated', 'service_role', 'PUBLIC')"
-                        )
-                        == 0,
+                check(
+                    "RLS ligado em toda tabela do public",
+                    q(
+                        "SELECT count(*) FROM pg_class "
+                        "WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') "
+                        "AND relname NOT LIKE 'alembic_version%' AND NOT relrowsecurity"
                     )
-                versao = q("SELECT to_regclass('pessoas.alembic_version') IS NOT NULL")
-                print(f"       alembic_version existe em pessoas: {versao}")
+                    == 0,
+                )
+                versao = q("SELECT to_regclass('public.alembic_version_pessoas') IS NOT NULL")
+                print(f"       alembic_version_pessoas existe no public: {versao}")
         except Exception as e:  # noqa: BLE001 — qualquer falha vira FALHOU redigido
             check(
                 "conexao migrations",
@@ -264,12 +257,8 @@ def main() -> int:
                 "current_user = pessoas_app", q("SELECT current_user") == "pessoas_app"
             )
             check(
-                "pessoas_app tem USAGE em pessoas",
-                q("SELECT has_schema_privilege('pessoas', 'USAGE')") is True,
-            )
-            check(
-                "pessoas_app sem CREATE em pessoas",
-                q("SELECT has_schema_privilege('pessoas', 'CREATE')") is False,
+                "pessoas_app tem USAGE em public",
+                q("SELECT has_schema_privilege('public', 'USAGE')") is True,
             )
             check(
                 "pessoas_app sem CREATE em public",

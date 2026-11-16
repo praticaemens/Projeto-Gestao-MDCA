@@ -1,0 +1,89 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "financeiro-backend",
+      "runtimeExecutable": "financeiro/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "financeiro/backend",
+        "--port",
+        "8001"
+      ],
+      "port": 8001
+    },
+    {
+      "name": "pessoas-backend",
+      "runtimeExecutable": "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/venv-pessoas/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "pessoas/backend",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "mdca-telas",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mdca-telas",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "pessoas-backend-supabase",
+      "runtimeExecutable": "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/venv-pessoas/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/pessoas_supabase.py"
+      ],
+      "port": 8002
+    },
+    {
+      "name": "pessoas-local016",
+      "runtimeExecutable": "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/venv-pessoas/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/local016.py",
+        "pessoas"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "financeiro-local016",
+      "runtimeExecutable": "financeiro/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/gabri/AppData/Local/Temp/claude/9b97fec3b02418c5/d58a8b18-bca5-482b-a707-9010001015f9/scratchpad/local016.py",
+        "financeiro"
+      ],
+      "port": 8001
+    },
+    {
+      "name": "pessoas-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "pessoas/frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174
+    }
+  ]
+}

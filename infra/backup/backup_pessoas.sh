@@ -93,7 +93,18 @@ trap 'rm -rf "$temporario"' EXIT
 # --lock-wait-timeout: se uma migration estiver segurando lock, falhar em 1
 # minuto e melhor do que pendurar o job (e a fila de locks atras dele).
 # Donos e ACLs vao no dump; quem restaura decide se aplica (docs/BACKUP.md).
-pg_dump --dbname="$url" --schema=pessoas --format=custom --no-password \
+#
+# Desde a migration 0008 pessoas mora no `public`, ao lado do financeiro. O
+# dump e do `public` MENOS o que esta role nao pode ler: as tabelas do
+# financeiro, inclusive as que ele criar no futuro, saem sozinhas. Lista de
+# tabelas (`--table`) nao serve: deixaria de fora as funcoes dos gatilhos e a
+# restauracao quebraria. `--enable-row-security`: na `log_auditoria`, que e
+# das duas trilhas, a politica entrega so `modulo = 'pessoas'`.
+excluir="$(psql "$url" -Atc "SELECT string_agg('--exclude-table=public.' || quote_ident(relname), ' ')
+  FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'S')
+    AND NOT has_table_privilege(oid, 'SELECT')")" || falha "nao consegui listar as tabelas do public"
+# shellcheck disable=SC2086 # $excluir e uma lista de opcoes: sem aspas de proposito
+pg_dump --dbname="$url" --schema=public $excluir --enable-row-security --format=custom --no-password \
   --lock-wait-timeout=60s \
   | age --encrypt --recipients-file "$destinatarios" --output "$temporario/$nome"
 

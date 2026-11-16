@@ -19,8 +19,9 @@
     "noEmit": true,
     "skipLibCheck": true,
 
-    "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    // Sem `baseUrl`: ele e obsoleto a partir do TypeScript 6 (o editor
+    // marca erro), e `paths` com "./" ja e relativo a este arquivo desde o 4.1.
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src"]
 }

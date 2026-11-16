@@ -1,0 +1,66 @@
+"""Painel financeiro (visao geral) e prestacao de contas."""
+
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.auth.dependencies import PodePrestacao, PodeVer
+from app.core.db import get_db
+from app.schemas.relatorios import PrestacaoContas, ResumoPainel, Serie
+from app.services import relatorios
+from app.services.filtros import conferir_periodo, ler_projeto
+
+router = APIRouter()
+Db = Annotated[Session, Depends(get_db)]
+Projeto = Annotated[str | None, Query(description="id, 'geral' ou 'todos'")]
+
+
+@router.get("/painel/resumo", response_model=ResumoPainel, tags=["painel"])
+def resumo(
+    _: PodeVer,
+    db: Db,
+    projeto: Projeto = None,
+    inicio: Annotated[date | None, Query()] = None,
+    fim: Annotated[date | None, Query()] = None,
+    limite_vencimentos: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> ResumoPainel:
+    """Cards, gastos por categoria e vencimentos do periodo. Sem periodo, o
+    mes corrente."""
+    conferir_periodo(inicio, fim)
+    inicio, fim = relatorios.periodo_padrao(inicio, fim)
+    return relatorios.resumo(db, ler_projeto(projeto), inicio, fim, limite_vencimentos)
+
+
+@router.get("/painel/serie", response_model=Serie, tags=["painel"])
+def serie(
+    _: PodeVer,
+    db: Db,
+    ano: Annotated[int, Query(ge=2000, le=2100)],
+    mes: Annotated[int | None, Query(ge=1, le=12, description="com mes, a serie e diaria")] = None,
+    projeto: Projeto = None,
+) -> Serie:
+    """Grafico de entradas e saidas. Para "Comparar com", chame de novo com o
+    outro ano/mes."""
+    return relatorios.serie(db, ler_projeto(projeto), ano, mes)
+
+
+@router.get("/painel/anos", response_model=list[int], tags=["painel"])
+def anos(_: PodeVer, db: Db, projeto: Projeto = None) -> list[int]:
+    return relatorios.anos(db, ler_projeto(projeto))
+
+
+@router.get("/prestacao-contas", response_model=PrestacaoContas, tags=["prestacao de contas"])
+def prestacao_contas(
+    _: PodePrestacao,
+    db: Db,
+    projeto: Projeto = None,
+    inicio: Annotated[date | None, Query()] = None,
+    fim: Annotated[date | None, Query()] = None,
+    apenas_concluidos: Annotated[bool, Query()] = False,
+) -> PrestacaoContas:
+    """Total por rubrica. Sem filtro, todo o historico e todos os status —
+    como a tela soma hoje."""
+    conferir_periodo(inicio, fim)
+    return relatorios.prestacao(db, ler_projeto(projeto), inicio, fim, apenas_concluidos)

@@ -19,7 +19,7 @@ import sys
 
 from sqlalchemy import create_engine, text
 
-SCHEMA = "pessoas"
+SCHEMA = "public"  # desde a migration 0008, pessoas mora no public
 
 # Roles internas do Supabase + as nossas. O que nao estiver aqui aparece com
 # `?` — inclusive as do financeiro, que dividem o projeto com a gente.
@@ -136,9 +136,9 @@ def main() -> int:
             usa = q("SELECT has_schema_privilege(:p, :s, 'USAGE')", p=papel, s=SCHEMA)[
                 0
             ][0]
+            # No `public`, USAGE para os roles da Data API e o normal do
+            # Supabase: o que protege e nenhum grant de tabela + RLS ligado.
             print(f"   {papel}: USAGE no schema = {usa}")
-            if usa:
-                alertas.append(f"{papel} tem USAGE no schema {SCHEMA}")
         indevidos = q(
             """
             SELECT grantee, count(*) FROM information_schema.role_table_grants
@@ -195,7 +195,7 @@ def main() -> int:
             print("   nenhuma funcao SECURITY DEFINER — e o esperado")
 
         secao("estado do modulo")
-        versao = q(f"SELECT version_num FROM {SCHEMA}.alembic_version")  # noqa: S608
+        versao = q(f"SELECT version_num FROM {SCHEMA}.alembic_version_pessoas")  # noqa: S608
         print(f"   migration aplicada: {versao[0][0] if versao else '(nenhuma)'}")
         for tabela in ("usuario", "usuario_papel", "log_auditoria"):
             existe = q("SELECT to_regclass(:t) IS NOT NULL", t=f"{SCHEMA}.{tabela}")[0][
