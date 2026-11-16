@@ -29,3 +29,18 @@ export function useLogin() {
 export async function buscarUsuarioAtual(): Promise<UsuarioLogado> {
   return requisitar<UsuarioLogado>("/auth/eu");
 }
+
+export interface TrocaDeSenha {
+  senhaAtual: string;
+  senhaNova: string;
+}
+
+/**
+ * Troca a própria senha (`POST /auth/senha`, 204). A senha só viaja no corpo;
+ * nunca vai para log, URL ou cache. Quem confere é o backend.
+ */
+export function useTrocarSenha() {
+  return useMutation({
+    mutationFn: (corpo: TrocaDeSenha) => requisitar<void>("/auth/senha", { metodo: "POST", corpo }),
+  });
+}
