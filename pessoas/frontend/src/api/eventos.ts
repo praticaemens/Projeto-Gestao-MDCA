@@ -3,8 +3,9 @@ import { query, requisitar } from "@/api/cliente";
 import type { Evento, NovoEvento } from "@/types/evento";
 
 /** Recurso `eventos` (spec 016). Lista simples; `de`/`ate` em AAAA-MM-DD. */
-export function useEventos(intervalo: { de?: string; ate?: string } = {}) {
+export function useEventos(intervalo: { de?: string; ate?: string } = {}, habilitado = true) {
   return useQuery({
+    enabled: habilitado,
     queryKey: ["eventos", intervalo],
     queryFn: () => requisitar<Evento[]>(`/eventos${query({ de: intervalo.de, ate: intervalo.ate })}`),
   });

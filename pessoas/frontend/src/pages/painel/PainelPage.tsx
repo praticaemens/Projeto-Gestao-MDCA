@@ -14,6 +14,7 @@ import { useUsuarios } from "@/api/usuarios";
 import { useSessao } from "@/auth/useSessao";
 import type { Ciclo } from "@/types/projeto";
 import { ProjetoCard } from "./ProjetoCard";
+import { EventosFuturos } from "./EventosFuturos";
 
 type Situacao = "ativos" | "inativos" | "todos";
 
@@ -79,6 +80,8 @@ export default function PainelPage() {
           />
         )}
       </div>
+
+      <EventosFuturos habilitado={usuario?.permissoes?.verCriancas !== false} />
 
       <div className="ds-filtros">
         <Select

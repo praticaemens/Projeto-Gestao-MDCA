@@ -236,3 +236,61 @@
 }
 .ds-filtros > .ds-select { width: auto; min-width: 10rem; }
 .ds-filtros > .ds-search { width: 16rem; }
+
+/* ===== calendario ===== */
+.ds-cal-layout { display: flex; gap: var(--space-4); align-items: flex-start; flex-wrap: wrap; }
+.ds-cal-principal { flex: 1 1 36rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.ds-cal-camadas { flex: 0 0 16rem; max-width: 100%; }
+.ds-cal-barra { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.ds-cal-mes { margin: 0 var(--space-3); text-transform: capitalize; }
+.ds-cal-filtro { display: flex; align-items: center; gap: var(--space-3); }
+.ds-cal-aviso {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--info-bg); color: var(--info);
+  border-radius: var(--radius-2);
+}
+.ds-cal-grade {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-3);
+  overflow: hidden; background: var(--bg-surface);
+}
+.ds-cal-cab {
+  padding: var(--space-2); background: var(--bg-zebra);
+  color: var(--text-secondary); font-size: var(--font-size-caption);
+}
+.ds-cal-dia {
+  min-height: 5.5rem; padding: var(--space-1); text-align: left; font: inherit; color: inherit;
+  display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; cursor: pointer;
+  background: var(--bg-surface); border: 0;
+  border-top: 1px solid var(--border-subtle); border-left: 1px solid var(--border-subtle);
+}
+.ds-cal-dia--fora { background: var(--bg-zebra); color: var(--text-tertiary); }
+.ds-cal-dia--sel { background: var(--accent-primary-tint); }
+.ds-cal-dia:hover { background: var(--bg-hover); }
+.ds-cal-num {
+  width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill, 999px); font-size: var(--font-size-caption);
+}
+.ds-cal-num--hoje { background: var(--accent-primary); color: var(--bg-surface); font-weight: var(--weight-semibold); }
+.ds-cal-chip, .ds-cal-etiqueta {
+  display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+  padding: 0 var(--space-2); border-radius: var(--radius-1);
+  font-size: var(--font-size-caption);
+}
+.ds-cal-etiqueta { display: inline-flex; border-radius: var(--radius-3); padding: 0 var(--space-3); }
+.ds-cal-chip__txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ds-cal-chip--evento { background: var(--success-bg); color: var(--success); }
+.ds-cal-chip--aniversarioCrianca { background: var(--warning-bg); color: var(--warning); }
+.ds-cal-chip--aniversarioEquipe { background: var(--info-bg); color: var(--info); }
+.ds-cal-mais { font-size: var(--font-size-caption); color: var(--text-secondary); }
+.ds-cal-detalhes { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ds-cal-detalhe { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.ds-cal-projeto { font-size: var(--font-size-caption); }
+.ds-cal-grupo { margin: var(--space-4) 0 var(--space-1); font-size: var(--font-size-caption); color: var(--text-secondary); }
+.ds-cal-camada { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; cursor: pointer; }
+.ds-cal-nota { font-size: var(--font-size-caption); margin: var(--space-4) 0 0; }
+.ds-cal-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.ds-eventos-futuros { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.ds-eventos-futuros__item { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+.ds-eventos-futuros__data { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
