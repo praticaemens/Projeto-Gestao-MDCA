@@ -33,6 +33,9 @@ describe("ProjetoDetalhePage", () => {
         ]),
       },
       "/eixos-de-atuacao": { corpo: pagina([{ id: 1, codigo: "ed", nome: "Educação" }]) },
+      "/projetos/membros": { corpo: [] },
+      "/criancas": { corpo: [] },
+      "/eventos": { corpo: [] },
       "/projetos": { corpo: pagina([PROJETO]) },
     });
     renderizar(tela(), { rota: "/projetos/1", papeis: ["educador"] });

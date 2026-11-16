@@ -236,3 +236,32 @@
 }
 .ds-filtros > .ds-select { width: auto; min-width: 10rem; }
 .ds-filtros > .ds-search { width: 16rem; }
+
+/* projetos: seções do detalhe e formulários em modal. */
+.ds-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ds-secao__cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.ds-secao__acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.ds-form-pilha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.ds-textarea {
+  resize: vertical;
+  min-height: 5rem;
+  font: inherit;
+}
