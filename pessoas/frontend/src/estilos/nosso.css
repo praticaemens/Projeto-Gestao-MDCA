@@ -291,7 +291,7 @@
 .ds-cal-principal { flex: 1 1 36rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
 .ds-cal-camadas { flex: 0 0 16rem; max-width: 100%; }
 .ds-cal-barra { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.ds-cal-mes { margin: 0 var(--space-3); text-transform: capitalize; }
+.ds-cal-mes { margin: 0 var(--space-3); }
 .ds-cal-filtro { display: flex; align-items: center; gap: var(--space-3); }
 .ds-cal-aviso {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);

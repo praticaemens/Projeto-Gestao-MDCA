@@ -96,7 +96,9 @@ export default function CalendarioPage() {
 
   const hoje = hojeIso();
   const doDia = porDia.get(selecionado) ?? [];
-  const tituloDoMes = referencia.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const mesPorExtenso = referencia.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  // Só a primeira letra maiúscula ("Novembro de 2026"); `text-transform: capitalize` poria "De".
+  const tituloDoMes = mesPorExtenso.charAt(0).toLocaleUpperCase("pt-BR") + mesPorExtenso.slice(1);
 
   const mover = (n: number) => setReferencia((r) => new Date(r.getFullYear(), r.getMonth() + n, 1));
   const alternar = (chave: string) =>
