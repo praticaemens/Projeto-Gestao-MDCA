@@ -1,10 +1,233 @@
-import { PageHeader } from "@/components/ui";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Button,
+  Card,
+  DataTable,
+  ErrorBanner,
+  LinkButton,
+  PageHeader,
+  Tag,
+  type Coluna,
+} from "@/components/ui";
+import { useCriancas } from "@/api/criancas";
+import { useFichas } from "@/api/fichas";
+import { useProjetos } from "@/api/projetos";
+import { useUsuarios } from "@/api/usuarios";
+import { useSessao } from "@/auth/useSessao";
+import { ErroDaApi } from "@/types/api";
+import { formatarData } from "@/types/formatar";
+import type { Ficha } from "@/types/ficha";
+import { FichaEmLeitura } from "./FichaEmLeitura";
+import { FormularioDeFicha } from "./FormularioDeFicha";
+import { MODELOS, modeloPorChave, type ModeloDeFicha } from "./modelos";
 
-/** Esqueleto: a tela é implementada na sequência (spec 016). */
+type Visao = { tipo: "lista" } | { tipo: "ver"; id: number } | { tipo: "nova"; chave: string };
+
+const ROTULO_DO_ALVO = { projeto: "Projeto", crianca: "Criança", pessoa: "Pessoa" } as const;
+
 export default function FichasPage() {
+  const { usuario } = useSessao();
+  const permissoes = usuario?.permissoes;
+  const [params, setParams] = useSearchParams();
+  const criancaParam = Number(params.get("crianca"));
+  const criancaFiltro = Number.isInteger(criancaParam) && criancaParam > 0 ? criancaParam : undefined;
+
+  const [visao, setVisao] = useState<Visao>({ tipo: "lista" });
+  const fichas = useFichas();
+  const criancas = useCriancas();
+  const projetos = useProjetos({ pagina: 1, tamanho: 100 });
+  const verEquipe = permissoes?.verEquipe === true;
+  const pessoas = useUsuarios({ pagina: 1, tamanho: 100 }, verEquipe);
+
+  // Quem pode preencher o quê. Só decide o que oferecer: o backend confere de novo.
+  const disponiveis = MODELOS.filter((m) => {
+    if (!permissoes?.preencherFichas) return false;
+    if (m.alvo === "projeto") return permissoes.atender; // conteúdo psicossocial: é a psicologia quem escreve
+    if (m.alvo === "pessoa") return verEquipe; // sem lista de pessoas não há dono para escolher
+    return true;
+  });
+
+  const nomeDaCrianca = useMemo(() => new Map((criancas.data ?? []).map((c) => [c.id, c.nome])), [criancas.data]);
+  const nomeDoProjeto = useMemo(() => new Map((projetos.data?.itens ?? []).map((p) => [p.id, p.nome])), [projetos.data]);
+  const nomeDaPessoa = useMemo(() => new Map((pessoas.data?.itens ?? []).map((u) => [u.id, u.nome])), [pessoas.data]);
+
+  if (fichas.error) {
+    const semPermissao = fichas.error instanceof ErroDaApi && fichas.error.semPermissao;
+    return (
+      <div className="ds-page">
+        <PageHeader title="Fichas" />
+        <ErrorBanner
+          message={
+            semPermissao
+              ? "Você não tem acesso a estas fichas. Cada ficha só é lida por quem a preencheu e pelos papéis autorizados."
+              : "Não foi possível carregar as fichas."
+          }
+          onRetry={semPermissao ? undefined : () => void fichas.refetch()}
+        />
+      </div>
+    );
+  }
+
+  const todas = fichas.data ?? [];
+
+  function dono(f: Ficha, modelo?: ModeloDeFicha): string {
+    if (modelo?.alvo === "projeto" || (f.projetoId !== null && f.alvos.length === 0)) {
+      return f.projetoId !== null ? (nomeDoProjeto.get(f.projetoId) ?? `Projeto ${f.projetoId}`) : "—";
+    }
+    const nomes = f.alvos.map((id) => (modelo?.alvo === "crianca" ? nomeDaCrianca.get(id) : nomeDaPessoa.get(id)));
+    if (nomes.every((n) => n)) return nomes.join(", ");
+    return `${f.alvos.length} ${modelo?.alvo === "crianca" ? "criança(s)" : "pessoa(s)"}`;
+  }
+
+  // Filtro por criança: só vale para modelo de alvo criança — id de pessoa e id de criança são numeração diferente.
+  const visiveis = criancaFiltro
+    ? todas.filter((f) => modeloPorChave(f.modelo)?.alvo === "crianca" && f.alvos.includes(criancaFiltro))
+    : todas;
+
+  if (visao.tipo === "nova") {
+    const modelo = modeloPorChave(visao.chave);
+    if (modelo) {
+      return (
+        <div className="ds-page">
+          <PageHeader title={modelo.titulo} subtitle={`${ROTULO_DO_ALVO[modelo.alvo]} · ${modelo.quando}`}>
+            <Button variant="secundario" icon="arrow-left" onClick={() => setVisao({ tipo: "lista" })}>
+              Voltar às fichas
+            </Button>
+          </PageHeader>
+          <FormularioDeFicha
+            modelo={modelo}
+            criancas={(criancas.data ?? []).filter((c) => c.ativo)}
+            projetos={(projetos.data?.itens ?? []).filter((p) => p.ativo)}
+            pessoas={pessoas.data?.itens ?? []}
+            criancaInicial={criancaFiltro}
+            onCancelar={() => setVisao({ tipo: "lista" })}
+            onSalvo={() => setVisao({ tipo: "lista" })}
+          />
+        </div>
+      );
+    }
+  }
+
+  if (visao.tipo === "ver") {
+    const ficha = todas.find((f) => f.id === visao.id);
+    const modelo = ficha && modeloPorChave(ficha.modelo);
+    if (ficha && modelo) {
+      return (
+        <div className="ds-page">
+          <PageHeader title={modelo.titulo} subtitle={dono(ficha, modelo)}>
+            <Button variant="secundario" icon="arrow-left" onClick={() => setVisao({ tipo: "lista" })}>
+              Voltar às fichas
+            </Button>
+          </PageHeader>
+          <FichaEmLeitura ficha={ficha} modelo={modelo} />
+        </div>
+      );
+    }
+  }
+
+  const colunas: Coluna<Ficha>[] = [
+    {
+      key: "modelo",
+      label: "Ficha",
+      render: (f) => modeloPorChave(f.modelo)?.titulo ?? f.modelo,
+      searchValue: (f) => modeloPorChave(f.modelo)?.titulo ?? f.modelo,
+    },
+    {
+      key: "dono",
+      label: "De quem",
+      render: (f) => dono(f, modeloPorChave(f.modelo)),
+      searchValue: (f) => dono(f, modeloPorChave(f.modelo)),
+    },
+    {
+      key: "criadoEm",
+      label: "Preenchida em",
+      render: (f) => formatarData(f.criadoEm),
+      sortValue: (f) => f.criadoEm,
+      searchValue: (f) => formatarData(f.criadoEm),
+    },
+    {
+      key: "autoria",
+      label: "Autoria",
+      render: (f) => (f.criadoPor === usuario?.id ? <Tag tone="accent" label="Você" /> : "Outra pessoa"),
+      sortable: false,
+    },
+    {
+      key: "acoes",
+      label: "",
+      acao: true,
+      sortable: false,
+      align: "right",
+      // Só leitura: ficha é imutável, não há editar nem excluir.
+      render: (f) => <LinkButton onClick={() => setVisao({ tipo: "ver", id: f.id })}>Abrir</LinkButton>,
+    },
+  ];
+
   return (
     <div className="ds-page">
-      <PageHeader title="Fichas" />
+      <PageHeader title="Fichas" subtitle="Formulários do parceiro. Depois de salva, uma ficha não é alterada." />
+
+      <section className="fichas-secao" aria-labelledby="fichas-modelos">
+        <h2 id="fichas-modelos" className="ds-t2">
+          Preencher uma ficha
+        </h2>
+        {disponiveis.length === 0 ? (
+          <p className="ds-body ds-text-secondary">Seu papel não preenche fichas.</p>
+        ) : (
+          <div className="fichas-modelos">
+            {disponiveis.map((m) => (
+              <Card key={m.chave} pad>
+                <h3 className="ds-t3">{m.titulo}</h3>
+                <p className="ds-caption ds-text-secondary">{m.descricao}</p>
+                <p className="ds-caption ds-text-secondary">
+                  {ROTULO_DO_ALVO[m.alvo]} · {m.quando}
+                </p>
+                <Button small variant="secundario" icon="plus" onClick={() => setVisao({ tipo: "nova", chave: m.chave })}>
+                  {`Preencher ${m.titulo}`}
+                </Button>
+              </Card>
+            ))}
+          </div>
+        )}
+        {!permissoes?.atender && (
+          <p className="ds-caption ds-text-secondary">
+            A Ficha de Evolução é conteúdo psicossocial (RN08): só a psicologia preenche e lê. Ela não aparece aqui para
+            os outros papéis.
+          </p>
+        )}
+      </section>
+
+      <section className="fichas-secao" aria-labelledby="fichas-preenchidas">
+        <h2 id="fichas-preenchidas" className="ds-t2">
+          Fichas preenchidas
+        </h2>
+        {criancaFiltro && (
+          <div className="fichas-filtro">
+            <Tag tone="info" label={`Filtrando por ${nomeDaCrianca.get(criancaFiltro) ?? "uma criança"}`} />
+            <LinkButton
+              onClick={() => {
+                const novos = new URLSearchParams(params);
+                novos.delete("crianca");
+                setParams(novos);
+              }}
+            >
+              Limpar filtro
+            </LinkButton>
+          </div>
+        )}
+        <DataTable
+          urlNs="fic"
+          rows={visiveis}
+          getId={(f) => f.id}
+          loading={fichas.isPending}
+          columns={colunas}
+          searchPlaceholder="Buscar por ficha ou nome"
+          emptyPrimeiro={
+            criancaFiltro ? "Nenhuma ficha desta criança que você possa ver." : "Nenhuma ficha preenchida ainda."
+          }
+          footerLabel="fichas"
+        />
+      </section>
     </div>
   );
 }
