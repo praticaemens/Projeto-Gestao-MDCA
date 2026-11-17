@@ -9,6 +9,7 @@ import type { ComponentType } from "react";
 const MAPA = {
   house: Ph.House,
   receipt: Ph.Receipt,
+  "chart-line": Ph.ChartLine,
   "file-text": Ph.FileText,
   folder: Ph.FolderOpen,
   "clipboard-text": Ph.ClipboardText,

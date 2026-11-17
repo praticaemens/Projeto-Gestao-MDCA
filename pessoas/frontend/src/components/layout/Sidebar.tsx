@@ -3,9 +3,17 @@ import { Icon } from "@/components/ui";
 import { NAVEGACAO } from "@/navegacao";
 import { useSessao } from "@/auth/useSessao";
 import logo from "@/assets/logo.svg";
+import { useEuNoFinanceiro } from "@/api/financeiro";
 
 export function Sidebar({ recolhida }: { recolhida: boolean }) {
   const { temPapel } = useSessao();
+  /**
+   * O grupo do financeiro depende do backend DELES, não dos papéis daqui:
+   * é `/auth/eu` do financeiro que decide. Falha fechada — enquanto a
+   * resposta não chega, ou se ela vier 403, o grupo não aparece.
+   */
+  const { data: euNoFinanceiro } = useEuNoFinanceiro();
+  const veFinanceiro = euNoFinanceiro?.permissoes.ver ?? false;
 
   return (
     <aside className={`sb ${recolhida ? "sb--collapsed" : ""}`} aria-label="Navegação principal">
@@ -14,6 +22,7 @@ export function Sidebar({ recolhida }: { recolhida: boolean }) {
       </div>
       <nav className="sb__nav">
         {NAVEGACAO.map((grupo) => {
+          if (grupo.exigeFinanceiro && !veFinanceiro) return null;
           const itens = grupo.itens.filter((item) => !item.papeis || temPapel(...item.papeis));
           if (itens.length === 0) return null;
           return (
