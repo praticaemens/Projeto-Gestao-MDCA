@@ -505,6 +505,108 @@
   font: inherit;
 }
 
+/* ===== Financeiro — formulário de lançamento ===== */
+/* As telas do financeiro usam o mesmo design system do resto do app; o que
+   está aqui é só o arranjo que não existia: a grade de dois campos por linha
+   do formulário de lançamento e o campo de comprovante. */
+
+.fin-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.fin-form__grade {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+/* Num celular, dois campos lado a lado deixam o seletor de data ilegível. */
+@media (max-width: 640px) {
+  .fin-form__grade { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Entrada ou saída: escolha de dois, lado a lado, antes do resto do form. */
+.fin-form__tipo {
+  display: flex;
+  gap: var(--space-2);
+}
+.fin-form__tipo button {
+  flex: 1;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-2);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--font-size-compact);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.fin-form__tipo button:hover { background: var(--bg-hover); }
+.fin-form__tipo button.is-ativo {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-tint);
+  color: var(--accent-primary);
+}
+
+.fin-form__texto {
+  height: auto;
+  min-height: 72px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.fin-comprovante {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.fin-comprovante__input {
+  height: auto;
+  padding: var(--space-2);
+  cursor: pointer;
+}
+.fin-comprovante__atual {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.fin-comprovante__escolhido {
+  font-size: var(--font-size-compact);
+  color: var(--text-secondary);
+}
+
+.ds-link-btn--destrutivo { color: var(--danger); }
+
+/* ===== Financeiro — painel e prestação de contas ===== */
+.ds-card__titulo {
+  font-size: var(--font-size-compact);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-3);
+}
+
+/* Par rótulo/valor empilhado; o valor alinha à direita para os números
+   ficarem numa coluna só. */
+.ds-lista-chave-valor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+.ds-lista-chave-valor > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.ds-lista-chave-valor > div:last-child { border-bottom: none; }
+.ds-lista-chave-valor dt { color: var(--text-secondary); }
+.ds-lista-chave-valor dd { margin: 0; font-variant-numeric: tabular-nums; }
+
 /* Largura da página: `.ds-page` (design system, não editável) limita a 1440px mas
    deixa o conteúdo colado à esquerda; em monitor largo sobra uma faixa vazia à
    direita. Centraliza dentro do mesmo limite. */
