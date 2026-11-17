@@ -41,7 +41,15 @@ export default function FichasPage() {
   const pessoaFiltro = idDoParametro("pessoa");
 
   // `?novo=<modelo>` abre o formulário direto e `?ver=<id>` abre uma ficha: é como o perfil da
-  // criança, da pessoa e a página do projeto levam para cá. O backend confere o acesso de novo.
+  // criança, da pessoa e a página do projeto levam para cá.
+  //
+  // O que vem da URL é conferido contra `disponiveis` antes de virar formulário
+  // (ver abaixo, em `visao.tipo === "nova"`). NÃO dá para confiar no backend
+  // aqui: `POST /fichas` exige só `preencher_fichas` — admin, coordenação,
+  // educador e psicólogo — e `services/fichas.py::criar` não checa `atender`
+  // para os modelos psicossociais. Sem a conferência na tela,
+  // `/fichas?novo=evolucao&projeto=N` deixava um educador gravar uma Ficha de
+  // Evolução, que depois nem a coordenação consegue ler (RN08 no `listar`).
   const [visao, setVisao] = useState<Visao>(() => {
     const modelo = modeloPorChave(params.get("novo") ?? "");
     if (modelo) return { tipo: "nova", chave: modelo.chave };
@@ -108,7 +116,11 @@ export default function FichasPage() {
 
   if (visao.tipo === "nova") {
     const modelo = modeloPorChave(visao.chave);
-    if (modelo) {
+    // Existir no catálogo não basta: tem de estar entre os que ESTA pessoa
+    // preenche. Modelo que ela não preenche cai na lista, igual a um `?novo=`
+    // com chave inexistente.
+    const podePreencher = modelo && disponiveis.some((m) => m.chave === modelo.chave);
+    if (modelo && podePreencher) {
       return (
         <div className="ds-page">
           <PageHeader title={modelo.titulo} subtitle={`${ROTULO_DO_ALVO[modelo.alvo]} · ${modelo.quando}`}>
