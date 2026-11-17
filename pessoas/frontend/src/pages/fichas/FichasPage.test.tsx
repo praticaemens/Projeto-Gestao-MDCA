@@ -104,6 +104,39 @@ describe("FichasPage", () => {
     expect(screen.getByLabelText("Bia de Teste")).not.toBeChecked();
   });
 
+  it("?novo=<modelo>&crianca=<id> abre o formulário já com a criança escolhida", async () => {
+    api([]);
+    renderizarComo(<FichasPage />, { ...EDUCADOR, rota: "/fichas?novo=educando&crianca=7" });
+
+    expect(await screen.findByLabelText("Ana de Teste")).toBeChecked();
+    expect(screen.getByRole("heading", { name: "Cadastro de Educandos", level: 1 })).toBeInTheDocument();
+  });
+
+  it("?ver=<id> abre a ficha em leitura", async () => {
+    api([FICHA_ANA]);
+    renderizarComo(<FichasPage />, { ...EDUCADOR, rota: "/fichas?ver=1" });
+
+    expect(await screen.findByText("Valor-so-na-leitura")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /editar|excluir/i })).not.toBeInTheDocument();
+  });
+
+  it("?projeto=<id> filtra a evolução do projeto e pré-seleciona o projeto ao preencher", async () => {
+    const EVOLUCAO: Ficha = { ...FICHA_ANA, id: 9, modelo: "evolucao", alvos: [], projetoId: 3 };
+    const OUTRA: Ficha = { ...EVOLUCAO, id: 10, projetoId: 4 };
+    rotearApi({
+      "GET /fichas": { corpo: [EVOLUCAO, OUTRA] },
+      "GET /criancas": { corpo: [] },
+      "GET /projetos": { corpo: pagina([
+        { id: 3, nome: "Reforço A", tipo: "projeto_da_casa", eixoAtuacaoId: 1, descricao: null, ativo: true, criadoEm: "2026-01-01T00:00:00Z" },
+        { id: 4, nome: "Reforço B", tipo: "projeto_da_casa", eixoAtuacaoId: 1, descricao: null, ativo: true, criadoEm: "2026-01-01T00:00:00Z" },
+      ]) },
+    });
+    renderizarComo(<FichasPage />, { papel: "psicologo", permissoes: { atender: true }, rota: "/fichas?projeto=3" });
+
+    expect(await screen.findByText(/Filtrando por Reforço A/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Abrir" })).toHaveLength(1);
+  });
+
   it("só oferece a Ficha de Evolução a quem atende (RN08)", async () => {
     api([]);
     const { unmount } = renderizarComo(<FichasPage />, EDUCADOR);

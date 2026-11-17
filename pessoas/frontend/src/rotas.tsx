@@ -18,6 +18,7 @@ const CriancaPerfilPage = lazy(() => import("@/pages/criancas/CriancaPerfilPage"
 const CalendarioPage = lazy(() => import("@/pages/calendario/CalendarioPage"));
 const FichasPage = lazy(() => import("@/pages/fichas/FichasPage"));
 const AtendimentosPage = lazy(() => import("@/pages/atendimentos/AtendimentosPage"));
+const PessoaPerfilPage = lazy(() => import("@/pages/pessoas/PessoaPerfilPage"));
 const SolicitacoesPage = lazy(() => import("@/pages/solicitacoes/SolicitacoesPage"));
 const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
 const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
@@ -45,6 +46,7 @@ const rotas = createBrowserRouter([
             element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
             children: [
               { path: "/pessoas", element: <PessoasPage /> },
+              { path: "/pessoas/:id", element: <PessoaPerfilPage /> },
               { path: "/solicitacoes", element: <SolicitacoesPage /> },
             ],
           },

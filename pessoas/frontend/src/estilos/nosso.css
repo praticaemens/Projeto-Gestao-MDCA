@@ -504,3 +504,45 @@
   min-height: 5rem;
   font: inherit;
 }
+
+/* identidade: logo oficial da MDCA (asset do protótipo) na barra lateral e no login. */
+.sb__letreiro {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sb__logo,
+.login__logo-img {
+  display: block;
+  height: auto;
+}
+
+/* fichas do dono: lista curta no perfil e na página do projeto. */
+.fichas-do-dono {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.fichas-do-dono__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.fichas-do-dono__lista li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.fichas-do-dono__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Link com aparência de botão (navega em vez de agir): sem o sublinhado dos links de texto. */
+a.ds-btn {
+  text-decoration: none;
+}

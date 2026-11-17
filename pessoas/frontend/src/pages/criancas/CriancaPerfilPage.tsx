@@ -6,6 +6,7 @@ import { useProjetos } from "@/api/projetos";
 import { useSessao } from "@/auth/useSessao";
 import { ErroDaApi } from "@/types/api";
 import { formatarData } from "@/types/formatar";
+import { FichasDoDono } from "@/pages/fichas/FichasDoDono";
 import { ModalDeAcao, type AcaoEmCrianca } from "./CriancaModais";
 import { idadeEmAnos, iniciais, nomeDoProjeto } from "./util";
 
@@ -116,9 +117,7 @@ export default function CriancaPerfilPage() {
         <section className="ds-perfil-crianca__fichas">
           <h2 className="ds-t2">Fichas</h2>
           <p className="ds-body ds-text-secondary">Fichas de acompanhamento desta criança.</p>
-          <Link to={`/fichas?crianca=${crianca.id}`} className="ds-link-btn">
-            Ver fichas de {crianca.nome}
-          </Link>
+          <FichasDoDono alvo="crianca" id={crianca.id} nome={crianca.nome} />
         </section>
       </Card>
 

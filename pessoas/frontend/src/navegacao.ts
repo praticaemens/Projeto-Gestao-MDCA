@@ -94,4 +94,5 @@ export const TITULO_DA_ROTA: Record<string, string> = {
 export const PAI_DA_ROTA_COM_PARAMETRO: { padrao: RegExp; pai: string }[] = [
   { padrao: /^\/projetos\/[^/]+$/, pai: "/projetos" },
   { padrao: /^\/criancas\/[^/]+$/, pai: "/criancas" },
+  { padrao: /^\/pessoas\/[^/]+$/, pai: "/pessoas" },
 ];

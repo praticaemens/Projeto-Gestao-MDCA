@@ -16,6 +16,7 @@ import { useCiclos, useEixos, useProjetos } from "@/api/projetos";
 import { useSessao } from "@/auth/useSessao";
 import { formatarData } from "@/types/formatar";
 import { TIPO_NA_TELA, type Ciclo } from "@/types/projeto";
+import { FichasDoDono } from "@/pages/fichas/FichasDoDono";
 import { CriancasDoProjeto } from "./CriancasDoProjeto";
 import { EquipeDoProjeto } from "./EquipeDoProjeto";
 import { EventosDoProjeto } from "./EventosDoProjeto";
@@ -151,6 +152,15 @@ export default function ProjetoDetalhePage() {
         podeGerir={podeGerir}
       />
       <EventosDoProjeto projetoId={projeto.id} podeGerir={podeGerir} />
+      {/* Ficha de Evolução é conteúdo psicossocial (RN08): só quem atende a vê e a preenche. */}
+      {usuario?.permissoes?.atender && (
+        <section className="ds-secao" aria-label="Fichas de evolução do projeto">
+          <div className="ds-secao__cabecalho">
+            <h2 className="ds-t3">Fichas de evolução</h2>
+          </div>
+          <FichasDoDono alvo="projeto" id={projeto.id} nome={projeto.nome} />
+        </section>
+      )}
 
       {configurando && (
         <FormularioDeProjeto

@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 import { Icon } from "@/components/ui";
 import { NAVEGACAO } from "@/navegacao";
 import { useSessao } from "@/auth/useSessao";
+import logo from "@/assets/logo.svg";
 
 export function Sidebar({ recolhida }: { recolhida: boolean }) {
   const { temPapel } = useSessao();
@@ -50,7 +51,8 @@ function Marca({ recolhida }: { recolhida: boolean }) {
   if (recolhida) return <span className="sb__monograma">M</span>;
   return (
     <span className="sb__letreiro">
-      MDCA <span className="sb__letreiro-modulo">Pessoas</span>
+      <img src={logo} alt="MDCA" width={96} height={35} className="sb__logo" />
+      <span className="sb__letreiro-modulo">Pessoas</span>
     </span>
   );
 }

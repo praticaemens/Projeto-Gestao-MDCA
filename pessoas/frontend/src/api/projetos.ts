@@ -82,6 +82,15 @@ export function useMembros(projetoId?: number) {
   });
 }
 
+/** Todas as participações em equipes que o backend deixa a pessoa ver (admin e coordenação veem todas). */
+export function useTodosOsMembros(habilitado = true) {
+  return useQuery({
+    queryKey: ["membros", "todos"],
+    queryFn: () => requisitar<Membro[]>("/projetos/membros"),
+    enabled: habilitado,
+  });
+}
+
 export function useAdicionarMembro() {
   const cliente = useQueryClient();
   return useMutation({

@@ -185,17 +185,35 @@ interface Props {
   /** Só vem preenchido para quem pode ver a equipe. */
   pessoas: Usuario[];
   criancaInicial?: number;
+  projetoInicial?: number;
+  pessoaInicial?: number;
   onCancelar: () => void;
   onSalvo: () => void;
 }
 
-export function FormularioDeFicha({ modelo, criancas, projetos, pessoas, criancaInicial, onCancelar, onSalvo }: Props) {
+export function FormularioDeFicha({
+  modelo,
+  criancas,
+  projetos,
+  pessoas,
+  criancaInicial,
+  projetoInicial,
+  pessoaInicial,
+  onCancelar,
+  onSalvo,
+}: Props) {
   const criar = useCriarFicha();
   const avisar = useAviso();
   const [valores, setValores] = useState<Valores>({});
-  const [projetoId, setProjetoId] = useState("");
+  const [projetoId, setProjetoId] = useState(
+    modelo.alvo === "projeto" && projetoInicial !== undefined ? String(projetoInicial) : "",
+  );
   const [alvos, setAlvos] = useState<number[]>(
-    modelo.alvo === "crianca" && criancaInicial !== undefined ? [criancaInicial] : [],
+    modelo.alvo === "crianca" && criancaInicial !== undefined
+      ? [criancaInicial]
+      : modelo.alvo === "pessoa" && pessoaInicial !== undefined
+        ? [pessoaInicial]
+        : [],
   );
   const [erros, setErros] = useState<Record<string, string>>({});
   const [semAcesso, setSemAcesso] = useState(false);
