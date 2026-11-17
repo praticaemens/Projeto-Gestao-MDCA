@@ -88,15 +88,27 @@ def test_renomear_categoria_reflete_nos_lancamentos(cliente, cenario, administra
 def test_admin_de_pessoas_concede_o_primeiro_acesso(cliente, usuario_de_teste):
     admin = cabecalhos(usuario_de_teste(papeis=("admin",)))
     marisa = usuario_de_teste(nome="Marisa")
-    resposta = cliente.put(f"/api/v1/acessos/{marisa}", json={"papeis": ["tesouraria"]}, headers=admin)
+    candidata = cabecalhos(marisa)
+    controle = cabecalhos(usuario_de_teste(nome="Controle"))
+    lancamentos = "/api/v1/lancamentos"
+    acesso = f"/api/v1/acessos/{marisa}"
+
+    assert cliente.get(lancamentos, headers=candidata).status_code == 403
+    assert cliente.get(lancamentos, headers=controle).status_code == 403
+
+    resposta = cliente.put(acesso, json={"papeis": ["tesouraria"]}, headers=admin)
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["nome"] == "Marisa"
     assert resposta.json()["papeis"] == ["tesouraria"]
-    eu = cliente.get("/api/v1/auth/eu", headers=cabecalhos(marisa)).json()
-    assert eu["permissoes"]["lancar"] is True
 
-    assert cliente.delete(f"/api/v1/acessos/{marisa}", headers=admin).status_code == 204
-    assert cliente.get("/api/v1/lancamentos", headers=cabecalhos(marisa)).status_code == 403
+    assert cliente.get(lancamentos, headers=candidata).status_code == 200
+    assert cliente.get(lancamentos, headers=controle).status_code == 403
+    eu = cliente.get("/api/v1/auth/eu", headers=candidata)
+    assert eu.status_code == 200, eu.text
+    assert eu.json()["permissoes"]["lancar"] is True
+
+    assert cliente.delete(acesso, headers=admin).status_code == 204
+    assert cliente.get(lancamentos, headers=candidata).status_code == 403
 
 
 def test_ninguem_altera_o_proprio_acesso(cliente, usuario_de_teste):
