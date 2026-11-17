@@ -504,3 +504,10 @@
   min-height: 5rem;
   font: inherit;
 }
+
+/* Largura da página: `.ds-page` (design system, não editável) limita a 1440px mas
+   deixa o conteúdo colado à esquerda; em monitor largo sobra uma faixa vazia à
+   direita. Centraliza dentro do mesmo limite. */
+.ds-page {
+  margin-inline: auto;
+}
