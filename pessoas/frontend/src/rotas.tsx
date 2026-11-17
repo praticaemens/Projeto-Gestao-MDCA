@@ -12,6 +12,13 @@ import { Layout } from "@/components/layout/Layout";
 const LoginPage = lazy(() => import("@/pages/login/LoginPage"));
 const PainelPage = lazy(() => import("@/pages/painel/PainelPage"));
 const ProjetosPage = lazy(() => import("@/pages/projetos/ProjetosPage"));
+const ProjetoDetalhePage = lazy(() => import("@/pages/projetos/ProjetoDetalhePage"));
+const CriancasPage = lazy(() => import("@/pages/criancas/CriancasPage"));
+const CriancaPerfilPage = lazy(() => import("@/pages/criancas/CriancaPerfilPage"));
+const CalendarioPage = lazy(() => import("@/pages/calendario/CalendarioPage"));
+const FichasPage = lazy(() => import("@/pages/fichas/FichasPage"));
+const AtendimentosPage = lazy(() => import("@/pages/atendimentos/AtendimentosPage"));
+const SolicitacoesPage = lazy(() => import("@/pages/solicitacoes/SolicitacoesPage"));
 const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
 const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
 
@@ -25,12 +32,21 @@ const rotas = createBrowserRouter([
         children: [
           { path: "/", element: <PainelPage /> },
           { path: "/projetos", element: <ProjetosPage /> },
+          { path: "/projetos/:id", element: <ProjetoDetalhePage /> },
+          { path: "/criancas", element: <CriancasPage /> },
+          { path: "/criancas/:id", element: <CriancaPerfilPage /> },
+          { path: "/calendario", element: <CalendarioPage /> },
+          { path: "/fichas", element: <FichasPage /> },
+          { path: "/atendimentos", element: <AtendimentosPage /> },
           { path: "/configuracoes", element: <ConfiguracoesPage /> },
           {
             // Esconde a navegação de quem não usaria. A autorização de
             // verdade é do backend, a cada requisição.
             element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
-            children: [{ path: "/pessoas", element: <PessoasPage /> }],
+            children: [
+              { path: "/pessoas", element: <PessoasPage /> },
+              { path: "/solicitacoes", element: <SolicitacoesPage /> },
+            ],
           },
         ],
       },

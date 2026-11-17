@@ -4,7 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { Toast, type Aviso } from "@/components/ui";
 import { useDensidade, useTema } from "@/hooks/useTema";
-import { TITULO_DA_ROTA } from "@/navegacao";
+import { PAI_DA_ROTA_COM_PARAMETRO, TITULO_DA_ROTA } from "@/navegacao";
 import { AvisoContext } from "./avisoContext";
 
 /** Casca das telas autenticadas: barra lateral, topo, conteúdo e avisos. */
@@ -21,8 +21,10 @@ export function Layout() {
     return () => clearTimeout(t);
   }, [aviso]);
 
-  const titulo = TITULO_DA_ROTA[local.pathname];
-  const trilha = ["MDCA Pessoas", titulo ?? ""].filter(Boolean);
+  // Rota com parâmetro (/projetos/12): a trilha mostra o pai e "Detalhe".
+  const filha = PAI_DA_ROTA_COM_PARAMETRO.find((r) => r.padrao.test(local.pathname));
+  const titulo = filha ? TITULO_DA_ROTA[filha.pai] : TITULO_DA_ROTA[local.pathname];
+  const trilha = ["MDCA Pessoas", titulo ?? "", ...(filha ? ["Detalhe"] : [])].filter(Boolean);
 
   return (
     <AvisoContext value={setAviso}>
