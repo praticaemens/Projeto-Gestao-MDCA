@@ -21,6 +21,11 @@ const AtendimentosPage = lazy(() => import("@/pages/atendimentos/AtendimentosPag
 const SolicitacoesPage = lazy(() => import("@/pages/solicitacoes/SolicitacoesPage"));
 const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
 const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
+// Portal financeiro: telas deste app, API do outro time. Em `lazy` como as
+// demais, então quem nunca abre o financeiro não baixa este código.
+const PainelFinanceiroPage = lazy(() => import("@/pages/financeiro/PainelFinanceiroPage"));
+const LancamentosPage = lazy(() => import("@/pages/financeiro/LancamentosPage"));
+const PrestacaoContasPage = lazy(() => import("@/pages/financeiro/PrestacaoContasPage"));
 
 const rotas = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
@@ -39,6 +44,12 @@ const rotas = createBrowserRouter([
           { path: "/fichas", element: <FichasPage /> },
           { path: "/atendimentos", element: <AtendimentosPage /> },
           { path: "/configuracoes", element: <ConfiguracoesPage /> },
+          // Sem `RotaProtegida` por papel: quem autoriza o financeiro é o
+          // backend deles, e os papéis daqui não descrevem aquele acesso. A
+          // tela trata o 403 com ErrorBanner, e o menu já esconde o grupo.
+          { path: "/financeiro", element: <PainelFinanceiroPage /> },
+          { path: "/financeiro/lancamentos", element: <LancamentosPage /> },
+          { path: "/financeiro/prestacao-contas", element: <PrestacaoContasPage /> },
           {
             // Esconde a navegação de quem não usaria. A autorização de
             // verdade é do backend, a cada requisição.

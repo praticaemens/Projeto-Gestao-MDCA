@@ -2,14 +2,21 @@ import type { NomeDeIcone } from "@/components/ui";
 import type { Papel } from "@/types/sessao";
 
 /**
- * Navegação do módulo pessoas. Substitui o `NAV` do protótipo, que tinha
- * os três portais (financeiro, administrativo, psicologia) num app só.
+ * Navegação do app. Substitui o `NAV` do protótipo.
  *
- * Aqui só existe o que é deste módulo: o portal financeiro é outro app, de
- * outro time, com deploy próprio — ver CONTRATO-PROJETO-CICLO.md.
+ * Os dois módulos moram aqui desde 2026-11-17: o administrativo e as fichas
+ * são deste módulo; o grupo "Financeiro" consome a API do outro time, que
+ * continua com backend, banco lógico e deploy próprios. O que se unificou foi
+ * o frontend — um endereço só para quem usa —, não os módulos. A fronteira de
+ * dados segue em CONTRATO-PROJETO-CICLO.md e nada do financeiro é modelado
+ * aqui: as telas só consomem a API publicada por eles.
  *
  * `papeis` esconde o item de quem não o usaria. **Não é autorização**:
  * quem decide é o backend, a cada requisição.
+ *
+ * `exigeFinanceiro` esconde o grupo de quem o backend do financeiro não
+ * reconhece (`/auth/eu` → `permissoes.ver`). Falha fechada: erro, 403 ou
+ * resposta ainda não chegada mantêm o grupo oculto.
  */
 export interface ItemDeNavegacao {
   rota: string;
@@ -21,6 +28,8 @@ export interface ItemDeNavegacao {
 export interface GrupoDeNavegacao {
   label: string;
   itens: ItemDeNavegacao[];
+  /** Só aparece para quem o backend do financeiro deixa ver. */
+  exigeFinanceiro?: boolean;
 }
 
 export const NAVEGACAO: GrupoDeNavegacao[] = [
@@ -59,6 +68,15 @@ export const NAVEGACAO: GrupoDeNavegacao[] = [
     ],
   },
   {
+    label: "Financeiro",
+    exigeFinanceiro: true,
+    itens: [
+      { rota: "/financeiro", label: "Painel financeiro", icone: "chart-line" },
+      { rota: "/financeiro/lancamentos", label: "Lançamentos", icone: "receipt" },
+      { rota: "/financeiro/prestacao-contas", label: "Prestação de contas", icone: "file-text" },
+    ],
+  },
+  {
     label: "Fichas e atendimento",
     itens: [
       {
@@ -88,6 +106,9 @@ export const TITULO_DA_ROTA: Record<string, string> = {
   "/solicitacoes": "Pedidos de acesso",
   "/fichas": "Fichas",
   "/atendimentos": "Atendimentos",
+  "/financeiro": "Painel financeiro",
+  "/financeiro/lancamentos": "Lançamentos",
+  "/financeiro/prestacao-contas": "Prestação de contas",
 };
 
 /** Rotas com parâmetro: a trilha mostra o pai e "Detalhe". */
