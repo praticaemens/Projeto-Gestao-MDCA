@@ -47,3 +47,84 @@ financeiro/
 ├── backend/
 └── frontend/
 ```
+
+## Estado em 2026-10-27
+
+**O backend do portal financeiro está em `backend/`**, construído a partir das telas que já existem no frontend (`mdca-telas/src/features/financeiro`): painel, lançamentos (com filtros, CSV, comprovante e "desfazer" da exclusão), prestação de contas, contas financeiras por projeto, categorias, acessos e trilha de auditoria. O mapa tela → rota está em **[`docs/API.md`](docs/API.md)**.
+
+- Schema `financeiro`: migration `0001` (categorias, contas, lançamentos, comprovantes, acessos, auditoria imutável por gatilho), com GRANT mínimo para a `financeiro_app` — lançamento e conta sem `DELETE`, trilha só `SELECT`/`INSERT`.
+- Autenticação: valida o token emitido por pessoas e confere `ativo` e papéis no banco a cada requisição (`docs/PADROES_TECNICOS.md` §3). Papéis próprios do módulo (`tesouraria`, `diretoria`, `admin`) em `financeiro.acesso_usuario`.
+- Projeto continua sendo de pessoas: aqui só se lê `pessoas.projeto` (contrato), sem FK entre schemas.
+- Falta, fora do código: pôr o `JWT_SECRET` no Render (`docs/DEPLOY.md` §3), rodar a `0001` no Supabase e publicar o frontend. O portal financeiro de `../mdca-telas` já consome estas rotas; os demais portais de lá seguem com dados de demonstração.
+
+Leia `CLAUDE.md` antes de codificar aqui, e `docs/DEPLOY.md` para publicar.
+
+## Como rodar localmente
+
+**Python 3.12.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O `uv` baixa o interpretador sozinho, sem `sudo`:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"          # acrescente ao seu ~/.bashrc
+
+cd financeiro/backend
+uv venv --python 3.12
+uv pip install -r requirements-dev.txt
+```
+
+**Banco local** (o mesmo dos dois módulos, com os schemas `pessoas` e `financeiro` já criados):
+
+```bash
+cd ../..            # raiz do repositório
+docker compose up -d
+# sem Docker:
+./infra/postgres-local-sem-docker.sh
+eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
+```
+
+**Configuração:** copie `backend/.env.example` para `backend/.env` e preencha. O `.env` nunca vai para o git.
+
+Para o banco local, a role `financeiro_app` já é criada pelo `infra/postgres-init/01-schemas.sql`:
+
+```
+DATABASE_URL=postgresql+psycopg://financeiro_app:financeiro_app_dev@127.0.0.1:54329/mdca
+DATABASE_URL_MIGRATIONS=postgresql+psycopg://dono:dono_dev@127.0.0.1:54329/mdca
+```
+
+Use a `financeiro_app` mesmo em desenvolvimento, não o superusuário local: é o que faz um erro de privilégio aparecer na sua máquina em vez de só em produção.
+
+> ### Nunca copie o `.env` do módulo pessoas
+>
+> O `JWT_SECRET` está lá e é **o único valor compartilhado** entre os dois módulos — mas o `.env` de pessoas também tem a `DATABASE_URL` da role `pessoas_app` (que **escreve** em criança, família e atendimento) e a `DATABASE_URL_MIGRATIONS`, que é a role **dona de todas as tabelas de `pessoas`**. Nesse serviço, uma falha com essa credencial lê `senha_hash` e altera `log_auditoria`, que a RN14 diz que ninguém pode.
+>
+> A migration `0007` do módulo pessoas existe justamente para este serviço **não** ter esse poder. Copiar o `.env` entregaria o que ela nega — e por isso o `app/core/config.py` **recusa subir** se a `DATABASE_URL` conectar como qualquer role `pessoas_*`.
+>
+> Copie **só o `JWT_SECRET`**, variável por variável.
+
+**Conferindo a credencial do banco sem imprimir nada dela:**
+
+```bash
+cd financeiro/backend
+python -m scripts.valida_conexao
+```
+
+Ele lê a `.env` pelo mesmo caminho da aplicação, confere a forma da URL, tenta conectar e diz OK ou FALHOU — nunca o usuário, a senha, o host nem a mensagem da exceção. Serve também para testar a credencial **de produção** da sua máquina: se falhar aqui e no Render, o problema é a credencial ou o pooler; se funcionar aqui e falhar lá, é a variável no painel.
+
+**Conferindo que está de pé:**
+
+```bash
+cd financeiro/backend
+.venv/bin/alembic upgrade head      # depois do `alembic upgrade head` de pessoas
+.venv/bin/pytest -q                  # 67 testes; precisa do banco local migrado
+.venv/bin/ruff check app/ tests/
+.venv/bin/uvicorn app.main:app --reload --port 8001
+curl -s localhost:8001/saude
+```
+
+**Dados fictícios** (local/staging; recusa produção e banco que já tem lançamento):
+
+```bash
+.venv/bin/python -m scripts.semear_demo --usuario-id <id de pessoas.usuario>
+```
+
+Porta **8001** de propósito: o backend de pessoas usa a 8000, e os dois rodam ao mesmo tempo.

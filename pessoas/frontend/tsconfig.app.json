@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    // "node" e "vitest/globals" entram por causa de src/testes/: o teste
+    // semDadoMockado.test.ts le os arquivos do proprio projeto com node:fs.
+    "types": ["vite/client", "@testing-library/jest-dom", "vitest/globals", "node"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    // Sem `baseUrl`: ele e obsoleto a partir do TypeScript 6 (o editor
+    // marca erro), e `paths` com "./" ja e relativo a este arquivo desde o 4.1.
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src"]
+}

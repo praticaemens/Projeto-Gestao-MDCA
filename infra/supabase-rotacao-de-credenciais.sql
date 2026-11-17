@@ -71,16 +71,17 @@ JOIN pg_roles r ON r.oid = am.roleid
 JOIN pg_roles m ON m.oid = am.member
 WHERE r.rolname IN ('pessoas_app', 'pessoas_backup');
 
--- 4.3 A Data API continua sem alcançar o schema (as três primeiras colunas
+-- 4.3 A Data API continua sem alcançar as tabelas (no `public`, USAGE no schema e normal;
+--     o que protege e nenhum grant de tabela + RLS ligado) (as três primeiras colunas
 --     têm que dar `false`, e a contagem, 0):
 SELECT papel,
        CASE WHEN to_regrole(papel) IS NULL THEN NULL
-            ELSE has_schema_privilege(papel, 'pessoas', 'USAGE') END AS usa_o_schema
+            ELSE has_schema_privilege(papel, 'public', 'USAGE') END AS usa_o_schema
 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS papel;
 
 SELECT count(*) AS grants_indevidos
 FROM information_schema.role_table_grants
-WHERE table_schema = 'pessoas'
+WHERE table_schema = 'public'
   AND grantee IN ('anon', 'authenticated', 'service_role', 'PUBLIC');
 
 -- 4.4 Nenhuma função SECURITY DEFINER no schema (é o jeito clássico de deixar
@@ -88,12 +89,12 @@ WHERE table_schema = 'pessoas'
 SELECT n.nspname, p.proname, pg_get_userbyid(p.proowner) AS dono
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'pessoas' AND p.prosecdef;
+WHERE n.nspname = 'public' AND p.prosecdef;
 
--- 4.5 Quem tem privilégio no schema `pessoas`, por role. Esperado: só
+-- 4.5 Quem tem privilégio no `public` (pessoas e financeiro desde a migration 0008), por role. Esperado: só
 --     `pessoas_app` (escrita limitada), `pessoas_backup` (só SELECT) e o dono.
 SELECT grantee, privilege_type, count(*) AS tabelas
 FROM information_schema.role_table_grants
-WHERE table_schema = 'pessoas'
+WHERE table_schema = 'public'
 GROUP BY grantee, privilege_type
 ORDER BY grantee, privilege_type;

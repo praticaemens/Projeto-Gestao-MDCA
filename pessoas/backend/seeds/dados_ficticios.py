@@ -1,0 +1,459 @@
+"""Popula o banco com dados FICTICIOS, para as telas lerem do banco de verdade
+em vez de carregarem lista fixa no frontend.
+
+Uso, de dentro de pessoas/backend com o venv ativo:
+
+    python -m seeds.dados_ficticios                 # insere o que faltar
+    python -m seeds.dados_ficticios --conferir      # so conta o que ja existe
+    python -m seeds.dados_ficticios --desativar     # desliga tudo que e do seed
+
+O que ele cria esta em `seeds/dados.py`, e nada ali corresponde a pessoa ou
+atividade real da MDCA (constituicao 1: dado real nunca entra em dev/teste).
+
+Decisoes que valem a leitura:
+
+- **Idempotente, e declarativo.** Rodar dez vezes deixa o banco igual a rodar
+  uma: tudo e procurado antes (e-mail, nome do projeto, ano do ciclo) ou
+  inserido com ON CONFLICT DO NOTHING. Alem disso, o seed *declara* o estado —
+  se um usuario ou projeto do catalogo estiver com `ativo` diferente, ele
+  corrige. E por isso que `--desativar` e reversivel: basta rodar o seed.
+- **Escreve com a role de runtime** (DATABASE_URL / pessoas_app), nunca com a
+  role dona. Se o seed precisar de um privilegio que a aplicacao nao tem, isso
+  e um defeito do seed — nao um motivo para trocar de credencial.
+- **Gera auditoria** (RN09) em tudo que insere, com `origem: "seed"`. Alem de
+  ser a regra, e o que da conteudo para a tela de trilha de auditoria.
+- **Nenhuma senha fixa em codigo.** Uma senha aleatoria e sorteada por
+  execucao e impressa UMA vez, no fim. `--senha` existe para o banco local,
+  onde repetir a senha entre execucoes e conveniente.
+- **Conta de seed e reconhecivel:** todo e-mail termina em `@seed.mdca.example`
+  (`.example` e reservado pela RFC 2606: nao pode ser registrado, nao resolve
+  e nao recebe e-mail). Achar e desligar as contas de seed e um `LIKE`.
+- **Banco remoto exige `--confirmar-remoto`, e `production` e recusado
+  sempre.** Rodar sem querer contra o Supabase compartilhado com o financeiro
+  seria barulho no ambiente dos dois times. As duas travas valem para quem
+  escreve: `--conferir` so faz `SELECT count(*)` e roda em qualquer banco.
+
+Quando as tabelas de crianca, familia, matricula e presenca existirem, os
+dados delas entram aqui tambem — mesmo arquivo, mesmas regras.
+"""
+
+import argparse
+import secrets
+import sys
+from datetime import date, time
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from seeds import dados
+
+HOSTS_LOCAIS = frozenset({"127.0.0.1", "::1", "localhost", ""})
+ORIGEM = "seed"
+
+
+def _e_local(url: str) -> bool:
+    return (make_url(url).host or "").lower() in HOSTS_LOCAIS
+
+
+def _hosp(url: str) -> str:
+    """Host e porta, sem usuario nem senha — isto vai para a tela."""
+    u = make_url(url)
+    return f"{u.host or '?'}:{u.port or '?'}/{u.database or '?'}"
+
+
+# --------------------------------------------------------------- insercoes
+def _semear_usuarios(db: Session, senha: str, relato: dict[str, int]) -> int | None:
+    """Devolve o id do admin do seed, que vira autor das demais insercoes."""
+    from app.services import usuarios
+
+    admin_id = None
+    for nome, conta, papeis, ativo in dados.USUARIOS:
+        email = f"{conta}@{dados.DOMINIO}"
+        try:
+            usuario = usuarios.criar_usuario(
+                db, autor_id=None, nome=nome, email=email, senha=senha, origem=ORIGEM
+            )
+            usuario_id = usuario.id
+            relato["usuarios_criados"] += 1
+        except usuarios.EmailJaCadastrado:
+            usuario_id = db.scalar(
+                select(_Usuario.id).where(_Usuario.email == email.lower())
+            )
+            relato["usuarios_existentes"] += 1
+
+        for papel in papeis:
+            if usuarios.conceder_papel(
+                db, autor_id=None, usuario_id=usuario_id, papel_codigo=papel
+            ):
+                relato["papeis_concedidos"] += 1
+            if papel == "admin":
+                admin_id = usuario_id
+
+        # O seed DECLARA o estado: se a linha existe com `ativo` diferente do
+        # catalogo, ele corrige nos dois sentidos. E o que faz `--desativar`
+        # ser reversivel — rodar o seed de novo devolve o ambiente ao padrao.
+        # Sempre pelo servico: a trava de "ultimo admin ativo" e a auditoria
+        # (RN01: desativa, nao exclui) valem para o seed como para a tela.
+        if db.get(_Usuario, usuario_id).ativo != ativo:
+            usuarios.definir_ativo(
+                db, autor_id=None, usuario_id=usuario_id, ativo=ativo
+            )
+            relato["usuarios_desativados" if not ativo else "usuarios_reativados"] += 1
+
+    return admin_id
+
+
+def _semear_organizacao_eixos(db: Session, relato: dict[str, int]) -> None:
+    from app.models.organizacao import Organizacao
+    from app.models.organizacao_eixo import organizacao_eixo
+
+    organizacao_id = db.scalar(select(Organizacao.id).limit(1))
+    if organizacao_id is None:
+        return
+    for eixo_id in db.scalars(select(_EixoAtuacao.id)).all():
+        feito = db.execute(
+            insert(organizacao_eixo)
+            .values(organizacao_id=organizacao_id, eixo_atuacao_id=eixo_id)
+            .on_conflict_do_nothing()
+            .returning(organizacao_eixo.c.eixo_atuacao_id)
+        ).first()
+        if feito is not None:
+            relato["eixos_vinculados"] += 1
+
+
+def _semear_projetos(
+    db: Session, autor_id: int | None, relato: dict[str, int]
+) -> dict[str, int]:
+    from app.services.auditoria import registrar
+
+    eixos = {
+        codigo: ident
+        for codigo, ident in db.execute(
+            select(_EixoAtuacao.codigo, _EixoAtuacao.id)
+        ).all()
+    }
+    por_nome: dict[str, int] = {}
+
+    for nome, tipo, eixo, ativo, descricao in dados.PROJETOS:
+        existente = db.scalar(select(_Projeto.id).where(_Projeto.nome == nome))
+        if existente is not None:
+            por_nome[nome] = existente
+            relato["projetos_existentes"] += 1
+            if db.get(_Projeto, existente).ativo != ativo:
+                _mudar_ativo_projeto(db, existente, ativo, autor_id, relato)
+            continue
+
+        novo_id = db.execute(
+            insert(_Projeto)
+            .values(
+                nome=nome,
+                tipo=tipo,
+                eixo_atuacao_id=eixos[eixo],
+                descricao=descricao,
+                ativo=ativo,
+            )
+            .returning(_Projeto.id)
+        ).scalar_one()
+        por_nome[nome] = novo_id
+        relato["projetos_criados"] += 1
+        registrar(
+            db, autor_id, "criar", "projeto", novo_id,
+            {"nome": nome, "tipo": tipo, "origem": ORIGEM},
+        )
+
+    return por_nome
+
+
+def _mudar_ativo_projeto(
+    db: Session, projeto_id: int, ativo: bool, autor_id: int | None,
+    relato: dict[str, int],
+) -> None:
+    """Unico caminho para ligar/desligar projeto no seed. Existe para a
+    auditoria (RN09) nao depender de quem lembrou de chamar `registrar`:
+    na primeira versao o `--desativar` mexeu em 22 projetos sem deixar
+    rastro nenhum."""
+    from app.services.auditoria import registrar
+
+    db.execute(
+        _Projeto.__table__.update().where(_Projeto.id == projeto_id).values(ativo=ativo)
+    )
+    registrar(
+        db, autor_id, "ativar" if ativo else "desativar", "projeto", projeto_id,
+        {"ativo": ativo, "origem": ORIGEM},
+    )
+    relato["projetos_reativados" if ativo else "projetos_desativados"] += 1
+
+
+def _semear_ciclos(
+    db: Session, projetos: dict[str, int], autor_id: int | None, relato: dict[str, int]
+) -> dict[tuple[str, int], int]:
+    from app.services.auditoria import registrar
+
+    por_chave: dict[tuple[str, int], int] = {}
+
+    for projeto, ano, inicio, fim, vagas, status, renova_de in dados.CICLOS:
+        projeto_id = projetos[projeto]
+        existente = db.scalar(
+            select(_Ciclo.id).where(_Ciclo.projeto_id == projeto_id, _Ciclo.ano == ano)
+        )
+        if existente is not None:
+            por_chave[(projeto, ano)] = existente
+            relato["ciclos_existentes"] += 1
+            continue
+
+        novo_id = db.execute(
+            insert(_Ciclo)
+            .values(
+                projeto_id=projeto_id,
+                ano=ano,
+                data_inicio=date.fromisoformat(inicio),
+                data_fim=date.fromisoformat(fim),
+                vagas=vagas,
+                status=status,
+                # O ciclo anterior ja foi inserido: a lista esta em ordem
+                # cronologica por projeto. Se nao estiver, fica NULL em vez de
+                # apontar para o ciclo errado.
+                renovacao_de_ciclo_id=por_chave.get((projeto, renova_de))
+                if renova_de
+                else None,
+            )
+            .returning(_Ciclo.id)
+        ).scalar_one()
+        por_chave[(projeto, ano)] = novo_id
+        relato["ciclos_criados"] += 1
+        registrar(
+            db, autor_id, "criar", "ciclo", novo_id,
+            {"projeto_id": projeto_id, "ano": ano, "status": status, "origem": ORIGEM},
+        )
+
+    return por_chave
+
+
+def _semear_dias(
+    db: Session,
+    ciclos: dict[tuple[str, int], int],
+    autor_id: int | None,
+    relato: dict[str, int],
+) -> None:
+    from app.services.auditoria import registrar
+
+    for projeto, ano, dia_semana, inicio, fim in dados.DIAS_DE_ATIVIDADE:
+        ciclo_id = ciclos.get((projeto, ano))
+        if ciclo_id is None:
+            continue
+        novo_id = db.execute(
+            insert(_DiaAtividade)
+            .values(
+                ciclo_id=ciclo_id,
+                dia_semana=dia_semana,
+                hora_inicio=time.fromisoformat(inicio),
+                hora_fim=time.fromisoformat(fim),
+            )
+            .on_conflict_do_nothing(
+                index_elements=["ciclo_id", "dia_semana", "hora_inicio"]
+            )
+            .returning(_DiaAtividade.id)
+        ).scalar_one_or_none()
+        if novo_id is None:
+            relato["dias_existentes"] += 1
+            continue
+        relato["dias_criados"] += 1
+        registrar(
+            db, autor_id, "criar", "dia_atividade", novo_id,
+            {"ciclo_id": ciclo_id, "dia_semana": dia_semana, "origem": ORIGEM},
+        )
+
+
+# ------------------------------------------------------------------ modos
+def _conferir(db: Session) -> None:
+    from app.models.log_auditoria import LogAuditoria
+
+    linhas = (
+        ("usuarios do seed", select(func.count()).select_from(_Usuario).where(
+            _Usuario.email.like(f"%@{dados.DOMINIO}"))),
+        ("  ...ativos", select(func.count()).select_from(_Usuario).where(
+            _Usuario.email.like(f"%@{dados.DOMINIO}"), _Usuario.ativo.is_(True))),
+        ("projetos", select(func.count()).select_from(_Projeto)),
+        ("  ...ativos", select(func.count()).select_from(_Projeto).where(
+            _Projeto.ativo.is_(True))),
+        ("ciclos", select(func.count()).select_from(_Ciclo)),
+        ("  ...em execucao", select(func.count()).select_from(_Ciclo).where(
+            _Ciclo.status == "em_execucao")),
+        ("dias de atividade", select(func.count()).select_from(_DiaAtividade)),
+        ("entradas de auditoria", select(func.count()).select_from(LogAuditoria)),
+    )
+    for rotulo, consulta in linhas:
+        print(f"  {rotulo:.<32} {db.scalar(consulta)}")
+
+
+def _desativar(db: Session, relato: dict[str, int]) -> None:
+    """Desliga o que o seed criou. Nao apaga nada: `pessoas_app` nem tem DELETE
+    em `usuario` (migration 0002), e RN01 diz que pessoa nao se exclui."""
+    from app.services import usuarios
+
+    for usuario_id in db.scalars(
+        select(_Usuario.id).where(
+            _Usuario.email.like(f"%@{dados.DOMINIO}"), _Usuario.ativo.is_(True)
+        )
+    ).all():
+        try:
+            usuarios.definir_ativo(db, autor_id=None, usuario_id=usuario_id, ativo=False)
+            relato["usuarios_desativados"] += 1
+        except usuarios.UltimoAdminAtivo:
+            # O admin de seed e o unico admin ativo do banco: desliga-lo
+            # trancaria todo mundo do lado de fora. Fica ligado, e o relato diz.
+            relato["admin_mantido"] += 1
+
+    nomes = [nome for nome, *_ in dados.PROJETOS]
+    for projeto_id in db.scalars(
+        select(_Projeto.id).where(_Projeto.nome.in_(nomes), _Projeto.ativo.is_(True))
+    ).all():
+        _mudar_ativo_projeto(db, projeto_id, False, None, relato)
+
+
+# ------------------------------------------------------------------- main
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--senha",
+        help="Senha das contas de seed. Sem isto, uma aleatoria e sorteada e "
+        "impressa uma vez. Use apenas no banco local.",
+    )
+    parser.add_argument("--conferir", action="store_true", help="So conta, nao escreve.")
+    parser.add_argument(
+        "--desativar", action="store_true", help="Desliga usuarios e projetos do seed."
+    )
+    parser.add_argument(
+        "--confirmar-remoto",
+        action="store_true",
+        help="Exigido quando o banco nao e local (ex.: Supabase).",
+    )
+    args = parser.parse_args(argv)
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+
+    # As travas abaixo valem para quem ESCREVE. `--conferir` so faz SELECT
+    # count(*) e nao precisa passar por elas: exigir --confirmar-remoto para
+    # contar linhas empurra a pessoa a digitar o flag de escrita por habito,
+    # que e o oposto do que ele existe para fazer.
+    local = _e_local(settings.database_url)
+
+    if not args.conferir:
+        if settings.environment == "production":
+            print(
+                "Recusado: ENVIRONMENT=production. Dado ficticio nao entra em producao.",
+                file=sys.stderr,
+            )
+            return 2
+
+    if not args.conferir and not local and not args.confirmar_remoto:
+        print(
+            f"Recusado: o banco de destino nao e local ({_hosp(settings.database_url)}).\n"
+            "Se e mesmo para semear esse banco, rode de novo com --confirmar-remoto.\n"
+            "Lembre que o Supabase e compartilhado com o time do financeiro.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.senha and not local and not args.conferir:
+        print(
+            "Recusado: --senha so em banco local. Fora dele, a senha e sorteada.",
+            file=sys.stderr,
+        )
+        return 2
+
+    _carregar_modelos()
+
+    from app.core.db import SessionLocal
+    from app.core.security import EmailInvalido, SenhaInvalida
+    from app.services import usuarios
+
+    print(f"Banco: {_hosp(settings.database_url)}  (ENVIRONMENT={settings.environment})")
+
+    with SessionLocal() as db:
+        if args.conferir:
+            _conferir(db)
+            return 0
+
+        relato: dict[str, int] = dict.fromkeys(
+            (
+                "usuarios_criados", "usuarios_existentes", "papeis_concedidos",
+                "usuarios_desativados", "usuarios_reativados", "eixos_vinculados",
+                "projetos_criados", "projetos_existentes", "projetos_desativados",
+                "projetos_reativados", "ciclos_criados", "ciclos_existentes",
+                "dias_criados", "dias_existentes", "admin_mantido",
+            ),
+            0,
+        )
+
+        # Senha nunca fica em variavel de ambiente nem em arquivo: vive nesta
+        # variavel local e some quando o processo termina.
+        senha = args.senha or f"Seed-{secrets.token_urlsafe(15)}"
+
+        try:
+            if args.desativar:
+                _desativar(db, relato)
+            else:
+                admin_id = _semear_usuarios(db, senha, relato)
+                _semear_organizacao_eixos(db, relato)
+                projetos = _semear_projetos(db, admin_id, relato)
+                ciclos = _semear_ciclos(db, projetos, admin_id, relato)
+                _semear_dias(db, ciclos, admin_id, relato)
+            db.commit()
+        except (
+            SenhaInvalida,
+            EmailInvalido,
+            usuarios.ErroUsuario,
+            usuarios.OperacaoConcorrente,
+        ) as erro:
+            db.rollback()
+            print(f"Nada foi gravado: {erro}", file=sys.stderr)
+            return 1
+        except SQLAlchemyError as erro:
+            # Mensagem neutra: o texto de um erro do SQLAlchemy carrega os
+            # parametros do comando, inclusive senha_hash.
+            db.rollback()
+            print(
+                f"Nada foi gravado: o banco recusou a operacao ({type(erro).__name__}).",
+                file=sys.stderr,
+            )
+            return 1
+
+        print()
+        for chave, valor in relato.items():
+            if valor:
+                print(f"  {chave.replace('_', ' '):.<32} {valor}")
+        print()
+        _conferir(db)
+
+    if not args.desativar and (relato["usuarios_criados"] or args.senha):
+        print()
+        print(f"  Contas: <conta>@{dados.DOMINIO} (ver seeds/dados.py)")
+        print(f"  Senha:  {senha}")
+        print("  Esta senha nao fica gravada em lugar nenhum. Anote agora ou rode")
+        print("  o seed de novo com --senha, no banco local.")
+    return 0
+
+
+def _carregar_modelos() -> None:
+    """Importa os models depois das checagens de ambiente — importar
+    `app.core.db` abre o pool de conexoes."""
+    global _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao
+    from app.models.ciclo import Ciclo
+    from app.models.dia_atividade import DiaAtividade
+    from app.models.eixo_atuacao import EixoAtuacao
+    from app.models.projeto import Projeto
+    from app.models.usuario import Usuario
+
+    _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao = (
+        Usuario, Projeto, Ciclo, DiaAtividade, EixoAtuacao,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

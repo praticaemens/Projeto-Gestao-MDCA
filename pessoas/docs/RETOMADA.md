@@ -4,7 +4,7 @@
 
 ## Em duas frases
 
-O **backend** tem banco, segurança e serviços de usuário funcionando e testados, mas **nenhuma rota HTTP** — nada é alcançável por HTTP ainda. O **frontend** não começou: existe a pasta e a stack decidida, mais nada.
+O **backend** está publicado em staging (Render + Supabase), com login, RBAC e as rotas de leitura das specs 001 e 002; as rotas de escrita existem no código e ainda não foram publicadas. O **frontend** está publicado no Cloudflare Pages, com login, painel, projetos e "Pessoas e acessos" lendo do banco. Os detalhes e as datas de cada entrega estão nas trilhas abaixo; o que vem a seguir é a spec 003 (criança e família).
 
 ## Quem está em quê
 
@@ -56,11 +56,33 @@ Duas coisas que valem independentemente da divisão:
 
 ## Montando o ambiente
 
+**Primeiro comando depois de clonar, antes de qualquer outro:**
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Isso liga a trava que recusa commit com credencial. O git **não** ativa hooks sozinho ao clonar, então cada pessoa precisa rodar isso uma vez, em cada clone. Sem ela, um `git add -A` distraído leva segredo para o repositório — foi o que aconteceu em 2026-09-22, e o `infra/varre-segredos.sh` existe para achar o que já entrou.
+
+**Python 3.12, e quase nenhuma máquina tem.** As dependências estão pinadas para 3.12 e não instalam no 3.14, que é o padrão de uma WSL nova. O jeito que funcionou aqui — e que não depende de `apt` nem de `sudo` — é o `uv`, que baixa o interpretador sozinho:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh   # instala o uv em ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"              # e acrescente ao seu ~/.bashrc
+
+cd pessoas/backend
+uv venv --python 3.12                             # baixa o 3.12 se não houver
+uv pip install -r requirements-dev.txt
+```
+
+Se a sua máquina **já tiver** o 3.12 instalado, o caminho tradicional também serve:
+
 ```bash
 cd pessoas/backend
-python3.12 -m venv .venv          # 3.12 mesmo: os pins não instalam no 3.14
-.venv/bin/pip install -r requirements-dev.txt
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+Não tente com `python3 -m venv` sem especificar a versão: ele pega o 3.14 e a instalação quebra no `psycopg`/`bcrypt`, com erro de compilação que não menciona versão de Python.
 
 Banco local:
 
@@ -75,6 +97,8 @@ Sem Docker na máquina (comum no WSL):
 eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 ```
 
+> **Se o seu banco local é anterior a 2026-10-06**, ele não tem a role `financeiro_app` e o `alembic upgrade head` para na migration `0007` — o Postgres só executa os scripts de init na **primeira** criação do volume. Rode o `01-schemas.sql` nele (é idempotente), ou `docker compose down -v` para recriar do zero. A própria migration diz isso quando acontece.
+
 Os dois caminhos rodam o `infra/postgres-init/01-schemas.sql`, que cria os schemas, as roles `pessoas_app` e `pessoas_backup` e **marca o banco como descartável** — a suíte se recusa a rodar (e a apagar dados) em banco sem essa marca.
 
 Depois, `.env`: copie `backend/.env.example` para `backend/.env` e preencha. Ele **não** está no git e nunca deve estar. Para desenvolvimento local os valores do exemplo já servem; para apontar no Supabase, `PADROES_TECNICOS.md` §6 e `RUNBOOK_PROJETO_NOVO.md`.
@@ -84,7 +108,7 @@ Conferindo que está tudo de pé:
 ```bash
 cd pessoas/backend
 .venv/bin/alembic upgrade head
-.venv/bin/pytest -q                       # 174 testes
+.venv/bin/pytest -q                       # 242 testes
 .venv/bin/python -m scripts.testa_privilegios
 .venv/bin/python -m scripts.valida_ambiente
 ```
@@ -101,6 +125,13 @@ Primeiro admin, quando for usar de verdade:
 
 - **Não escreva código sem spec aprovada.** Caso não coberto vira "pergunta em aberto", não suposição (constituição §2 e §9).
 - **Schema só muda por migration Alembic revisada em PR.** Migration já aplicada nunca é editada.
+- **A API está publicada** (2026-09-30): `https://projeto-gestao-mdca.onrender.com`, em staging, lendo o Supabase. Verificada de fora com login real de conta do seed. O backend do financeiro também: `https://mdca-financeiro.onrender.com` (só o `/saude`, é esqueleto).
+- **A API existe** (2026-09-30). `app/main.py` no ar com `GET /saude`, `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, mais o envelope de erro do `PADROES` §2, CORS restrito, `/docs` desligado em produção e o middleware `UmSaltoDeProxy`. Autorização por papel pronta para as próximas rotas: `Depends(exige_papeis("admin", "coordenacao"))`. **218 testes**, lint limpo, `alembic check` vazio.
+- **As rotas das telas existem** (2026-09-30): `GET /usuarios`, `PATCH /usuarios/{id}`, `GET /projetos`, `PATCH /projetos/{id}`, `GET /ciclos`, `GET /eixos-de-atuacao` — todas paginadas no envelope do contrato e com o RBAC das tabelas de permissão das specs 001 e 002. **242 testes.** As quatro telas do frontend passam a mostrar dado de verdade assim que apontarem para o backend.
+- **As rotas de escrita da primeira entrega existem** (2026-10-06): criar/editar projeto, abrir/editar/renovar ciclo e reescrever a grade de dias (`PUT /ciclos/{id}/dias`); criar usuário e conceder/revogar papel; `GET`/`PATCH /organizacao` (US-01); `GET /auditoria` (US-03). Todas com RBAC das specs e auditoria na mesma transação. **298 testes.** Detalhe em `specs/001-*/tarefas.md` e `specs/002-*/tarefas.md`.
+  - O que ainda **não** existe: as telas do frontend para essas rotas.
+- **Hospedagem do backend trocada para o Render** (2026-09-29). O Google Cloud exigiu depósito de R$ 150 para ativar o faturamento, o que derrubou a premissa de camada gratuita. Região `virginia`, do lado do banco. Runbook completo, comparativo das seis opções e o que se perde (o serviço dorme após 15 min ocioso): `DEPLOY.md`. Publicado em 2026-09-30 (ver o item da API acima).
+- **Dados fictícios no banco** (2026-09-29): `python -m seeds.dados_ficticios`, de `backend/`. 8 usuários (os quatro papéis, um desativado), 24 projetos, 19 ciclos com renovação encadeada, 25 dias de atividade, tudo auditado. Catálogo em `seeds/dados.py`; é idempotente e *declarativo* — rodar de novo devolve o ambiente ao estado do catálogo, inclusive depois de um `--desativar`. Recusa banco remoto sem `--confirmar-remoto`, recusa `production` sempre, e a senha das contas é sorteada por execução.
 - **Toda escrita relevante gera auditoria na mesma transação** — `registrar()` recebe a `Session` do request e ninguém commita dentro de serviço.
 - **Nada de dado real de criança em dev ou teste.** Só dados fictícios.
 - Em `app/services/usuarios.py`, a trava de admins vem **antes de qualquer lock de linha**. Quebrar essa ordem traz de volta um deadlock que já aconteceu.
@@ -111,11 +142,15 @@ Primeiro admin, quando for usar de verdade:
 
 ## O que está pronto
 
-Nada de código: só `frontend/src/.gitkeep`. O que já está **decidido** (e não é para rediscutir sem PR em `PADROES_TECNICOS.md` §1):
+**O esqueleto está no ar** (2026-09-27), com `npm run lint`, `npm test` e `npm run build` os três limpos. Em `frontend/` já existe: Vite + TS + Tailwind configurados, os **tokens da identidade visual MDCA 1.0** transcritos do protótipo do financeiro, roteamento com rota protegida, `Context` de sessão, cliente HTTP com Bearer/envelope de erro/401, a **tela de login** e três testes de exemplo.
+
+Não existe nenhuma tela de domínio, nenhum componente reutilizável e nenhum layout — é o que a trilha vai construir. **Comece por [`GUIA_FRONTEND.md`](./GUIA_FRONTEND.md)**: estrutura de pastas, passo a passo de tela nova com exemplo completo e as regras de segurança do cliente.
+
+Stack decidida (não é para rediscutir sem PR em `PADROES_TECNICOS.md` §1):
 
 | Camada | Escolha |
 |---|---|
-| Framework | React 18 + TypeScript |
+| Framework | React 19 + TypeScript |
 | Build | Vite (saída `dist/`, que é o que o Cloudflare Pages publica) |
 | Roteamento | React Router |
 | Dados do servidor | TanStack Query |
@@ -129,31 +164,34 @@ Estrutura de pastas combinada, para seis pessoas não inventarem seis convençõ
 
 ```
 frontend/src/
-  api/          # cliente HTTP + hooks do TanStack Query, um arquivo por recurso
+  api/          # cliente HTTP (cliente.ts) + hooks do TanStack Query, um por recurso
+  auth/         # sessão, papéis, rota protegida — único estado global
   components/   # reutilizáveis, sem lógica de negócio
   pages/        # uma pasta por tela
   hooks/        # compartilhados, que não são de API
   types/        # tipos espelhando os schemas do backend
+  testes/       # setup e helper renderizar()
 ```
 
 ## O que dá para fazer já, sem esperar o backend
 
 As rotas não existem, mas o **contrato delas existe** (`PADROES_TECNICOS.md` §2) e as telas estão descritas nas specs. Dá para começar por:
 
-1. **Subir o projeto**: Vite + TypeScript + Tailwind + ESLint/Prettier, com a estrutura de pastas acima e o build passando.
-2. **Casca da aplicação**: layout, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`).
-3. **Cliente HTTP** em `api/`: header `Authorization: Bearer <token>`, tratamento do envelope de erro e da paginação (`?pagina=&tamanho=` e `{ itens, total, pagina, tamanho }`), datas em UTC convertidas só na exibição.
-4. **Tela de login e o `Context` de sessão**, contra um mock — o desenho do backend é token só com `sub` e `exp`, validade de 8 a 12 horas, sem refresh: expirou, login de novo.
-5. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
-6. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
+1. ~~Subir o projeto~~, ~~cliente HTTP~~, ~~tela de login e `Context` de sessão~~ — **feitos**, estão em `frontend/`.
+2. **Casca da aplicação**: layout, sidebar/topbar, navegação, estados de carregando, vazio e erro — o erro no formato do envelope (`{ "erro": { "codigo", "mensagem", "detalhes" } }`). Referência visual no protótipo do financeiro; ver `GUIA_FRONTEND.md` §5 para o que pode e o que não pode ser portado dele.
+3. **Ligar a tela de login na API de verdade** — ela já chama `POST /api/v1/auth/login` e `GET /api/v1/auth/eu`, que agora existem. Basta apontar `VITE_API_URL` para o backend local (`http://localhost:8000/api/v1`) e entrar com uma conta do seed.
+4. **Portar os primitivos** do protótipo (`Button`, `Field`, `Card`, `Tag`, depois `Modal`, `Toast`, e por último o `DataTable`), um por PR, convertidos para TS e sem dado nem regra embutidos.
+4. **Telas da spec 001** (usuários e papéis) e **da spec 002** (projetos, ciclos e a grade de dias), contra mock, seguindo os critérios de aceite das specs.
+5. **Tipos em `types/`** espelhando o que as specs descrevem, para a integração depois ser troca de mock por chamada real.
 
 ## O que não fazer
 
+- **Não crie lista de dados dentro da tela.** O banco de desenvolvimento já tem dados fictícios (ver a trilha backend). Falta um caso para testar? Acrescente em `backend/seeds/dados.py` e rode o seed — não num `const` do componente.
 - **Não invente endpoint.** Se a tela precisa de algo que a spec não descreve, isso é pergunta em aberto na spec, não uma rota combinada por fora.
 - **Não trate esconder botão como permissão.** A checagem vale no backend; o frontend esconde por conveniência, e a tela precisa lidar com `403` mesmo assim.
 - **Não use `DELETE`**: criança, família e pessoal nunca são excluídos (RN01/RN13), projeto também não. Desativar é `PATCH` de status.
 - **Não logue dado pessoal** no console nem em serviço de erro — vale a mesma regra do backend (constituição §1).
-- **Não guarde o token onde qualquer script leia.** A decisão de onde guardar (memória, cookie) ainda não foi tomada: é conversa com a trilha backend quando a rota de login existir, e vira registro em `PADROES_TECNICOS.md`.
+- **Não guarde o token onde qualquer script leia.** Decidido em 2026-09-27: o token fica **só em memória**, e o ESLint barra `localStorage`/`sessionStorage`. Recarregar a página exige login de novo — é intencional, e muda quando o backend oferecer cookie `httpOnly` de refresh. Ver `frontend/CLAUDE.md`, "Sessão e token".
 
 ## Telas que as specs já descrevem
 

@@ -209,25 +209,29 @@ A stack foi **definida pela turma** seguindo o guia do Prof. Filipo Novo Mór ("
 | Camada | Tecnologia | Hospedagem |
 |---|---|---|
 | Frontend | Aplicação web (build estático) | Cloudflare Pages |
-| Backend | Python + FastAPI | Google Cloud Run |
+| Backend | Python + FastAPI | **Render** (Web Service) |
 | Banco | PostgreSQL | Supabase |
 | Arquivos | Object storage S3-compatible | Cloudflare R2 |
 | Código | Git | GitHub |
 
 Todos os serviços têm camada gratuita permanente.
 
-> **Região: North Virginia para tudo** — Supabase `us-east-1`, Cloud Run `us-east4`, R2 `enam` —, decidida em 2026-09-15 e acompanhada pelo time do financeiro. Motivo, medição de latência e quando reabrir a decisão: `docs/PADROES_TECNICOS.md` §1.
+> **Região: North Virginia para tudo** — Supabase `us-east-1`, Render `virginia`, R2 `enam` —, decidida em 2026-09-15 e acompanhada pelo time do financeiro. Motivo, medição de latência e quando reabrir a decisão: `docs/PADROES_TECNICOS.md` §1.
+>
+> **O backend saiu do Google Cloud Run para o Render em 2026-09-29.** Não foi preferência técnica: ativar a conta de faturamento do Google exigiu um depósito de R$ 150, reembolsável só no encerramento da conta — o que derruba a premissa "todos os serviços têm camada gratuita permanente" que sustentava a escolha. O Render não pede cartão e suspende em vez de cobrar. Comparativo das seis opções verificadas, e o que se perde (o serviço dorme após 15 min), em `docs/DEPLOY.md`.
 
-> **O banco Postgres (Supabase) é compartilhado com o módulo financeiro** — um projeto Supabase só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Cloud Run próprio) — só o banco é a mesma instância.
+> **O banco Postgres (Supabase) é compartilhado com o módulo financeiro** — um projeto Supabase só, dois schemas (`pessoas` e `financeiro`), cada módulo dono do seu. Ver `../CONTRATO-PROJETO-CICLO.md` para a fronteira entre os dois. O backend deste módulo continua deployado à parte (Web Service próprio no Render, em workspace próprio) — só o banco é a mesma instância.
 
-> **A hospedagem dos dois módulos é diferente de propósito — isto não é inconsistência.** O documento de entrega E1 do time do financeiro (Bryan Melo, Gabriel Vieira, Guilherme Sanches, Pedro Munhoz) registra a hospedagem deles como **Render ou Railway**, e o backend como **Python (Django ou FastAPI)**, ainda em aberto do lado deles. A tabela acima vale para **este** módulo. As duas escolhas convivem porque o único recurso compartilhado é o banco — cada módulo faz o próprio deploy, com a própria stack, como o `CLAUDE.md` da raiz já estabelece ("cada módulo decide sua própria stack técnica"). Registrado aqui porque quem ler os dois documentos vai estranhar a diferença e tentar "corrigir" um dos lados.
+> **Os dois módulos no Render, em workspaces separados (decidido em 2026-09-29, pendente de confirmação do time do financeiro).** Cada time cria o próprio workspace e o próprio Web Service. O motivo principal é segredo: quem tem acesso a um workspace lê as variáveis de ambiente de todos os serviços dele, inclusive `DATABASE_URL` e `JWT_SECRET` do outro módulo. Somam-se os 500 minutos de build e os 5 GB de banda por mês, que são por workspace e são consumidos mesmo com o serviço dormindo. Isso é o oposto do que faria sentido no Google Cloud (projeto compartilhado), e por isso está escrito. **Não** é um backend só para os dois módulos: isso exigiria credencial de banco com acesso aos dois schemas e anularia a separação de privilégio por coluna das migrations 0002 e 0006. O que continua compartilhado é só o banco. **Pela regra do monorepo, esta mudança precisa de PR revisado por alguém de cada time.**
+>
+> **A hospedagem dos dois módulos era diferente de propósito — isto não era inconsistência.** O documento de entrega E1 do time do financeiro (Bryan Melo, Gabriel Vieira, Guilherme Sanches, Pedro Munhoz) registra a hospedagem deles como **Render ou Railway**, e o backend como **Python (Django ou FastAPI)**, ainda em aberto do lado deles. A tabela acima vale para **este** módulo. As duas escolhas convivem porque o único recurso compartilhado é o banco — cada módulo faz o próprio deploy, com a própria stack, como o `CLAUDE.md` da raiz já estabelece ("cada módulo decide sua própria stack técnica"). Registrado aqui porque quem ler os dois documentos vai estranhar a diferença e tentar "corrigir" um dos lados.
 >
 > O que os dois documentos **concordam**, e que vale conferir se algum dia mudar: Postgres gerenciado no mesmo projeto Supabase; storage em Cloudflare R2 (ou S3 compatível); RBAC por papel; e log de auditoria imutável (a US-20 deles diz "logs não podem ser editados ou apagados", que é a nossa RN14 pelo outro lado). O documento deles também cita **backups automáticos diários do banco** — mas o plano Free do Supabase **não faz backup nenhum** (verificado em 2026-09-15), então isso não existe hoje para nenhum dos dois módulos. O lado de pessoas tem plano próprio para o schema `pessoas` (ver §15 e `docs/BACKUP.md`).
 
 ### 8.1. O que herdar do guia
 
-- A topologia inteira (Pages + Cloud Run + Supabase + R2)
-- Deploy do backend via `gcloud run deploy --source .` (buildpacks, sem Dockerfile)
+- A topologia geral (frontend estático + backend gerenciado + Postgres gerenciado + object storage), com o backend no Render em vez do Cloud Run — ver `docs/DEPLOY.md`
+- Deploy sem Dockerfile: o Render detecta Python e usa `pip install -r requirements.txt` + comando de início configurado
 - Frontend publicado automaticamente a cada push na `main`
 - Configuração exclusivamente por variável de ambiente
 - `.gitignore` cobrindo `.env` e `env-vars.yaml`
@@ -251,8 +255,8 @@ O Cloudflare Pages suporta build. Basta preencher *Build command* e *Build outpu
 | Ambiente | Onde | Dados |
 |---|---|---|
 | Local | `../docker-compose.yml` (raiz do monorepo) com Postgres único, schemas `pessoas`+`financeiro` | Fictícios (seed) |
-| Staging | Cloud Run + Supabase (branch/projeto separado) | Fictícios |
-| Produção | Cloud Run + Supabase | Reais, só após entrega |
+| Staging | Render + Supabase (serviço/branch separado) | Fictícios |
+| Produção | Render + Supabase | Reais, só após entrega |
 
 **Ninguém desenvolve apontando para o banco de staging/produção.** ("Compartilhado" aqui é sobre dev vs. staging/prod — não confundir com o compartilhamento schema-a-schema com o financeiro, que é o modelo normal em todo ambiente.)
 

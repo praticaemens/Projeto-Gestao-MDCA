@@ -1,0 +1,78 @@
+graph TD
+    %% Styling Classes
+    classDef done fill:#d4edda,stroke:#28a745,stroke-width:2px,color:#155724;
+    classDef inprog fill:#d1ecf1,stroke:#17a2b8,stroke-width:2px,color:#0c5460;
+    classDef pending fill:#fff3cd,stroke:#ffc107,stroke-width:2px,color:#856404;
+    classDef root fill:#e2e3e5,stroke:#383d41,stroke-width:2px,font-weight:bold;
+    classDef branch fill:#edf2f7,stroke:#4a5568,stroke-width:1.5px,font-weight:600;
+
+    Root("MDCA Platform WBS"):::root
+
+    %% 1. Governance & Specifications
+    Root --> M1("1. Governance & Specs"):::branch
+    M1 --> US1_1["[x] US 1.1 Source of Truth & Spec Baseline"]:::done
+    M1 --> US1_2["[x] US 1.2 Personas & Core Acceptance Criteria"]:::done
+    M1 --> US1_3["[/] US 1.3 Technical Planning & Domain Specs"]:::inprog
+
+    %% 2. Engineering Foundation
+    Root --> M2("2. Engineering Foundation"):::branch
+    M2 --> US2_1["[x] US 2.1 Repos, Environment & Git Hooks"]:::done
+    M2 --> US2_2["[x] US 2.2 FastAPI Modular Monolith Architecture"]:::done
+    M2 --> US2_3["[/] US 2.3 PostgreSQL, Supabase & Multi-Schema Migrations"]:::inprog
+    M2 --> US2_4["[/] US 2.4 React + Vite UI Shell & Frontend Foundation"]:::inprog
+    M2 --> US2_5["[ ] US 2.5 CI Pipelines & Automated GitHub Workflows"]:::pending
+
+    %% 3. Identity, Access & Audit
+    Root --> M3("3. Identity, Access & Audit"):::branch
+    M3 --> US3_1["[x] US 3.1 JWT Authentication & Protected Routes"]:::done
+    M3 --> US3_2["[/] US 3.2 Role-Based Access Control RBAC"]:::inprog
+    M3 --> US3_3["[/] US 3.3 System Audit Logging Engine"]:::inprog
+
+    %% 4. People Module
+    Root --> M4("4. People Module"):::branch
+    M4 --> US4_1["[ ] US 4.1 Beneficiary & Participant Records"]:::pending
+    M4 --> US4_2["[x] US 4.2 Projects & Activity Cycles Model"]:::done
+    M4 --> US4_3["[ ] US 4.3 Psychology Confidential Case Files"]:::pending
+    M4 --> US4_4["[x] US 4.4 People UI Screens & Component Tests"]:::done
+
+    %% 5. Financial Management - Expenses & Budgets (E1 US 1-5)
+    Root --> M5("5. Financials: Expenses & Budgets"):::branch
+    M5 --> US5_0["[/] US 5.0 Finance API Engine & Contract Routers"]:::inprog
+    M5 --> US5_1["[ ] US 5.1 Expense Entry & Receipt Attachment (E1: US 1)"]:::pending
+    M5 --> US5_2["[ ] US 5.2 Expense Editing, Deletion & Audit Tracing (E1: US 2)"]:::pending
+    M5 --> US5_3["[ ] US 5.3 Project Budget Allocation & Limit Alerts (E1: US 3, US 4)"]:::pending
+    M5 --> US5_4["[ ] US 5.4 Expense Categorization & Grouping (E1: US 5)"]:::pending
+
+    %% 6. Inventory & Asset Accounting (E1 US 7-12)
+    Root --> M6("6. Inventory & Assets"):::branch
+    M6 --> US6_1["[ ] US 6.1 Item Catalog & Acquisition Entry (E1: US 7, US 8)"]:::pending
+    M6 --> US6_2["[ ] US 6.2 Item Write-off & Disposal History (E1: US 9)"]:::pending
+    M6 --> US6_3["[ ] US 6.3 Invoice & Receipt Traceability Linking (E1: US 10)"]:::pending
+    M6 --> US6_4["[ ] US 6.4 Automatic Total Asset Value Calculation (E1: US 11)"]:::pending
+    M6 --> US6_5["[ ] US 6.5 Physical Asset Registration & Depreciation (E1: US 12)"]:::pending
+
+    %% 7. Revenue, Donations & Public Transparency (E1 US 14, 15)
+    Root --> M7("7. Donations & Transparency"):::branch
+    M7 --> US7_1["[ ] US 7.1 Monetary Donation Ledger & Reconciliation (E1: US 14)"]:::pending
+    M7 --> US7_2["[ ] US 7.2 Public Transparency Panel & Web Portal (E1: US 15)"]:::pending
+
+    %% 8. Administration & Configuration (E1 US 19-21)
+    Root --> M8("8. Administration & Config"):::branch
+    M8 --> US8_1["[/] US 8.1 User Provisioning & Financial Role Assignment (E1: US 19)"]:::inprog
+    M8 --> US8_2["[ ] US 8.2 Category Management & Soft-Delete Policies (E1: US 21)"]:::pending
+    M8 --> US8_3["[/] US 8.3 Security Monitoring & Audit Trail Views (E1: US 20)"]:::inprog
+
+    %% 9. Reports & Document Engine (E1 US 6, 13, 16, 17, 18)
+    Root --> M9("9. Reports & Documents"):::branch
+    M9 --> US9_1["[ ] US 9.1 PDF & Spreadsheet Report Generation (E1: US 13, US 17)"]:::pending
+    M9 --> US9_2["[ ] US 9.2 Financial Dashboard & Comparative Charts (E1: US 6, US 16, US 18)"]:::pending
+
+    %% 10. QA & Cross-Module Integration
+    Root --> M10("10. QA & Verification"):::branch
+    M10 --> US10_1["[/] US 10.1 Cross-Module Contract Integration Tests"]:::inprog
+    M10 --> US10_2["[/] US 10.2 Security Hardening & Secret Scanning"]:::inprog
+
+    %% 11. Deployment & Handoff
+    Root --> M11("11. Delivery & Release"):::branch
+    M11 --> US11_1["[/] US 11.1 Staging Environment Deployment & Data Seeding"]:::inprog
+    M11 --> US11_2["[ ] US 11.2 Production Release & Stakeholder Demo"]:::pending

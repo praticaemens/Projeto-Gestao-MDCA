@@ -2,6 +2,18 @@
 .env
 .env.*
 !.env.example
+# Exceção deliberada: configuração de build do frontend, só com variáveis
+# VITE_* e só com valor público (a URL da API). Ver o cabeçalho do arquivo.
+# Uma linha por arquivo, nominal — nunca um padrão amplo tipo
+# `!*.env.production`, que abriria a porta para qualquer pasta futura.
+!pessoas/frontend/.env.production
+!mdca-telas/.env.production
+# Caminho do Windows que virou nome de arquivo. Foi assim que dois dumps do
+# .env entraram no repositorio em 2026-09-22: um `> C:\Programas\...` no bash
+# criou `C:Programas` no diretorio corrente, e um `git add -A` o varreu.
+C:*
+*:*
+
 env-vars.yaml
 *.pem
 *.key
@@ -21,6 +33,7 @@ node_modules/
 dist/
 build/
 .vite/
+*.tsbuildinfo
 
 # Bancos e dumps locais — NÃO usar `*.sql` aqui: isso bloqueava
 # infra/postgres-init/01-schemas.sql (script de setup versionado, não dump)
@@ -30,6 +43,12 @@ build/
 dump.sql
 backup*.sql
 pgdata/
+
+# Protótipo de telas do time do financeiro, clonado para consulta
+# (github.com/GabrielVieira005/MDCA). É referência visual, não código deste
+# repositório — ver pessoas/docs/GUIA_FRONTEND.md §5. Sem esta linha, um
+# `git add -A` distraído comita o protótipo inteiro, com as senhas de teste.
+MDCA/
 
 # Editores e SO
 .vscode/

@@ -12,6 +12,7 @@ Historico curto, porque as duas decisoes abaixo parecem exageradas sem ele:
   caracteres invisiveis e corrida perdida: o e-mail passou a ser ASCII.
 """
 
+import secrets
 import unicodedata
 
 from email_validator import EmailNotValidError, validate_email
@@ -32,6 +33,26 @@ class EmailInvalido(ValueError):
 
 class SenhaInvalida(ValueError):
     """Mensagem segura para mostrar a quem digitou — nunca contem a senha."""
+
+
+def _gerar_hash_dummy() -> str:
+    """Hash descartavel usado quando o e-mail do login nao existe.
+
+    Mitigacao de timing attack (plano.md 001 secao 4): sem isto, um e-mail
+    inexistente responde em microssegundos e um existente paga as dezenas ou
+    centenas de milissegundos do bcrypt — da para descobrir quem trabalha na
+    ONG so cronometrando, mesmo com a mensagem de erro identica.
+
+    Gerado com `hash_senha`, e nao com um custo menor: um dummy mais barato
+    que o real reabre a mesma distincao por tempo, so que mais sutil. A senha
+    de origem e aleatoria e jogada fora — ninguem consegue logar com ela.
+    """
+    return _contexto_senha.hash(secrets.token_urlsafe(32))
+
+
+# Calculado uma vez na importacao do modulo (custa um bcrypt no startup, nao
+# um por requisicao).
+HASH_DUMMY = _gerar_hash_dummy()
 
 
 def normalizar_email(email: str) -> str:

@@ -1,0 +1,14 @@
+/* =====================================================================
+   Design system da MDCA — os três arquivos abaixo vieram sem alteração
+   do protótipo mantido pelo time do financeiro
+   (github.com/GabrielVieira005/MDCA, src/design-system e src/shell),
+   que é onde a identidade visual v1.0 é mantida.
+
+   NÃO edite estes arquivos aqui. Mudança de identidade visual é PR lá,
+   e depois um `cp` para cá — assim os dois portais continuam iguais.
+   O que é só nosso vai depois do import, no fim deste arquivo.
+   ===================================================================== */
+@import "./estilos/tokens.css";
+@import "./estilos/componentes.css";
+@import "./estilos/shell.css";
+@import "./estilos/nosso.css";

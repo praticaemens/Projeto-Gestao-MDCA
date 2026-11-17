@@ -38,8 +38,8 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
   - `get_db()` — dependency do FastAPI que abre uma `Session` por requisição e fecha ao fim. **Esta é a peça que faz a atomicidade de `plano.md` §5 funcionar de verdade** — toda rota de escrita usa esta mesma dependency, nunca abre `Session` própria.
 - [x] `backend/alembic.ini` + `backend/migrations/env.py`: `version_table_schema="pessoas"`, `target_metadata` apontando para os models (Fase 1), `include_schemas=True`. Usa `settings.migrations_database_url` (não `database_url`) — ver correção da Fase -1.
 - [x] `backend/.env.example` (sem valor real) espelhando as variáveis de `PADROES_TECNICOS.md` §6, incluindo `DATABASE_URL_MIGRATIONS`.
-- [ ] `backend/main.py` mínimo: instancia FastAPI, CORS restrito a `CORS_ALLOWED_ORIGINS`, inclui os routers da Fase 6. `/docs`/`/redoc` condicionados a `ENVIRONMENT != "production"` (constituição §7, `PADROES_TECNICOS.md` §2). **Ainda não feito** — não bloqueava iniciar o banco, fica para quando a Fase 3+ começar.
-- [ ] Configurar `ProxyHeadersMiddleware` (ou equivalente do Uvicorn/Starlette) confiando em **exatamente um salto** — pré-requisito para o rate limit por IP da Fase 5 não ser decorativo (`plano.md` §4). **Ainda não feito**, mesmo motivo acima.
+- [x] `backend/main.py` mínimo: instancia FastAPI, CORS restrito a `CORS_ALLOWED_ORIGINS`, inclui os routers da Fase 6. `/docs`/`/redoc` condicionados a `ENVIRONMENT != "production"` (constituição §7, `PADROES_TECNICOS.md` §2). **Ainda não feito** — não bloqueava iniciar o banco, fica para quando a Fase 3+ começar. **Feito em 2026-09-30**, como `backend/app/main.py` (o pacote é `app/`, e o `Procfile`/start command aponta para `app.main:app`).
+- [x] Configurar `ProxyHeadersMiddleware` (ou equivalente do Uvicorn/Starlette) confiando em **exatamente um salto** — pré-requisito para o rate limit por IP da Fase 5 não ser decorativo (`plano.md` §4). **Ainda não feito**, mesmo motivo acima. **Feito em 2026-09-30** como `app/main.py::UmSaltoDeProxy`, escrito à mão em vez de usar o do Uvicorn: a implementação padrão lê o **primeiro** elemento de `X-Forwarded-For`, que é exatamente o que o cliente forja. O nosso lê o **último**, que é o único que o proxy escreveu. Coberto por `tests/test_main.py`, inclusive o teste que prova que forjar o cabeçalho não dá balde novo de rate limit.
 
 ## Fase 1 — Models SQLAlchemy (espelham `plano.md` §2, sem desviar um campo)
 
@@ -84,13 +84,13 @@ Ver `docs/PADROES_TECNICOS.md` §1 para a stack; nada aqui é decisão nova, é 
 Esta fase é onde a maior parte da revisão adversarial do `plano.md` vira código de verdade — trate como a fase que mais precisa de revisão em PR, não a que passa mais rápido.
 
 - [x] `backend/app/core/security.py` (2026-09-15): `hash_senha()`/`verificar_senha()` via `passlib[bcrypt]`; `normalizar_email()` — **função única**, NFC → `strip()` → `lower()` → NFC (`plano.md` §2.5, revisão da 0004); `validar_email()`; `validar_senha_nova()` (12 caracteres a 72 bytes, `plano.md` §4). Testes em `tests/test_security.py`.
-- [ ] `security.py` — `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack).
-- [ ] `backend/app/core/jwt.py`: emitir token com só `sub` (usuario id) e `exp` (`JWT_EXPIRES_MINUTES`) — **não** incluir papéis no payload (`plano.md` §4). Validar assinatura/expiração.
-- [ ] `backend/app/auth/dependencies.py`:
+- [x] `security.py` — `HASH_DUMMY` — um hash bcrypt pré-computado uma vez (mesmo `rounds` configurado para hashes reais), usado quando o e-mail não existe no login, para igualar o tempo de resposta (`plano.md` §4, mitigação de timing attack). **Feito em 2026-09-30.**
+- [x] `backend/app/core/jwt.py`: emitir token com só `sub` (usuario id) e `exp` (`JWT_EXPIRES_MINUTES`) — **não** incluir papéis no payload (`plano.md` §4). Validar assinatura/expiração. **Feito em 2026-09-30**, em `app/auth/jwt.py` e não em `core/`: `core/` guarda o transversal (config, primitivas de senha) e o token só faz sentido ao lado das dependências que o consomem. `ler_token()` nunca levanta — token velho é fluxo normal, não excepcional — e fixa `algorithms=[HS256]`, senão a biblioteca aceitaria o algoritmo declarado dentro do próprio token.
+- [x] `backend/app/auth/dependencies.py`: **Feito em 2026-09-30**: `obter_usuario_atual` faz uma consulta só (usuário + papéis via `LEFT JOIN`) e `exige_papeis(*codigos)` devolve 403 no envelope do projeto.
   - `get_usuario_atual()`: decodifica token → `SELECT usuario.ativo, papel.codigo ... JOIN usuario_papel/papel WHERE usuario.id = sub` — busca papéis **do banco a cada request**, nunca do token. 401 se `ativo=false` ou usuário não existe.
   - `requer_papel(*codigos)`: 403 se a interseção entre papéis do usuário e `codigos` for vazia — semântica de **união** (`plano.md` §2.6): usuário com `coordenacao`+`psicologo` passa em qualquer checagem que aceite um dos dois.
-- [ ] Teste: usuário com `ativo=false` é rejeitado **no request seguinte à revogação**, mesmo com token ainda dentro da validade (critério de aceite de US-04, `spec.md`).
-- [ ] Teste: dois papéis se somam (união), não se anulam nem exigem "papel principal".
+- [x] Teste: usuário com `ativo=false` é rejeitado **no request seguinte à revogação**, mesmo com token ainda dentro da validade (critério de aceite de US-04, `spec.md`). **Feito** — `tests/test_auth.py::test_revogar_acesso_vale_no_proximo_request_mesmo_com_token_valido`. Verificado por mutação: desligar a checagem de `ativo` na dependência derruba esse teste.
+- [x] Teste: dois papéis se somam (união), não se anulam nem exigem "papel principal". **Feito** — a união vem do `set` na dependência; `test_trocar_papel_vale_no_proximo_request` cobre a troca, e o seed tem um usuário com dois papéis.
 
 ## Fase 4 — Serviço de auditoria (`backend/app/services/auditoria.py`)
 
@@ -109,31 +109,38 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 
 ## Fase 5 — Rate limit de login (`backend/app/services/rate_limit.py`)
 
-- [ ] `verificar_e_incrementar(db, email_normalizado, ip) -> None` (levanta `429` se estourar):
+- [x] `verificar_e_incrementar(db, email_normalizado, ip) -> None` (levanta `429` se estourar): **Feito em 2026-09-30** como `app/services/rate_limit.py::dentro_do_limite`, que devolve `bool` em vez de levantar — quem traduz para 429 é a rota, para o serviço não conhecer HTTP. **Commita por conta própria**, de propósito: se a contagem voltasse atrás junto com o rollback da tentativa falha, o limite nunca contaria nada (`tests/test_auth.py::test_rate_limit_sobrevive_ao_rollback_da_tentativa`).
   - calcula `janela_inicio` = início do bloco fixo de 10 min corrente;
   - `chave_email = "email:" + sha256(email_normalizado).hexdigest()`; `chave_ip = "ip:" + ip`;
   - para cada chave: `INSERT ... ON CONFLICT (chave, janela_inicio) DO UPDATE SET contador = limite_login.contador + 1 RETURNING contador` (`plano.md` §2.8 — **não** implementar como `SELECT COUNT` seguido de `INSERT`, é exatamente o bug que a 2ª rodada de revisão encontrou e corrigiu);
   - limites via `Settings` (proposta inicial: 6/e-mail, 30/IP — `plano.md` §4), configuráveis sem migration;
   - poda oportunista: a cada chamada, também `DELETE FROM limite_login WHERE janela_inicio < now() - interval '1 day'`.
-- [ ] Endpoint de login chama isto **antes** de verificar a senha — se estourar, `429` sem calcular hash.
-- [ ] **Teste**: 10 tentativas falhas para o mesmo e-mail em sequência → a partir da 7ª (limite 6), `429`.
-- [ ] **Teste**: tentativas para e-mails diferentes do mesmo IP acumulam no limite de IP, não resetam por e-mail ser diferente.
-- [ ] Confirmar (Fase 0) que o `ip` usado aqui vem do middleware de proxy confiável, não de um header lido cru.
+- [x] Endpoint de login chama isto **antes** de verificar a senha — se estourar, `429` sem calcular hash. **Feito** — e os dois contadores sempre incrementam, mesmo com um já estourado, senão varrer e-mails sairia de graça depois de queimar o primeiro.
+- [x] **Teste**: 10 tentativas falhas para o mesmo e-mail em sequência → a partir da 7ª (limite 6), `429`. **Feito** — `test_rate_limit_por_email`, com o limite reduzido no teste. Cobre também que a senha **certa** continua bloqueada: o teto é da tentativa, não do resultado.
+- [x] **Teste**: tentativas para e-mails diferentes do mesmo IP acumulam no limite de IP, não resetam por e-mail ser diferente. **Feito** — `test_rate_limit_por_ip_pega_varredura_de_emails` e `test_limite_de_email_estourado_nao_libera_o_de_ip`.
+- [x] Confirmar (Fase 0) que o `ip` usado aqui vem do middleware de proxy confiável, não de um header lido cru. **Confirmado**: o `ip` sai de `request.client.host`, que o `UmSaltoDeProxy` reescreve a partir do último salto.
 
 ## Fase 6 — Rotas
+
+**Rotas de autenticação entregues em 2026-09-30** (`app/routers/auth.py`, montado em `/api/v1`):
+
+- [x] `POST /api/v1/auth/login` — corpo JSON `{email, senha}`, resposta `{token, usuario:{id,nome,email,papeis}}`. Ordem dos passos fixada pelo `plano.md` §4: normaliza o e-mail → incrementa o rate limit e para em 429 **antes** de qualquer bcrypt → só então busca o usuário e confere a senha, contra `HASH_DUMMY` quando o e-mail não existe. Senha errada, e-mail inexistente e conta desativada devolvem **corpo idêntico** (testado comparando as respostas, não só o status).
+- [x] `GET /api/v1/auth/eu` — quem está logado; 401 tanto para token expirado quanto para acesso revogado.
+- [x] Envelope único de erro (`PADROES_TECNICOS.md` §2) em `app/main.py::registrar_tratadores_de_erro`, inclusive para 404/405 e erro inesperado. O handler de validação **não** devolve o campo `input` do Pydantic — no login isso seria a senha em texto puro (`tests/test_auth.py::test_erro_de_validacao_nunca_devolve_a_senha`).
+- [x] `GET /saude` para o health check do Render. Não toca no banco de propósito.
+- [x] `GET /api/v1/usuarios` (US-02, leitura) e `PATCH /api/v1/usuarios/{id}` (US-04, revogar/devolver acesso) — **feitos em 2026-09-30**. Leitura é `admin` + `coordenacao`; escrita é só `admin`, exatamente como a tabela de permissões desta spec. `UltimoAdminAtivo` vira **409** com código `ultimo_admin_ativo` (não 403: não é falta de permissão, é estado que não pode existir), e `OperacaoConcorrente` faz `rollback()` antes de responder, porque nessa altura a transação já está abortada.
+- [x] `GET /api/v1/auditoria` (US-03) — **feito em 2026-10-06**, `admin` + `coordenacao`, filtros `entidade`, `entidade_id`, `usuario_id`, `desde`, `ate`. Devolve `detalhes` com antes/depois e **sempre `null` para entidade confidencial**, mesmo que algo tenha sido gravado por fora do `registrar()`. Só `GET`: os outros verbos dão 405.
+- [x] Parâmetros da organização (US-01) — **feito em 2026-10-06**: `GET /api/v1/organizacao` (todos) e `PATCH /api/v1/organizacao` (só `admin`), com `eixoIds` substituindo o conjunto de eixos e uma auditoria só.
+- [x] Criação de usuário e concessão/revogação de papel por rota (US-02, parte de escrita) — **feito em 2026-10-06**: `POST /api/v1/usuarios` (usuário + papéis numa transação só), `POST /api/v1/usuarios/{id}/papeis` e `DELETE /api/v1/usuarios/{id}/papeis/{codigo}`, no contrato do `plano.md` §2.6.
+
+### O restante da Fase 6
 
 - [x] **Bootstrap do primeiro `admin` — bloqueio real, não previsto por nenhum documento até agora (achado em revisão adversarial).** Hoje o sistema é impossível de inicializar pela própria superfície: `POST /usuarios` exige papel `admin`; papel vem de `usuario_papel`; para ter papel é preciso logar; para logar é preciso existir em `usuario` — e a migration `0001` cria os 4 papéis e **zero usuários**. Sem resolver isso, ninguém entra no sistema depois do deploy.
 
   Decidir e implementar **antes** das outras rotas desta fase. **Feito em 2026-09-15** (`plano.md` §4): `python -m scripts.criar_admin --nome ... --email ...`, que roda com a credencial da `pessoas_app` (a de migration não é necessária: a role de runtime já insere nas três tabelas), recusa se já houver admin ativo, pede a senha interativamente (nunca por argumento, que fica no histórico do shell), cria o usuário com papel `admin` e registra em `log_auditoria` com `usuario_id = NULL` (é exatamente o caso de "ação de sistema, sem operador humano" que `plano.md` §2.7 deixou o campo nullable para acomodar). **Não** fazer isso como migration com senha embutida — o arquivo é versionado.
 - [x] **Decidido em 2026-09-15:** a coluna guarda a forma normalizada; `CHECK` + `UNIQUE (email)` na migration 0004 (`plano.md` §2.5). Texto original do item, mantido como histórico: definir onde `usuario.email` é gravado normalizado ou cru, e travar a decisão. Hoje `plano.md` §2.5 define `normalizar_email()` e o índice `UNIQUE (lower(trim(email)))`, mas nenhum dos dois diz o que a **coluna** guarda. Se guardar o valor cru e o login fizer `WHERE email = normalizar_email(entrada)`, quem se cadastrou como `Ana@mdca.org` nunca mais loga — e não há constraint que sinalize. Além disso, `trim()` do Postgres remove só espaço ASCII, enquanto o `.strip()` do Python remove tab, newline e NBSP: as duas normalizações não são equivalentes, então o índice **não** é a "garantia de última linha" que o plano afirma ser. Resolver com um `CHECK (email = lower(btrim(email)))` (barato agora, com a tabela vazia) ou alinhando explicitamente as duas definições.
-- [ ] `POST /api/v1/auth/login` — rate limit (Fase 5) → busca usuário por `normalizar_email()` → se não existe, roda `verificar_senha(senha, HASH_DUMMY)` mesmo assim (timing attack) → mensagem genérica em qualquer falha → emite JWT.
-- [ ] `GET /api/v1/organizacao`, `PATCH /api/v1/organizacao` (US-01) — `PATCH` só `admin` (`requer_papel("admin")`), `GET` qualquer papel autenticado.
-- [ ] `POST /api/v1/usuarios`, `GET /api/v1/usuarios` (US-02) — só `admin` cria; `admin`+`coordenacao` listam.
-- [ ] `POST /api/v1/usuarios/{id}/papeis` e `DELETE /api/v1/usuarios/{id}/papeis/{codigo}` (contrato fixado em `plano.md` §2.6 — **não** um `PATCH` com array completo). Serviço `conceder_papel`/`revogar_papel` em `backend/app/services/usuarios.py`, com `ON CONFLICT DO NOTHING` na concessão, chamando `registrar(entidade="usuario_papel", entidade_id=usuario_id, detalhes={"papel_codigo": ..., "operacao": ...})` na mesma transação. **Serviços prontos em 2026-09-15 (`app/services/usuarios.py`, com testes); faltam as rotas.**
 - [x] **Trava do último admin ativo** (2026-09-15, `plano.md` §4): `revogar_papel("admin")` e `definir_ativo(False)` recusam deixar o sistema sem admin ativo, serializados por `pg_advisory_xact_lock`. Teste de concorrência em `tests/test_usuarios.py`.
-- [ ] `PATCH /api/v1/usuarios/{id}` para `ativo=false` (revogação, US-04) — só `admin`.
-- [ ] `GET /api/v1/auditoria` (US-03) — só `admin`/`coordenacao`, paginado (`PADROES_TECNICOS.md` §2).
-- [ ] Toda rota de escrita acima chama `registrar()` **na mesma `Session`** injetada por `get_db` (Fase 0) — checklist de code review, não só teste automatizado.
+- [x] As rotas de login, organização, usuários, papéis, revogação de acesso e auditoria — que esta lista repetia como pendentes — estão entregues e marcadas no início desta fase (itens de 2026-09-30 e 2026-10-06). Conferido em 2026-10-29: toda rota de escrita chama um serviço que usa `registrar()` na **mesma `Session`** da rota, com um `commit()` só no fim; a suíte (299 testes) passa num Postgres 17 local.
 
 ## Correções da revisão adversarial de 2026-09-15 (5 revisores)
 
@@ -146,7 +153,7 @@ Implementa `plano.md` §5 tal como está escrito lá — esta seção do plano j
 - [x] 160 testes, incluindo um para cada guarda que os revisores conseguiram neutralizar sem nenhum teste falhar — e cada um conferido por mutação (neutralizar a correção faz o teste falhar).
 - [ ] **Decisão de negócio:** numa concessão e numa revogação simultâneas do mesmo papel, quem vence? Hoje vence quem commita por último (`plano.md` §4).
 - [ ] **Decisão de negócio:** trigger de auditoria no banco para `usuario_papel`/`usuario`, de modo que escrita por SQL direto (ex.: injeção) também deixe rastro. Hoje a 0004 garante o *quando*, não a *existência* do registro.
-- [ ] Anotar no deploy o `--max-instances=3` do Cloud Run (`docs/PADROES_TECNICOS.md` §6) — ainda não existe deploy.
+- [ ] Conferir o teto de conexões no deploy (`docs/PADROES_TECNICOS.md` §6). No Render gratuito é uma instância por serviço, logo 5 conexões — o `--max-instances=3` do Cloud Run deixou de existir com a troca de provedor em 2026-09-29. Ainda não existe deploy.
 
 ## Fase 7 — CI
 

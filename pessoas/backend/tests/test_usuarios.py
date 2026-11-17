@@ -532,7 +532,7 @@ def test_erro_de_banco_nao_carrega_senha_hash(db):
     with pytest.raises(IntegrityError) as erro:
         db.execute(
             text(
-                "INSERT INTO pessoas.usuario (nome, email, senha_hash) "
+                "INSERT INTO public.usuario (nome, email, senha_hash) "
                 "VALUES ('Ficticio', :email, :senha_hash)"
             ),
             {"email": "admin@exemplo.org", "senha_hash": "$2b$12$hash-ficticio"},
@@ -652,7 +652,7 @@ def test_teto_de_espera_vale_tambem_para_o_lock_de_linha(banco_limpo, monkeypatc
     try:
         # Segura o lock de linha de `usuario` pela FK, sem commitar.
         segurando.execute(
-            text("SELECT 1 FROM pessoas.usuario WHERE id = :id FOR NO KEY UPDATE"),
+            text("SELECT 1 FROM public.usuario WHERE id = :id FOR NO KEY UPDATE"),
             {"id": pessoa_id},
         )
         with SessionLocal() as tentando, pytest.raises(usuarios.OperacaoConcorrente):

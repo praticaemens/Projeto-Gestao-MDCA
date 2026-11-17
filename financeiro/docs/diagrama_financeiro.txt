@@ -1,0 +1,563 @@
+// ============================================================================
+// Sistema MDCA — Modelo de Dados Unificado em Schema Único (PostgreSQL 17 / Supabase)
+// Módulo de Gestão de Pessoas + Módulo Financeiro
+// ============================================================================
+// Decisões de Unificação (Zero Redundância de Tabelas):
+//  1. Schema único (`public` / padrão do Supabase): elimina a duplicação entre
+//     schemas e permite chaves estrangeiras (`FOREIGN KEY`) reais em todo o banco.
+//  2. Identidade e RBAC unificados:
+//     - Uma única tabela `usuario` para autenticação.
+//     - Uma única tabela `papel` contendo os papéis dos dois módulos:
+//       `admin`, `coordenacao`, `educador`, `psicologo`, `tesouraria`, `diretoria`.
+//     - Uma única tabela `usuario_papel` associando usuários aos seus papéis
+//       (elimina `financeiro.papeis`, `financeiro.usuario_papeis` e `acesso_usuario`).
+//  3. Auditoria unificada:
+//     - Uma única tabela imutável `log_auditoria` (protegida por trigger contra
+//       UPDATE, DELETE e TRUNCATE) atendendo RN09/RN14 (Pessoas) e E1 US 2/US 20
+//       (Financeiro), com `modulo` ('pessoas' | 'financeiro'), `antes`, `depois`
+//       e `detalhes_json`.
+//  4. Fluxo de Caixa unificado:
+//     - Uma única tabela `lancamento` para entradas (doações, editais, eventos)
+//       e saídas (gastos/despesas), realizadas ou previstas (elimina a triplicação
+//       entre `doacoes`, `gastos` e `movimentos_financeiros`).
+//  5. Comprovantes unificados:
+//     - Uma única tabela `comprovante` que atende tanto lançamentos financeiros
+//       (E1 US 1) quanto itens de inventário/patrimônio (E1 US 10).
+// ============================================================================
+
+
+// ============================================================================
+// 1. NÚCLEO COMPARTILHADO: ORGANIZAÇÃO, IDENTIDADE, ACESSO E AUDITORIA
+// ============================================================================
+
+Table eixo_atuacao {
+  id bigint [pk, increment]
+  codigo varchar(30) [unique, not null, note: 'educacao | nutricao | apoio_psicossocial']
+  nome varchar(80) [not null]
+}
+
+Table organizacao {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  capacidade_maxima_atendimento integer [not null, note: 'CHECK (capacidade_maxima_atendimento > 0)']
+  horario_funcionamento varchar(200) [null]
+  singleton boolean [unique, not null, default: true, note: 'CHECK (singleton)']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table organizacao_eixo {
+  organizacao_id bigint [not null]
+  eixo_atuacao_id bigint [not null]
+
+  indexes {
+    (organizacao_id, eixo_atuacao_id) [pk]
+  }
+}
+
+Table papel {
+  id smallint [pk, increment]
+  codigo varchar(30) [unique, not null, note: 'admin | coordenacao | educador | psicologo | tesouraria | diretoria']
+  descricao varchar(200) [not null]
+}
+
+Table usuario {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  email varchar(320) [unique, not null, note: 'CHECK ck_usuario_email_normalizado (ASCII minúsculo, <= 254 chars)']
+  senha_hash varchar(255) [not null]
+  ativo boolean [not null, default: true, note: 'RN13: nunca excluído; desativação revoga acesso imediatamente']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table usuario_papel {
+  usuario_id bigint [not null]
+  papel_id smallint [not null]
+  concedido_em timestamptz [not null, default: `now()`]
+  concedido_por bigint [null]
+
+  indexes {
+    (usuario_id, papel_id) [pk]
+    papel_id
+  }
+}
+
+Table limite_login {
+  chave varchar(80) [not null]
+  janela_inicio timestamptz [not null]
+  contador integer [not null, default: 1]
+
+  indexes {
+    (chave, janela_inicio) [pk]
+    janela_inicio
+  }
+}
+
+Table log_auditoria {
+  id bigint [pk, increment]
+  modulo varchar(20) [not null, default: 'pessoas', note: 'CHECK: pessoas | financeiro']
+  usuario_id bigint [null]
+  acao varchar(50) [not null]
+  entidade varchar(50) [not null]
+  entidade_id bigint [not null]
+  ocorrido_em timestamptz [not null, default: `now()`]
+  antes jsonb [null, note: 'Estado anterior (CRUD financeiro/pessoas)']
+  depois jsonb [null, note: 'Estado novo (CRUD financeiro/pessoas)']
+  detalhes_json jsonb [null, note: 'Metadados adicionais (nunca inclui conteúdo psicossocial — RN08)']
+
+  indexes {
+    (modulo, entidade, entidade_id)
+    (entidade, entidade_id)
+    usuario_id
+    ocorrido_em
+  }
+  Note: 'RN14 e E1 US 20: Tabela append-only protegida por trigger contra UPDATE, DELETE e TRUNCATE.'
+}
+
+
+// ============================================================================
+// 2. NÚCLEO COMPARTILHADO: PROJETOS, CICLOS E EQUIPES
+// ============================================================================
+
+Table projeto {
+  id bigint [pk, increment]
+  nome varchar(200) [not null]
+  tipo varchar(30) [not null, note: 'CHECK: edital_externo | projeto_da_casa | a_definir']
+  eixo_atuacao_id bigint [not null]
+  responsavel_id bigint [null, note: 'Coordenador responsável pelo projeto (Pessoas US-05 / Financeiro E1 US 3 e US 19)']
+  descricao text [null]
+  ativo boolean [not null, default: true, note: 'Nunca excluído; apenas desativado']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    eixo_atuacao_id
+    responsavel_id
+  }
+}
+
+Table projeto_membro {
+  projeto_id bigint [not null]
+  usuario_id bigint [not null]
+  papel varchar(20) [not null, default: 'coordenador', note: 'CHECK: coordenador | educador | membro | fiscal | leitura']
+  adicionado_em timestamptz [not null, default: `now()`]
+  adicionado_por bigint [null]
+
+  indexes {
+    (projeto_id, usuario_id) [pk]
+    usuario_id
+  }
+  Note: 'Controla os membros/coordenadores vinculados a cada projeto (E1: US 3 e US 19).'
+}
+
+Table ciclo {
+  id bigint [pk, increment]
+  projeto_id bigint [not null]
+  ano smallint [not null, note: 'CHECK (ano BETWEEN 2000 AND 2100)']
+  data_inicio date [not null]
+  data_fim date [not null, note: 'CHECK (data_fim >= data_inicio)']
+  vagas integer [not null, note: 'CHECK (vagas > 0)']
+  status varchar(20) [not null, default: 'planejado', note: 'CHECK: planejado | em_execucao | encerrado']
+  renovacao_de_ciclo_id bigint [null, note: 'RN04: cadeia de continuidade anual do mesmo projeto']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    projeto_id
+    status
+  }
+}
+
+Table dia_atividade {
+  id bigint [pk, increment]
+  ciclo_id bigint [not null]
+  dia_semana smallint [not null, note: 'ISO 8601: 1 (segunda) a 7 (domingo)']
+  hora_inicio time [not null]
+  hora_fim time [not null, note: 'CHECK (hora_fim > hora_inicio)']
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    ciclo_id
+    (ciclo_id, dia_semana, hora_inicio) [unique]
+  }
+}
+
+
+// ============================================================================
+// 3. MÓDULO PESSOAS: CRIANÇAS, FAMÍLIAS, FILA, MATRÍCULAS, FREQUÊNCIA E PSICOSSOCIAL
+// ============================================================================
+
+Table familia {
+  id bigint [pk, increment]
+  nome_referencia varchar(200) [not null]
+  endereco text [null]
+  observacoes text [null]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table responsavel {
+  id bigint [pk, increment]
+  familia_id bigint [not null]
+  nome varchar(200) [not null]
+  parentesco varchar(50) [not null]
+  telefone varchar(30) [null]
+  email varchar(320) [null]
+  documento varchar(30) [null]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    familia_id
+  }
+}
+
+Table crianca {
+  id bigint [pk, increment]
+  familia_id bigint [not null]
+  nome varchar(200) [not null]
+  data_nascimento date [not null]
+  situacao_aprovacao_externa varchar(30) [not null, default: 'aprovado', note: 'RN11: aguardando_cras | aprovado | dispensado']
+  ativo boolean [not null, default: true, note: 'RN01: nunca excluída; apenas desativada com data e motivo']
+  desativado_em timestamptz [null]
+  motivo_desativacao text [null]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    familia_id
+    ativo
+  }
+}
+
+Table consentimento {
+  id bigint [pk, increment]
+  crianca_id bigint [not null]
+  responsavel_id bigint [not null]
+  tipo varchar(50) [not null, note: 'RN10: termo_lgpd | uso_imagem | participacao']
+  assinado_em timestamptz [not null]
+  revogado_em timestamptz [null]
+  arquivo_ref varchar(500) [null, note: 'Chave opcional no bucket privado R2']
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    crianca_id
+    responsavel_id
+  }
+}
+
+Table fila_espera {
+  id bigint [pk, increment]
+  nome varchar(200) [not null, note: 'RN02: enxuta e desacoplada de crianca (minimização LGPD)']
+  contato_responsavel varchar(200) [null]
+  projeto_interesse_id bigint [null]
+  situacao_cras varchar(50) [null]
+  status varchar(30) [not null, default: 'aguardando', note: 'CHECK: aguardando | convocado | matriculado | desistente']
+  entrou_em timestamptz [not null, default: `now()`]
+  observacao text [null]
+
+  indexes {
+    projeto_interesse_id
+    status
+  }
+}
+
+Table matricula {
+  id bigint [pk, increment]
+  crianca_id bigint [not null]
+  ciclo_id bigint [not null]
+  data_entrada date [not null]
+  data_saida date [null, note: 'CHECK (data_saida IS NULL OR data_saida >= data_entrada)']
+  status varchar(30) [not null, default: 'ativa', note: 'RN05: ativa | encerrada | transferida']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    crianca_id
+    ciclo_id
+    (crianca_id, ciclo_id) [unique]
+  }
+}
+
+Table sessao {
+  id bigint [pk, increment]
+  ciclo_id bigint [not null]
+  data date [not null, note: 'RN06/RN07: data concreta em que a atividade ocorreu']
+  observacao text [null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    ciclo_id
+    (ciclo_id, data) [unique]
+  }
+}
+
+Table presenca {
+  id bigint [pk, increment]
+  sessao_id bigint [not null]
+  matricula_id bigint [not null]
+  status varchar(25) [not null, note: 'CHECK: presente | falta | falta_justificada']
+  registrado_por_usuario_id bigint [not null]
+  registrado_em timestamptz [not null, default: `now()`, note: 'RN07: separado de sessao.data para suportar chamada retroativa']
+
+  indexes {
+    sessao_id
+    matricula_id
+    (sessao_id, matricula_id) [unique]
+  }
+}
+
+Table atendimento_psicossocial {
+  id bigint [pk, increment]
+  crianca_id bigint [not null]
+  profissional_usuario_id bigint [not null]
+  data_atendimento date [not null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    crianca_id
+    profissional_usuario_id
+  }
+  Note: 'RN08: Metadado visível à coordenação; conteúdo isolado em atendimento_conteudo.'
+}
+
+Table atendimento_conteudo {
+  atendimento_id bigint [pk, not null]
+  conteudo text [not null, note: 'RN08: Visível exclusivamente ao papel psicologo; nunca entra no log_auditoria']
+  atualizado_em timestamptz [not null, default: `now()`]
+}
+
+Table entrega_beneficio {
+  id bigint [pk, increment]
+  ciclo_id bigint [not null]
+  familia_id bigint [null]
+  crianca_id bigint [null]
+  tipo varchar(80) [not null, note: 'ex: cesta_basica']
+  quantidade integer [not null, default: 1, note: 'CHECK (quantidade > 0)']
+  entregue_em date [not null]
+  registrado_por_usuario_id bigint [not null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    ciclo_id
+    familia_id
+    crianca_id
+  }
+  Note: 'CHECK (num_nonnulls(familia_id, crianca_id) = 1)'
+}
+
+
+// ============================================================================
+// 4. MÓDULO FINANCEIRO: CATEGORIAS, CONTAS, ORÇAMENTOS, LANÇAMENTOS E PATRIMÔNIO
+// ============================================================================
+
+Table categoria {
+  id bigint [pk, increment]
+  nome varchar(80) [not null, note: 'UNIQUE INDEX uq_categoria_nome_sem_caixa ON (lower(nome))']
+  tipo varchar(10) [not null, note: 'CHECK: entrada | saida | item (E1: US 5 e US 21)']
+  ativa boolean [not null, default: true, note: 'Soft-delete quando vinculada a lançamento ou item (E1: US 21)']
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    (id, tipo) [unique, name: 'uq_categoria_id_tipo']
+  }
+}
+
+Table conta_financeira {
+  id bigint [pk, increment]
+  projeto_id bigint [null, note: 'FK -> projeto.id (Null = conta do financeiro geral)']
+  nome varchar(120) [not null, note: 'UNIQUE INDEX uq_conta_financeira_projeto_nome ON (coalesce(projeto_id, 0), lower(nome))']
+  ativa boolean [not null, default: true]
+  criado_em timestamptz [not null, default: `now()`]
+  atualizado_em timestamptz [not null, default: `now()`]
+
+  indexes {
+    projeto_id
+  }
+}
+
+Table orcamento {
+  id bigint [pk, increment]
+  projeto_id bigint [not null, note: 'FK -> projeto.id']
+  ciclo_id bigint [null, note: 'FK -> ciclo.id (opcional)']
+  conta_financeira_id bigint [null, note: 'FK -> conta_financeira.id (opcional)']
+  exercicio smallint [not null, note: 'CHECK (exercicio BETWEEN 2000 AND 2100)']
+  valor_previsto decimal(14,2) [not null, note: 'CHECK (valor_previsto >= 0)']
+  alerta_percentual smallint [not null, default: 80, note: 'CHECK (alerta_percentual BETWEEN 1 AND 100) (E1: US 4)']
+  observacoes text [not null, default: '']
+  criado_em timestamptz [not null, default: `now()`]
+  criado_por bigint [not null, note: 'FK -> usuario.id']
+  atualizado_em timestamptz [not null, default: `now()`]
+  atualizado_por bigint [not null, note: 'FK -> usuario.id']
+
+  indexes {
+    (projeto_id, exercicio) [unique, name: 'uq_orcamento_projeto_exercicio']
+    ciclo_id
+    conta_financeira_id
+  }
+}
+
+Table lancamento {
+  id bigint [pk, increment]
+  tipo varchar(10) [not null, note: 'CHECK: entrada | saida']
+  valor decimal(14,2) [not null, note: 'CHECK (valor > 0); o sinal vem de tipo']
+  data date [not null]
+  vencimento date [null, note: 'Obrigatório quando status IN (A pagar, A receber)']
+  descricao varchar(200) [not null]
+  categoria_id bigint [not null, note: 'FK composta (categoria_id, tipo) -> categoria(id, tipo)']
+  status varchar(20) [not null, note: 'saida: Pago | A pagar | Aguardando NF | Vencido; entrada: Recebido | A receber | Vencido']
+  projeto_id bigint [null, note: 'FK -> projeto.id (E1: US 3)']
+  ciclo_id bigint [null, note: 'FK -> ciclo.id (opcional)']
+  conta_financeira_id bigint [not null, note: 'FK -> conta_financeira.id']
+  fonte_recurso varchar(30) [not null, note: 'CHECK: Doações | Edital ou convênio | Recursos próprios | Outra fonte']
+  forma_pagamento varchar(30) [not null, note: 'CHECK: PIX | Boleto | Transferência | Cartão de crédito | Cartão de débito | Dinheiro | Cheque | Outra']
+  contato varchar(200) [not null, default: '', note: 'Doador (E1: US 14) ou fornecedor/prestador']
+  observacoes text [not null, default: '']
+
+  criado_em timestamptz [not null, default: `now()`]
+  criado_por bigint [not null, note: 'FK -> usuario.id']
+  atualizado_em timestamptz [not null, default: `now()`]
+  atualizado_por bigint [not null, note: 'FK -> usuario.id']
+  excluido_em timestamptz [null, note: 'Exclusão lógica com suporte a Desfazer (E1: US 2)']
+  excluido_por bigint [null, note: 'FK -> usuario.id']
+
+  indexes {
+    data
+    vencimento
+    categoria_id
+    projeto_id
+    ciclo_id
+    conta_financeira_id
+  }
+}
+
+Table item {
+  id bigint [pk, increment]
+  tipo varchar(15) [not null, note: 'CHECK: consumo | permanente (E1: US 7 e US 12)']
+  nome varchar(200) [not null]
+  descricao text [not null, default: '']
+
+  categoria_id bigint [not null, note: 'FK -> categoria.id']
+  projeto_id bigint [null, note: 'FK -> projeto.id (E1: US 7)']
+  ciclo_id bigint [null, note: 'FK -> ciclo.id (opcional)']
+  lancamento_id bigint [null, note: 'FK -> lancamento.id ON DELETE SET NULL (vincula item à despesa/NF — E1: US 10)']
+
+  quantidade integer [not null, default: 1, note: 'CHECK (quantidade > 0)']
+  valor_unitario decimal(14,2) [not null, default: 0, note: 'CHECK (valor_unitario >= 0); zero para itens doados']
+  data_aquisicao date [not null]
+  status varchar(20) [not null, default: 'em_estoque', note: 'CHECK: em_estoque | em_uso | em_manutencao | baixado | extraviado']
+
+  // --- Campos de bem patrimonial (tipo = 'permanente' — E1: US 11, US 12, US 13) ---
+  numero_patrimonio varchar(30) [null, unique]
+  localizacao varchar(150) [null]
+  responsavel_id bigint [null, note: 'FK -> usuario.id']
+  valor_residual decimal(14,2) [null, note: 'CHECK (valor_residual IS NULL OR valor_residual >= 0)']
+  taxa_depreciacao_anual decimal(5,2) [null, note: 'Percentual 0 a 100% a.a. (E1: US 12)']
+  vida_util_meses smallint [null]
+
+  // --- Baixa de inventário (E1: US 9) ---
+  data_baixa date [null]
+  tipo_baixa varchar(20) [null, note: 'CHECK: descartado | doado | perdido | quebrado | outro']
+  motivo_baixa text [null, note: 'Obrigatório quando status = baixado']
+  baixado_por bigint [null, note: 'FK -> usuario.id']
+
+  criado_em timestamptz [not null, default: `now()`]
+  criado_por bigint [not null, note: 'FK -> usuario.id']
+  atualizado_em timestamptz [not null, default: `now()`]
+  atualizado_por bigint [not null, note: 'FK -> usuario.id']
+
+  indexes {
+    categoria_id
+    projeto_id
+    ciclo_id
+    lancamento_id
+    tipo
+    status
+  }
+}
+
+Table comprovante {
+  id bigint [pk, increment]
+  lancamento_id bigint [null, unique, note: 'FK -> lancamento.id ON DELETE CASCADE (E1: US 1)']
+  item_id bigint [null, unique, note: 'FK -> item.id ON DELETE CASCADE (E1: US 10)']
+  nome varchar(255) [not null]
+  tipo_mime varchar(50) [not null, note: 'CHECK: application/pdf | image/jpeg | image/png']
+  tamanho integer [not null, note: 'CHECK (tamanho > 0 AND tamanho <= 10485760)']
+  conteudo bytea [null, note: 'Armazenamento direto no Postgres (até 10 MB)']
+  storage_key varchar(500) [null, note: 'Alternativa: chave em bucket privado Cloudflare R2']
+  enviado_em timestamptz [not null, default: `now()`]
+  enviado_por bigint [not null, note: 'FK -> usuario.id']
+
+  Note: 'CHECK (num_nonnulls(lancamento_id, item_id) = 1); CHECK (num_nonnulls(conteudo, storage_key) >= 1)'
+}
+
+
+// ============================================================================
+// RELACIONAMENTOS (FKs Nativas em Schema Único)
+// ============================================================================
+
+// --- Identidade, Acesso e Auditoria ---
+Ref: organizacao_eixo.organizacao_id > organizacao.id
+Ref: organizacao_eixo.eixo_atuacao_id > eixo_atuacao.id
+Ref: usuario_papel.usuario_id > usuario.id
+Ref: usuario_papel.papel_id > papel.id
+Ref: usuario_papel.concedido_por > usuario.id [delete: set null]
+Ref: log_auditoria.usuario_id > usuario.id
+
+// --- Projetos, Ciclos e Equipes ---
+Ref: projeto.eixo_atuacao_id > eixo_atuacao.id
+Ref: projeto.responsavel_id > usuario.id [delete: set null]
+Ref: projeto_membro.projeto_id > projeto.id
+Ref: projeto_membro.usuario_id > usuario.id
+Ref: projeto_membro.adicionado_por > usuario.id [delete: set null]
+Ref: ciclo.projeto_id > projeto.id
+Ref: ciclo.renovacao_de_ciclo_id > ciclo.id
+Ref: dia_atividade.ciclo_id > ciclo.id
+
+// --- Pessoas (Crianças, Famílias, Matrículas, Frequência, Psicossocial, Benefícios) ---
+Ref: responsavel.familia_id > familia.id
+Ref: crianca.familia_id > familia.id
+Ref: consentimento.crianca_id > crianca.id
+Ref: consentimento.responsavel_id > responsavel.id
+Ref: fila_espera.projeto_interesse_id > projeto.id
+Ref: matricula.crianca_id > crianca.id
+Ref: matricula.ciclo_id > ciclo.id
+Ref: sessao.ciclo_id > ciclo.id
+Ref: presenca.sessao_id > sessao.id
+Ref: presenca.matricula_id > matricula.id
+Ref: presenca.registrado_por_usuario_id > usuario.id
+Ref: atendimento_psicossocial.crianca_id > crianca.id
+Ref: atendimento_psicossocial.profissional_usuario_id > usuario.id
+Ref: atendimento_conteudo.atendimento_id - atendimento_psicossocial.id [delete: cascade]
+Ref: entrega_beneficio.ciclo_id > ciclo.id
+Ref: entrega_beneficio.familia_id > familia.id
+Ref: entrega_beneficio.crianca_id > crianca.id
+Ref: entrega_beneficio.registrado_por_usuario_id > usuario.id
+
+// --- Financeiro (Contas, Orçamentos, Lançamentos, Itens e Comprovantes) ---
+Ref: conta_financeira.projeto_id > projeto.id
+Ref: orcamento.projeto_id > projeto.id
+Ref: orcamento.ciclo_id > ciclo.id
+Ref: orcamento.conta_financeira_id > conta_financeira.id
+Ref: orcamento.criado_por > usuario.id
+Ref: orcamento.atualizado_por > usuario.id
+Ref: lancamento.(categoria_id, tipo) > categoria.(id, tipo)
+Ref: lancamento.projeto_id > projeto.id
+Ref: lancamento.ciclo_id > ciclo.id
+Ref: lancamento.conta_financeira_id > conta_financeira.id
+Ref: lancamento.criado_por > usuario.id
+Ref: lancamento.atualizado_por > usuario.id
+Ref: lancamento.excluido_por > usuario.id
+Ref: item.categoria_id > categoria.id
+Ref: item.projeto_id > projeto.id
+Ref: item.ciclo_id > ciclo.id
+Ref: item.lancamento_id > lancamento.id [delete: set null]
+Ref: item.responsavel_id > usuario.id [delete: set null]
+Ref: item.baixado_por > usuario.id [delete: set null]
+Ref: item.criado_por > usuario.id
+Ref: item.atualizado_por > usuario.id
+Ref: comprovante.lancamento_id - lancamento.id [delete: cascade]
+Ref: comprovante.item_id - item.id [delete: cascade]
+Ref: comprovante.enviado_por > usuario.id

@@ -1,0 +1,202 @@
+"""Lancamentos: lista filtrada, cadastro, edicao, exclusao com "desfazer",
+exportacao CSV e comprovante."""
+
+import csv
+import io
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.auth.dependencies import PodeLancar, PodeVer
+from app.core.db import get_db
+from app.core.erros import nao_encontrado
+from app.models.financeiro import Categoria, Comprovante, ContaFinanceira, Lancamento
+from app.models.compartilhado import projeto as projeto_pessoas
+from app.schemas.lancamento import (
+    LancamentoCriacao,
+    LancamentoEdicao,
+    LancamentoSaida,
+    PaginaLancamentos,
+    Totais,
+)
+from app.services import auditoria, comprovantes, lancamentos
+from app.services.filtros import FiltrosLancamento, filtros_lancamento, so_entradas, so_saidas
+
+router = APIRouter(prefix="/lancamentos", tags=["lancamentos"])
+Db = Annotated[Session, Depends(get_db)]
+Filtros = Annotated[FiltrosLancamento, Depends(filtros_lancamento)]
+
+TAMANHO_MAXIMO = 500
+LIMITE_EXPORTACAO = 50_000
+
+
+def _ordenados(filtros: FiltrosLancamento):
+    # Mais recente primeiro, como a tela ordena.
+    return filtros.aplicar(lancamentos.base()).order_by(Lancamento.data.desc(), Lancamento.id.desc())
+
+
+@router.get("", response_model=PaginaLancamentos)
+def listar(
+    _: PodeVer,
+    db: Db,
+    filtros: Filtros,
+    pagina: Annotated[int, Query(ge=1)] = 1,
+    tamanho: Annotated[int, Query(ge=1, le=TAMANHO_MAXIMO)] = 50,
+) -> PaginaLancamentos:
+    agregados = filtros.aplicar(
+        select(
+            func.count(),
+            func.coalesce(func.sum(so_entradas()), 0),
+            func.coalesce(func.sum(so_saidas()), 0),
+        )
+        .select_from(Lancamento)
+        .join(Categoria, Categoria.id == Lancamento.categoria_id)
+        .join(ContaFinanceira, ContaFinanceira.id == Lancamento.conta_financeira_id)
+    )
+    total, entradas, saidas = db.execute(agregados).one()
+    itens = db.scalars(_ordenados(filtros).limit(tamanho).offset((pagina - 1) * tamanho)).unique()
+    return PaginaLancamentos(
+        itens=[lancamentos.saida(lanc) for lanc in itens],
+        total=total,
+        pagina=pagina,
+        tamanho=tamanho,
+        totais=Totais(entradas=entradas, saidas=saidas, saldo=entradas - saidas),
+    )
+
+
+def _celula(valor: object) -> str:
+    """Neutraliza injecao de formula: planilha executa celula que comeca com
+    `=`, `+`, `-` ou `@`. So texto livre passa por aqui; o valor numerico
+    (que pode ser negativo) e escrito direto."""
+    texto = "" if valor is None else str(valor)
+    return "'" + texto if texto[:1] in ("=", "+", "-", "@", "\t", "\r") else texto
+
+
+@router.get("/exportar", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
+def exportar(_: PodeVer, db: Db, filtros: Filtros) -> Response:
+    """CSV com os mesmos filtros da lista e as colunas da tabela da tela.
+    Separador `;` e BOM: e o que o Excel em portugues abre sem perguntar."""
+    nomes_projeto = dict(db.execute(select(projeto_pessoas.c.id, projeto_pessoas.c.nome)).all())
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
+    escritor.writerow(
+        ["Data", "Descrição", "Projeto", "Conta financeira", "Categoria", "Status",
+         "Fonte de recursos", "Forma de pagamento", "Fornecedor/Doador", "Valor"]
+    )
+    for lanc in db.scalars(_ordenados(filtros).limit(LIMITE_EXPORTACAO)).unique():
+        escritor.writerow(
+            [
+                lanc.data.strftime("%d/%m/%Y"),
+                _celula(lanc.descricao),
+                _celula(nomes_projeto.get(lanc.projeto_id, "Sem projeto") if lanc.projeto_id else "Sem projeto"),
+                _celula(lanc.conta.nome),
+                _celula(lanc.categoria.nome),
+                lanc.status,
+                lanc.fonte_recurso,
+                lanc.forma_pagamento,
+                _celula("" if lanc.doador_anonimo else lanc.contato_nome),
+                f"{lancamentos.com_sinal(lanc):.2f}".replace(".", ","),
+            ]
+        )
+    return Response(
+        content="﻿" + saida.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="lancamentos.csv"'},
+    )
+
+
+@router.post("", response_model=LancamentoSaida, status_code=status.HTTP_201_CREATED)
+def criar(dados: LancamentoCriacao, usuario: PodeLancar, db: Db) -> LancamentoSaida:
+    return lancamentos.saida(lancamentos.criar(db, dados.model_dump(exclude_none=True), usuario))
+
+
+@router.get("/{lancamento_id}", response_model=LancamentoSaida)
+def obter(lancamento_id: int, _: PodeVer, db: Db) -> LancamentoSaida:
+    return lancamentos.saida(lancamentos.obter(db, lancamento_id))
+
+
+@router.patch("/{lancamento_id}", response_model=LancamentoSaida)
+def editar(lancamento_id: int, dados: LancamentoEdicao, usuario: PodeLancar, db: Db) -> LancamentoSaida:
+    lanc = lancamentos.obter(db, lancamento_id)
+    return lancamentos.saida(lancamentos.editar(db, lanc, dados.model_dump(exclude_unset=True), usuario))
+
+
+@router.delete("/{lancamento_id}", status_code=status.HTTP_204_NO_CONTENT)
+def excluir(lancamento_id: int, usuario: PodeLancar, db: Db) -> Response:
+    """Exclusao logica: some das listas e dos totais, e pode ser desfeita com
+    `POST /lancamentos/{id}/restaurar` (o "desfazer" do aviso da tela)."""
+    lancamentos.excluir(db, lancamentos.obter(db, lancamento_id), usuario)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{lancamento_id}/restaurar", response_model=LancamentoSaida)
+def restaurar(lancamento_id: int, usuario: PodeLancar, db: Db) -> LancamentoSaida:
+    lanc = lancamentos.obter(db, lancamento_id, excluido=True)
+    return lancamentos.saida(lancamentos.restaurar(db, lanc, usuario))
+
+
+# ------------------------------------------------------------------ comprovante
+@router.put("/{lancamento_id}/comprovante", response_model=LancamentoSaida)
+async def anexar_comprovante(
+    lancamento_id: int,
+    usuario: PodeLancar,
+    db: Db,
+    arquivo: Annotated[UploadFile, File(description="PDF, JPG ou PNG, ate 10 MB")],
+) -> LancamentoSaida:
+    """Envia ou substitui o comprovante (multipart, campo `arquivo`)."""
+    lanc = lancamentos.obter(db, lancamento_id)
+    conteudo, tipo, nome = await comprovantes.ler(arquivo)
+    antes = lanc.comprovante.nome if lanc.comprovante else None
+    if lanc.comprovante is None:
+        lanc.comprovante = Comprovante(
+            nome=nome, tipo_mime=tipo, tamanho=len(conteudo), conteudo=conteudo, enviado_por=usuario.id
+        )
+    else:
+        lanc.comprovante.nome, lanc.comprovante.tipo_mime = nome, tipo
+        lanc.comprovante.tamanho, lanc.comprovante.conteudo = len(conteudo), conteudo
+        lanc.comprovante.enviado_por, lanc.comprovante.enviado_em = usuario.id, func.now()
+    auditoria.registrar(
+        db, usuario_id=usuario.id, acao="anexar_comprovante", entidade="lancamento",
+        entidade_id=lanc.id, antes={"comprovante": antes}, depois={"comprovante": nome},
+    )
+    db.commit()
+    return lancamentos.saida(lancamentos.obter(db, lancamento_id))
+
+
+@router.get(
+    "/{lancamento_id}/comprovante",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}, "image/jpeg": {}, "image/png": {}}}},
+)
+def baixar_comprovante(lancamento_id: int, _: PodeVer, db: Db) -> Response:
+    lancamentos.obter(db, lancamento_id)
+    comprovante = db.scalar(select(Comprovante).where(Comprovante.lancamento_id == lancamento_id))
+    if comprovante is None:
+        raise nao_encontrado("Comprovante")
+    return Response(
+        content=comprovante.conteudo,
+        media_type=comprovante.tipo_mime,
+        headers={
+            # `attachment` e `nosniff`: o navegador baixa, nunca interpreta.
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(comprovante.nome)}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.delete("/{lancamento_id}/comprovante", response_model=LancamentoSaida)
+def remover_comprovante(lancamento_id: int, usuario: PodeLancar, db: Db) -> LancamentoSaida:
+    lanc = lancamentos.obter(db, lancamento_id)
+    if lanc.comprovante is None:
+        raise nao_encontrado("Comprovante")
+    auditoria.registrar(
+        db, usuario_id=usuario.id, acao="remover_comprovante", entidade="lancamento",
+        entidade_id=lanc.id, antes={"comprovante": lanc.comprovante.nome}, depois={"comprovante": None},
+    )
+    lanc.comprovante = None
+    db.commit()
+    return lancamentos.saida(lancamentos.obter(db, lancamento_id))

@@ -23,7 +23,7 @@ Tudo o que já está pronto (segurança, serviços, banco) é inalcançável por
 1. `main.py` na raiz de `backend/`, instanciando `FastAPI(title="MDCA — módulo pessoas")`.
 2. **CORS restrito** à origem que vem de `settings.cors_origins_list` — nunca `["*"]`, mesmo em desenvolvimento (constituição §7).
 3. **`/docs` e `/redoc` só fora de produção:** passe `docs_url=None, redoc_url=None` quando `settings.is_production`. Motivo: a documentação automática expõe o formato dos dados de criança.
-4. **`ProxyHeadersMiddleware` confiando em exatamente um salto** (o proxy do Cloud Run). Sem isso, o IP do cliente vem de um cabeçalho que qualquer um forja, e o rate limit por IP da Fase 5 não vale nada.
+4. **`ProxyHeadersMiddleware` confiando em exatamente um salto** (o proxy do provedor — Render, desde 2026-09-29). Sem isso, o IP do cliente vem de um cabeçalho que qualquer um forja, e o rate limit por IP da Fase 5 não vale nada.
 5. Uma rota `GET /saude` devolvendo `{"status": "ok"}` — sem tocar no banco, porque ela vai ser usada para checar se o processo subiu.
 6. Testes em `tests/test_main.py` com `TestClient`: `/saude` responde 200; com `ENVIRONMENT=production`, `/docs` responde 404.
 
@@ -122,6 +122,8 @@ Datas trafegam em UTC (ISO 8601) e são convertidas **só na exibição**. Pagin
 ---
 
 ## 4 · Estrutura — subir o backend no Cloud Run (ambiente de staging)
+
+> **Desatualizada desde 2026-09-29.** O backend saiu do Cloud Run para o **Render**: ativar o faturamento do Google exigiu depósito de R$ 150. Os passos abaixo ficam como registro do que foi planejado naquela aula; o procedimento válido é o `DEPLOY.md`. O que continua valendo: segredo nunca vai para o repositório, `DATABASE_URL_MIGRATIONS` nunca vai para o servidor de aplicação, e a região é N. Virginia.
 
 **Uma ou duas pessoas · ~1 aula**
 

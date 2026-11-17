@@ -1,0 +1,99 @@
+"""Dependencias de autenticacao e autorizacao.
+
+Le `usuario`/`usuario_papel`/`papel` so pelas colunas concedidas
+(`senha_hash` de fora). Desde a migration 0002 os papeis do financeiro
+(`tesouraria`, `diretoria`) moram na mesma `usuario_papel` dos de pessoas. **A cada requisicao, sem cache**: e o que faz a
+revogacao de acesso em pessoas valer aqui no proximo request.
+"""
+
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import permissoes
+from app.auth.jwt import SegredoAusente, ler_token
+from app.core.db import get_db
+from app.core.erros import erro
+from app.models.compartilhado import papel, usuario, usuario_papel
+from app.models.dominio import PapelFinanceiro
+from app.schemas.auth import Permissoes, UsuarioAutenticado
+
+_portador = HTTPBearer(auto_error=False, description="Bearer <token>")
+
+NAO_AUTENTICADO = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail={"codigo": "nao_autenticado", "mensagem": "Faca login para continuar."},
+    headers={"WWW-Authenticate": "Bearer"},
+)
+
+
+def obter_usuario_atual(
+    credenciais: Annotated[HTTPAuthorizationCredentials | None, Depends(_portador)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UsuarioAutenticado:
+    if credenciais is None:
+        raise NAO_AUTENTICADO
+    try:
+        usuario_id = ler_token(credenciais.credentials)
+    except SegredoAusente:
+        # 503 e nao 401: o errado e o deploy, nao o cliente.
+        raise erro(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "servico_sem_configuracao",
+            "Autenticacao indisponivel: JWT_SECRET nao configurada neste servico.",
+        ) from None
+    if usuario_id is None:
+        raise NAO_AUTENTICADO
+
+    linhas = db.execute(
+        select(usuario.c.id, usuario.c.nome, usuario.c.email, usuario.c.ativo, papel.c.codigo)
+        .select_from(usuario)
+        .outerjoin(usuario_papel, usuario_papel.c.usuario_id == usuario.c.id)
+        .outerjoin(papel, papel.c.id == usuario_papel.c.papel_id)
+        .where(usuario.c.id == usuario_id)
+    ).all()
+    if not linhas or not linhas[0].ativo:
+        raise NAO_AUTENTICADO
+
+    papeis = sorted({linha.codigo for linha in linhas if linha.codigo})
+    return UsuarioAutenticado(
+        id=linhas[0].id,
+        nome=linhas[0].nome,
+        email=linhas[0].email,
+        papeis=papeis,
+        papeis_financeiro=[p for p in papeis if p in set(PapelFinanceiro)],
+        permissoes=Permissoes(**permissoes.calcular(papeis)),
+    )
+
+
+UsuarioLogado = Annotated[UsuarioAutenticado, Depends(obter_usuario_atual)]
+
+_MENSAGENS = {
+    "ver": "Seu perfil nao tem acesso ao portal financeiro.",
+    "lancar": "Seu perfil nao pode registrar ou alterar lancamentos.",
+    "prestacao_contas": "A prestacao de contas e restrita a coordenacao administrativa.",
+    "administrar": "So a administracao do portal pode fazer isso.",
+}
+
+
+def exige(permissao: str):
+    """Autorizacao sempre no backend — esconder botao na tela nao e controle
+    de acesso."""
+    if permissao not in _MENSAGENS:
+        raise ValueError(f"permissao desconhecida: {permissao}")
+
+    def verificar(atual: UsuarioLogado) -> UsuarioAutenticado:
+        if not getattr(atual.permissoes, permissao):
+            raise erro(status.HTTP_403_FORBIDDEN, "sem_permissao", _MENSAGENS[permissao])
+        return atual
+
+    return verificar
+
+
+PodeVer = Annotated[UsuarioAutenticado, Depends(exige("ver"))]
+PodeLancar = Annotated[UsuarioAutenticado, Depends(exige("lancar"))]
+PodePrestacao = Annotated[UsuarioAutenticado, Depends(exige("prestacao_contas"))]
+PodeAdministrar = Annotated[UsuarioAutenticado, Depends(exige("administrar"))]

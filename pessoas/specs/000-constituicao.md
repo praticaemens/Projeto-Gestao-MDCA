@@ -30,6 +30,8 @@ Não se abre PR de funcionalidade sem spec aprovada em `specs/`. Mudou o comport
 
 ## 3. Ninguém é dono do próprio pedaço do banco
 
+> Desde 2026-11-10 os dois módulos dividem o schema `public` (`../../CONTRATO-PROJETO-CICLO.md`, "Schema único"). O "pedaço" deixou de ser um schema e passou a ser a lista de tabelas em `backend/app/core/db.py::TABELAS_DO_MODULO`; o princípio abaixo continua o mesmo.
+
 Toda mudança de schema é uma **migration Alembic nova**, revisada por PR. Migration já aplicada **nunca** é editada. Não usar `CREATE TABLE IF NOT EXISTS` no startup — sem migration versionada, dev/staging/produção divergem silenciosamente entre si, mesmo com um time pequeno.
 
 O banco Postgres é compartilhado com o módulo financeiro (mesma instância, schemas separados: `pessoas` e `financeiro`). Este módulo só cria/altera tabela no schema `pessoas` — nunca no `financeiro`, mesmo que tecnicamente seja possível pela mesma conexão. `Projeto`/`Ciclo` são a exceção documentada: o financeiro referencia essas duas tabelas por chave estrangeira entre schemas, dentro do contrato descrito em `../../CONTRATO-PROJETO-CICLO.md`.
@@ -52,7 +54,7 @@ Se um endpoint não funciona por causa de autenticação/autorização, corrige-
 
 ## 7. O que herdar do guia de referência vs. o que não herdar
 
-A topologia (Cloudflare Pages + Cloud Run + Supabase + R2), deploy via `gcloud run deploy --source .`, configuração por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór.
+A topologia (Cloudflare Pages + **Render** + Supabase + R2), deploy sem Dockerfile, configuração exclusivamente por variável de ambiente e `.gitignore` cobrindo segredos **são herdados** do guia do Prof. Filipo Novo Mór. O guia usava Google Cloud Run; o backend passou para o Render em 2026-09-29, porque ativar o faturamento do Google exigiu um depósito de R$ 150 e isso derrubou a premissa de camada gratuita permanente. O princípio herdado é a topologia e a disciplina de configuração, não o provedor — ver `docs/DEPLOY.md`.
 
 Isso vale para **este módulo**. O módulo `financeiro` documentou hospedagem própria (Render ou Railway) e ainda não fechou entre Django e FastAPI — e não precisa fechar igual à nossa: o único recurso compartilhado entre os dois é a instância do Postgres. Ver `CONTEXTO_MDCA.md` §8.
 

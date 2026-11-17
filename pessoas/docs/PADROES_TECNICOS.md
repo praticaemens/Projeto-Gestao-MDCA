@@ -22,25 +22,25 @@
 | Migrations | Alembic, escopado ao schema Postgres `pessoas` (`version_table_schema="pessoas"`, `target_metadata` com `schema="pessoas"` nos models) | Já decidido (constituição §3). O Postgres é compartilhado com o financeiro (mesma instância, schema separado) — ver `../../CONTRATO-PROJETO-CICLO.md`; migration deste módulo nunca cria/altera nada fora do schema `pessoas`. |
 | Validação/serialização | Pydantic v2 | Nativo do FastAPI; schemas em `backend/app/schemas/`. |
 | Config | `pydantic-settings`, lida de variável de ambiente | Nunca `os.environ` espalhado pelo código — um único `Settings` em `backend/app/core/config.py`. |
-| Autenticação | OAuth2 password flow + **um único JWT de acesso**, sem refresh token, expiração generosa (8-12h, cobre um turno) | Simples, documentado, suficiente para "só equipe interna". Fluxo de refresh token bem feito (armazenamento, invalidação em logout, rotação) é fonte clássica de retrabalho num time de 6 sem necessidade real na elicitação — reavaliar só se aparecer uso contínuo por múltiplos dias sem novo login. |
+| Autenticação | Fluxo de senha + **um único JWT de acesso**, sem refresh token, expiração generosa (8-12h, cobre um turno). **O corpo do login é JSON `{email, senha}`**, não o `form-urlencoded` `username`/`password` do `OAuth2PasswordRequestForm` (decidido em 2026-09-30, ao implementar): o formulário obrigaria nomes de campo em inglês e a única rota da API fora do JSON e fora do envelope de erro. A substância da decisão — fluxo de senha, um token de acesso, sem refresh — não mudou. | Simples, documentado, suficiente para "só equipe interna". Fluxo de refresh token bem feito (armazenamento, invalidação em logout, rotação) é fonte clássica de retrabalho num time de 6 sem necessidade real na elicitação — reavaliar só se aparecer uso contínuo por múltiplos dias sem novo login. |
 | Hash de senha | `passlib[bcrypt]` | Caminho mais documentado com FastAPI; evita reinventar. |
-| Proteção de login | Rate limit por contador atômico no Postgres (`pessoas.limite_login`, ver `specs/001-cadastro-usuario-acesso/plano.md` §2.8/§4) — **não** `slowapi`/memória de processo | Um contador em memória (por instância) não sobrevive a múltiplas instâncias/autoscale do Cloud Run e foi descartado em revisão adversarial da spec 001. Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
+| Proteção de login | Rate limit por contador atômico no Postgres (`pessoas.limite_login`, ver `specs/001-cadastro-usuario-acesso/plano.md` §2.8/§4) — **não** `slowapi`/memória de processo | Um contador em memória (por instância) não sobrevive a múltiplas instâncias nem ao reinício do processo — no plano gratuito do Render o serviço dorme e sobe de novo o tempo todo — e foi descartado em revisão adversarial da spec 001. Nenhum endpoint de login existe sem alguma proteção contra força bruta — ver Definition of Done §8. |
 | Cliente de storage (R2) | `boto3` (R2 é compatível com S3) | Mesma API do guia de referência. |
 | Testes | `pytest` + `pytest-asyncio` + `httpx` (`TestClient`) | Padrão do ecossistema FastAPI. |
 | Lint + format | `ruff` (lint) + `ruff format` (formatação) | Uma ferramenta só, reduz configuração e discussão de estilo em code review (constituição §8: formatação nunca é assunto de review). |
 | Type checking | `mypy`, recomendado mas não bloqueante no CI inicialmente | Ganha valor conforme o código cresce; não travar o MVP nisso. |
-| Dependências | `requirements.txt` (prod) + `requirements-dev.txt` (dev/test) | Compatível com deploy via buildpacks (`gcloud run deploy --source .`, sem Dockerfile) — Poetry exigiria passo extra de export. |
+| Dependências | `requirements.txt` (prod) + `requirements-dev.txt` (dev/test) | Compatível com o build automático do Render (`pip install -r requirements.txt`, sem Dockerfile) — Poetry exigiria passo extra de export. |
 
 ### Frontend
 
 | Camada | Escolha | Por quê |
 |---|---|---|
-| Framework | React 18 + TypeScript | Maior familiaridade entre estudantes de Engenharia de Software hoje; muita documentação para onboarding rápido de voluntário/aluno novo. |
+| Framework | React 19 + TypeScript | Maior familiaridade entre estudantes de Engenharia de Software hoje; muita documentação para onboarding rápido de voluntário/aluno novo. **Era React 18 aqui até 2026-09-27**; passou para 19 porque o protótipo de telas do time do financeiro já é React 19 e não havia motivo para rebaixá-lo. |
 | Build | Vite | Build command simples para o Cloudflare Pages (`npm run build`, saída `dist/`). |
 | Roteamento | React Router | Padrão de fato em SPA React. |
 | Dados do servidor | TanStack Query (React Query) | Cache e revalidação de chamadas à API sem estado global manual. |
 | Formulários | React Hook Form + Zod | Validação no frontend espelhando os schemas Pydantic do backend. |
-| Estilo | Tailwind CSS | Utilitário, rápido para interface responsiva (NFR: uso provável em celular durante chamada). |
+| Estilo | **CSS do design system da MDCA** (`src/estilos/`, copiado do repositório do protótipo) | **Era Tailwind até 2026-09-29.** O time do financeiro refatorou o protótipo e hoje mantém um design system de verdade: `tokens.css` + `componentes.css`, 1200 linhas, com tema claro/escuro e densidade. Reescrever aquilo em utilitários Tailwind criaria um fork que passaria a divergir a cada mudança de identidade visual. Consumimos o arquivo deles; o que é só nosso vai em `src/estilos/nosso.css`. |
 | Testes | Vitest + Testing Library | Integra nativamente com Vite. |
 | Lint + format | ESLint + Prettier | Padrão do ecossistema; formatação também não é assunto de review aqui. |
 | Estado global | Evitar biblioteca dedicada (Redux etc.) | React Query cobre estado de servidor; `Context` só para sessão/auth. Não introduzir gerenciador de estado global sem uma necessidade concreta que apareça no código. |
@@ -53,27 +53,37 @@ Com 6 pessoas mexendo em telas diferentes ao mesmo tempo, definir isso agora evi
 
 ```
 frontend/src/
-  api/          # cliente HTTP (fetch/axios) + hooks do TanStack Query, um arquivo por recurso (criancas.ts, matriculas.ts...)
+  api/          # cliente HTTP (cliente.ts) + hooks do TanStack Query, um arquivo por recurso (criancas.ts, matriculas.ts...)
+  auth/         # sessão, papéis e proteção de rota — o único estado global do app
   components/   # componentes reutilizáveis, sem lógica de negócio
   pages/        # uma pasta por tela/rota
   hooks/        # hooks compartilhados que não são de API
   types/        # tipos TypeScript compartilhados, espelhando os schemas Pydantic do backend
+  testes/       # setup do Vitest e o helper renderizar() (teste de tela fica junto da tela)
 ```
+
+**O esqueleto existe e está no ar desde 2026-09-27** — `frontend/` tem Vite, Tailwind com os tokens da identidade MDCA 1.0, roteamento, sessão, cliente de API e a tela de login, com `lint`, `test` e `build` limpos. Como adicionar tela, onde cada arquivo mora e o que nunca pode entrar: **[`GUIA_FRONTEND.md`](./GUIA_FRONTEND.md)**. Regras em formato curto para agentes de codificação: `frontend/CLAUDE.md` e a skill `.claude/skills/tela-nova/`.
+
+Versões fixadas no `package.json`: React 19.3, Vite 8.3, TypeScript 5.9, React Router 7.18, TanStack Query 5.104, Vitest 5.0, Phosphor Icons 2.1 (a biblioteca de ícones do design system). **TypeScript ficou no 5.9, não no 7.0**, porque o `typescript-eslint` 8.70 ainda não o suporta — subir os dois é um PR só, quando der.
+
+O ESLint carrega três regras que não são de estilo e sim do projeto: proíbe `localStorage`/`sessionStorage` (token e dado pessoal só em memória), proíbe `console.log` (vaza dado pessoal no DevTools — constituição §1) e mantém as regras de hooks. Foram verificadas por mutação: quebrar cada uma faz o `npm run lint` falhar.
 
 ### Região de hospedagem — tudo em North Virginia (decidido em 2026-09-15)
 
 | Serviço | Região |
 |---|---|
 | Supabase (Postgres compartilhado) | **`us-east-1`** (N. Virginia). Escolher a região *específica*, não a opção geral "East US", que não garante o local exato. |
-| Cloud Run (backend deste módulo) | **`us-east4`** (N. Virginia) |
+| Render (backend deste módulo) | **`virginia`** (US East / N. Virginia) |
 | Cloudflare R2 | location hint **`enam`** (leste da América do Norte) |
 | Cloudflare Pages | Rede de borda global, sem região a escolher |
-| Módulo financeiro (Render/Railway) | Virginia — o time do financeiro acompanha esta decisão |
+| Módulo financeiro (Render, workspace próprio) | `virginia` — o time do financeiro acompanha esta decisão |
 
-**Por que não São Paulo**, mesmo com Supabase (`sa-east-1`) e Cloud Run (`southamerica-east1`) tendo região lá:
+> **Provedor do backend trocado em 2026-09-29: Cloud Run → Render.** O Google Cloud passou a exigir depósito de R$ 150 para ativar o faturamento. A região continua N. Virginia, agora como `virginia` do Render — o raciocínio abaixo não muda, só o nome do provedor. Detalhes e comparativo: `DEPLOY.md`.
+
+**Por que não São Paulo**, mesmo com Supabase (`sa-east-1`) e provedores tendo região lá:
 
 - **A latência que pesa é backend↔banco, não usuário↔backend.** Cada requisição faz várias consultas (usuário e papéis a cada request por causa da revogação imediata, a operação, o INSERT de auditoria), e cada uma paga a ida e volta. O banco é um só para dois backends, e **Render e Railway não têm região na América do Sul** — com o banco em São Paulo, o financeiro pagaria ~120 ms *por consulta*. Em Virginia os dois backends ficam ao lado do banco e o custo vira uma ida e volta por requisição do usuário.
-- `us-east4` é **Tier 1** de preço no Cloud Run e aceita **domain mapping nativo**. `southamerica-east1` é Tier 2 e não aceita — domínio próprio exigiria Load Balancer (pago) ou Firebase Hosting.
+- O Render **não tem região na América do Sul**: as opções são Oregon, Ohio, Virginia, Frankfurt e Singapura (verificado em 2026-09-29). `virginia` é a única que fica ao lado do banco; `oregon`, que é o padrão do painel, somaria ~70 ms **por consulta**.
 - **Medido em 2026-09-15:** `SELECT 1` do Brasil até o pooler em `us-east-1` levou ~150–210 ms de ida e volta (mediana de 7, variando entre rodadas). É a ordem de grandeza que o usuário em Porto Alegre sente por requisição.
 - **LGPD:** dado de criança armazenado fora do Brasil é transferência internacional (art. 33). O R2 não tem região na América do Sul, então essa condição existiria mesmo com o banco em São Paulo — precisa ser registrada e justificada de qualquer forma (`CONTEXTO_MDCA.md` §15).
 
@@ -85,7 +95,7 @@ A região de um projeto Supabase **não muda depois de criado** — trocar é cr
 |---|---|
 | **Não faz backup nenhum** (backup diário só a partir do Pro, guardado por 7 dias) | Backup próprio, plano B: `docs/BACKUP.md`. |
 | **Pausa o projeto depois de ~7 dias de pouca atividade**, com e-mail de aviso ao dono uma semana antes; os dados sobrevivem e a restauração é manual | Risco concreto em férias escolares. O dump diário provavelmente conta como atividade, sem garantia documentada. O e-mail de aviso precisa chegar a alguém que leia. |
-| **60 conexões no total** no banco (cerca de 13 já usadas pelo próprio Supabase), 200 clientes no pooler | Pool pequeno por instância e limite de instâncias no Cloud Run (§6). O financeiro divide as mesmas 60. |
+| **60 conexões no total** no banco (cerca de 13 já usadas pelo próprio Supabase), 200 clientes no pooler | Pool pequeno por instância (§6). No plano gratuito do Render é uma instância por serviço, logo 5 conexões por módulo. O financeiro divide as mesmas 60. |
 | **Sem papel Read-only e sem papéis por projeto**; o papel Developer roda qualquer SQL no SQL Editor | Quem é membro da organização no Supabase lê e altera todo dado de criança, com ou sem senha. Ver `../../CONTRATO-PROJETO-CICLO.md`. |
 
 O Pro (US$ 25/mês por organização) resolve backup e pausa, não o terceiro nem o quarto ponto. Decisão atual: seguir no Free enquanto a MDCA não assumir o custo.
@@ -112,7 +122,7 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
   ```sql
   GRANT DELETE ON pessoas.<tabela> TO pessoas_app;  -- por que esta tabela precisa
   ```
-  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Melhor ainda (e recomendado quando a spec 004 chegar): um teste que **enumera** `information_schema.role_table_grants` e falha se qualquer tabela do schema fora de um allowlist explícito tiver `DELETE` — checagem central, imune a esquecimento, em vez de uma lista de tabelas escrita à mão no teste.
+  Teste de regressão obrigatório no CI: conectar como `pessoas_app` e verificar que `DELETE` falha nas tabelas de pessoa. Além disso, **existe desde 2026-10-29** a checagem central pelo catálogo: `scripts/testa_privilegios.py` falha se a `pessoas_app` tiver `DELETE` em qualquer tabela do schema fora da allowlist `TABELAS_COM_DELETE` (hoje `usuario_papel`, `limite_login`, `organizacao_eixo`, `dia_atividade`) — imune a esquecimento, sem lista de tabelas proibidas escrita à mão. Tabela nova que precise de `DELETE` entra na allowlist, com justificativa no PR.
 - **`log_auditoria`** (criada uma vez, na spec 001) já nasce com:
   ```sql
   REVOKE UPDATE, DELETE ON pessoas.log_auditoria FROM pessoas_app;
@@ -128,7 +138,14 @@ Duas regras de negócio deste projeto (RN01/RN13 — nunca excluir uma "pessoa";
 - **Todo campo sensível-mas-não-confidencial** (hoje, só `usuario.senha_hash`) tem seu nome adicionado à constante `CAMPOS_NUNCA_LOGADOS` no mesmo arquivo — diferente do ponto acima (que descarta `detalhes_json` inteiro por causa da *tabela*), este filtra por *nome de campo*, então vale para qualquer tabela que um dia tiver uma coluna com esse nome. RN09 permite logar valor anterior/novo de campos alterados para entidades não confidenciais — isso não é um convite para acumular hash de senha, token de sessão, ou qualquer segredo técnico numa tabela retida por 20 anos só porque um diff genérico de campos os incluiria. Ver `specs/001-cadastro-usuario-acesso/plano.md` §5 para a implementação de referência.
 - **Nenhum endpoint expõe estatística de `pessoas.limite_login` por chave individual** (ver `specs/001-.../plano.md` §2.8) — essa tabela existe só para a decisão interna de rate limit; um endpoint que devolvesse "quantas tentativas falhas para este e-mail" viraria um oráculo de existência de conta por outra via que não o próprio login.
 
-### Data API do Supabase (PostgREST) — o schema `pessoas` fica fora, e isso precisa continuar verdade
+### Data API do Supabase (PostgREST) — desde 2026-11-10 as tabelas estão no `public`, protegidas por RLS e por nenhum GRANT
+
+> **Mudou em 2026-11-10 (migration `0008_public`).** Os dois módulos passaram a viver no schema `public`, que a Data API expõe por padrão. A proteção deixou de ser "o schema não está exposto" e passou a ser:
+> - **RLS ligado em toda tabela**, com política só para as roles de aplicação (`pessoas_app`, `pessoas_backup`, `financeiro_app`). `anon`, `authenticated` e `service_role` não têm política: mesmo que um GRANT vaze, não leem linha nenhuma.
+> - **Nenhum GRANT para `anon`, `authenticated` e `service_role`**, nem nos default privileges do `public` (a migration os revoga).
+> - **Tabela nova nasce com RLS, política e GRANT explícitos** na própria migration, e entra em `app/core/db.py::TABELAS_DO_MODULO`. `scripts/testa_privilegios.py` e `scripts/valida_ambiente.py` reprovam tabela sem RLS e qualquer GRANT para os roles da Data API.
+>
+> O texto abaixo é o histórico de quando o schema era `pessoas`.
 
 O Supabase expõe automaticamente uma API REST sobre o Postgres, alcançável pela **publishable key** (a antiga *anon key*), que é pública por design — vai no bundle do frontend. A única autorização nesse caminho é Row Level Security, e **nenhuma tabela deste módulo tem RLS habilitado**. Ou seja: se o schema `pessoas` for exposto nessa API, o cadastro de crianças fica legível por qualquer pessoa que tenha a chave pública, sem passar por nenhuma linha do nosso backend, sem autenticação e sem auditoria — contornando por fora a constituição §1 e §6.
 
@@ -167,6 +184,7 @@ Ver decisão em `CONTEXTO_MDCA.md` §14: o MVP registra metadado de consentiment
   GET /api/v1/criancas?pagina=1&tamanho=20
   { "itens": [...], "total": 137, "pagina": 1, "tamanho": 20 }
   ```
+- **Nomes de campo na resposta saem em `camelCase`** (`eixoAtuacaoId`, `criadoEm`), embora sejam `snake_case` no Python e no banco. A conversão é automática, na borda (`app/schemas/comum.py::ModeloDaApi`), e não campo a campo — assim ninguém esquece. O vocabulário continua em português (PADROES §3); muda só a capitalização, para o frontend TypeScript não conviver com dois estilos. **Parâmetros de query seguem em `snake_case`/português** (`?pagina=`, `?projeto_id=`), como já estava.
 - Datas: sempre UTC, formato ISO 8601 (`2026-09-01T00:00:00Z`) no armazenamento e na API. Conversão de fuso é responsabilidade do frontend. Lembrete de RN07: **data da atividade** (`data`) e **data do registro** (`criado_em`/`registrado_em`) são sempre campos distintos quando a entidade permitir lançamento retroativo.
 - Autenticação via header `Authorization: Bearer <token>`. Toda dependência de autorização confere `usuario.ativo` a cada requisição — revogar acesso (US-04) precisa ser imediato, não esperar o token expirar.
 - Documentação automática do FastAPI (`/docs`, `/redoc`) disponível em dev/staging; em produção, atrás de autenticação ou desabilitada — nunca pública, mesmo sendo "só documentação", porque expõe o formato de dados de criança.
@@ -220,11 +238,11 @@ R2_SECRET_ACCESS_KEY=
 R2_ENDPOINT_URL=
 ```
 
-**Pool e instâncias:** o banco do plano Free tem 60 conexões para os dois módulos. Cada instância do Cloud Run abre no máximo `DB_POOL_SIZE + DB_MAX_OVERFLOW` (5 por padrão); o deploy fixa `--max-instances=3` (15 conexões no pior caso). O padrão do SQLAlchemy (5 + 10) esgotaria o banco com 3 instâncias. Se um dia faltar conexão com uso real, o próximo passo é o *Transaction pooler* só em runtime (`prepare_threshold=None` no psycopg) — a trava de admins usa lock de transação e continua funcionando nesse modo.
+**Pool e instâncias:** o banco do plano Free tem 60 conexões para os dois módulos. Cada instância abre no máximo `DB_POOL_SIZE + DB_MAX_OVERFLOW` (5 por padrão). No plano gratuito do Render há **uma instância por serviço**, então o teto é 5 conexões — mais folgado que o arranjo anterior no Cloud Run, que permitia até 3 instâncias (15 conexões). O padrão do SQLAlchemy (5 + 10) esgotaria o banco com 3 instâncias. Se um dia faltar conexão com uso real, o próximo passo é o *Transaction pooler* só em runtime (`prepare_threshold=None` no psycopg) — a trava de admins usa lock de transação e continua funcionando nesse modo.
 
 `JWT_SECRET` é rotacionado manualmente — trocar o valor invalida todo token emitido, forçando novo login em toda a equipe. O procedimento completo (o que se troca onde, em que ordem, e como conferir depois) está em `RUNBOOK_ROTACAO.md`, junto com o SQL de `infra/supabase-rotacao-de-credenciais.sql`.
 
-**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). Cloud Run e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
+**`DATABASE_URL` do Supabase — usar o "Session pooler", não a "Direct connection" (achado ao configurar o ambiente da spec 001):** a Direct connection do Supabase (`db.<ref>.supabase.co`) resolve **só em IPv6** por padrão (a menos que o projeto pague o add-on de IPv4). O Render e a maioria dos ambientes de CI/execução local são IPv4-only — a conexão falha com "Network is unreachable", não com erro de credencial, o que confunde o diagnóstico. Usar sempre o **Session pooler** (Project Settings → Database → Connection string → aba URI → modo "Session pooler"): resolve em IPv4, mantém suporte a `CREATE TABLE`/prepared statements (ao contrário do "Transaction pooler", que não serve para migration). Formato: `postgresql://postgres.<project-ref>:<senha>@aws-N-<região>.pooler.supabase.com:5432/postgres` — o prefixo `aws-0`/`aws-1` varia por projeto; copiar exatamente como o painel mostra. No `.env`, trocar o esquema para `postgresql+psycopg://` e acrescentar `?sslmode=require`. Confirmado por teste de conectividade direta durante o setup da spec 001.
 
 **Cada role tem a própria senha, e nenhum segredo é reaproveitado.** `DATABASE_URL` leva a senha da `pessoas_app` (criada em `infra/supabase-provisionamento.sql`); `DATABASE_URL_MIGRATIONS` leva a senha do banco do painel do Supabase; `JWT_SECRET` é um terceiro valor. Senha repetida entre as duas URLs anula a separação de privilégio; `JWT_SECRET` igual a uma senha de banco faz um vazamento abrir as duas portas. Gerar com `openssl rand -hex 32` — hex não tem caractere que precise de escape na URL.
 

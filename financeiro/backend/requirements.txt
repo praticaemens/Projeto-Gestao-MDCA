@@ -1,0 +1,19 @@
+# Producao. Espelha o pessoas/backend/requirements.txt de proposito: os dois
+# modulos falam com o MESMO Postgres, e versao diferente de driver ou de
+# SQLAlchemy entre eles e uma fonte de bug que ninguem vai procurar ali.
+# Mudar aqui e decisao deste modulo — so registre o motivo.
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+sqlalchemy==2.0.36
+alembic==1.14.0
+psycopg[binary]==3.2.3
+pydantic==2.10.3
+pydantic-settings==2.6.1
+
+# Valida o token emitido pelo modulo pessoas. MESMO pin do outro modulo de
+# proposito: os dois leem o mesmo token, e divergencia de versao na biblioteca
+# de JWT entre eles e um bug que ninguem vai procurar ali.
+pyjwt==2.10.1
+
+# Upload do comprovante (multipart/form-data). O FastAPI exige para `File()`.
+python-multipart==0.0.20

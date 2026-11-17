@@ -13,7 +13,7 @@ def _inserir(db, email: str) -> None:
     with db.begin_nested():
         db.execute(
             text(
-                "INSERT INTO pessoas.usuario (nome, email, senha_hash) "
+                "INSERT INTO public.usuario (nome, email, senha_hash) "
                 "VALUES ('Ficticio', :email, 'x')"
             ),
             {"email": email},

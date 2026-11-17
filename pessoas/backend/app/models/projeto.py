@@ -44,7 +44,7 @@ class Projeto(Base):
     # (CONTEXTO_MDCA.md 5.6 #1) e precisa entrar sem ALTER TYPE.
     tipo: Mapped[str] = mapped_column(String(30), nullable=False)
     eixo_atuacao_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("pessoas.eixo_atuacao.id"), nullable=False
+        BigInteger, ForeignKey("eixo_atuacao.id"), nullable=False
     )
     descricao: Mapped[str | None] = mapped_column(Text)
     ativo: Mapped[bool] = mapped_column(
