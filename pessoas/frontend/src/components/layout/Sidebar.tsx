@@ -59,7 +59,8 @@ function Marca({ recolhida }: { recolhida: boolean }) {
   if (recolhida) return <span className="sb__monograma">M</span>;
   return (
     <span className="sb__letreiro">
-      MDCA <span className="sb__letreiro-modulo">Pessoas</span>
+      {/* "Gestão", não "Pessoas": o app passou a servir os dois módulos. */}
+      MDCA <span className="sb__letreiro-modulo">Gestão</span>
     </span>
   );
 }
