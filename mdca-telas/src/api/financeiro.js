@@ -85,6 +85,7 @@ export async function salvarLancamento(alterado, original) {
 
 /** Total por rubrica, calculado no servidor com todas as categorias do banco. */
 export const buscarPrestacaoContas = () => requisitar(`${API_FINANCEIRO}/prestacao-contas`);
+export const buscarAuditoria = (pagina, tamanho) => requisitar(`${API_FINANCEIRO}/auditoria?pagina=${pagina}&tamanho=${tamanho}`);
 
 export const excluirLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}`, { metodo: "DELETE" });
 export const restaurarLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}/restaurar`, { metodo: "POST" });

@@ -12,7 +12,7 @@ import { inputStyle } from "./components/inputStyle.js";
 import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
-import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
+import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen } from "./features/financeiro/index.js";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
@@ -677,6 +677,9 @@ export default function App() {
                 solicitado={false}
                 textoSemAcesso="Seu perfil não inclui a prestação de contas. Para ter acesso, fale com quem administra o sistema."
               />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "auditoria" && (
+              <AuditoriaScreen key={usuario.id} permitido={usuario.financeiro?.administrar === true} />
             )}
 
             {/* ---------------- ADMINISTRATIVO ---------------- */}

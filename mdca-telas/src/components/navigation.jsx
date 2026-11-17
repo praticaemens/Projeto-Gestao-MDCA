@@ -13,6 +13,7 @@ const NAV = {
       { key: "lancamentos", label: "Lançamentos", icon: Receipt },
       { key: "projetos", label: "Projetos", icon: FolderKanban },
       { key: "prestacao", label: "Prestação de contas", icon: FileText },
+      { key: "auditoria", label: "Auditoria", icon: ClipboardList },
       { key: "calendario", label: "Calendário", icon: Calendar },
     ],
   },

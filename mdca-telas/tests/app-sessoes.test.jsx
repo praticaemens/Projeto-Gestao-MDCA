@@ -24,6 +24,7 @@ const CONTAS = {
   "sem@seed.test": { id: 105, nome: "Sem Papel", papel: "nenhum", descricao: "" },
 };
 let deleteAtrasado;
+let responderAuditoria;
 
 function apiFalsa() {
   const porToken = {};
@@ -53,6 +54,7 @@ function apiFalsa() {
     }
     if (caminho === `${FIN}/contas-financeiras`) return json([{ id: 11, projetoId: 1, nome: "Conta Real", ativa: true }]);
     if (caminho === `${FIN}/opcoes`) return json({ categorias: { saida: ["Serviços"], entrada: ["Doação PF"] } });
+    if (caminho === `${FIN}/auditoria`) return responderAuditoria(url, opcoes);
     if (caminho === `${FIN}/lancamentos`) {
       return json({ itens: [{ id: conta.id, tipo: "saida", valor: -10, data: "01/07", dataISO: "2026-07-01", vencimentoISO: null, descricao: conta.descricao, rubrica: "Serviços", status: "Pago", projetoId: 1, contaFinanceiraId: 11, conta: "Conta Real", fonteRecurso: "Doações", formaPagamento: "PIX", contato: "", observacoes: "", comprovante: null }], total: 1, pagina: 1, tamanho: 500 });
     }
@@ -76,7 +78,130 @@ const portaisNoMenu = () => {
   return ["Financeiro", "Administrativo", "Psicologia"].filter((p) => within(menu).queryByText(p, { exact: true }));
 };
 
-beforeEach(() => { apiFalsa(); });
+beforeEach(() => {
+  responderAuditoria = jest.fn();
+  apiFalsa();
+});
+
+const eventoAuditoria = {
+  id: 2, ocorridoEm: "2026-11-17T15:23:45Z", usuarioNome: "Bia Real", usuarioId: 102,
+  acao: "editar", entidade: "lancamento", entidadeId: 19, antes: { valor: -150 }, depois: { valor: -180 },
+};
+const primeiraPaginaAuditoria = Array.from({ length: 10 }, (_, i) => ({ ...eventoAuditoria, id: 12 - i }));
+const segundaPaginaAuditoria = [eventoAuditoria, {
+  ...eventoAuditoria, id: 1, usuarioNome: null, usuarioId: 102, acao: "criar", antes: null,
+}];
+const respostaAuditoria = (itens, pagina = 1, total = 12) => json({ itens, total, pagina, tamanho: 10 });
+const urlAuditoria = (pagina) => `${FIN}/auditoria?pagina=${pagina}&tamanho=10`;
+
+async function abrirAuditoria(user, email = "ana@seed.test") {
+  await entrar(user, email);
+  await user.click(await screen.findByRole("button", { name: "Auditoria" }));
+}
+
+test("admin pagina pela API, lê um evento e retorna à mesma página", async () => {
+  const user = userEvent.setup();
+  let liberarPrimeira;
+  let liberarSegunda;
+  responderAuditoria
+    .mockImplementationOnce(() => new Promise((resolve) => { liberarPrimeira = resolve; }))
+    .mockImplementationOnce(() => new Promise((resolve) => { liberarSegunda = resolve; }))
+    .mockReturnValue(respostaAuditoria(primeiraPaginaAuditoria));
+  render(<App />);
+  await abrirAuditoria(user);
+  expect(screen.getByRole("status")).toHaveTextContent("Carregando auditoria");
+  expect(responderAuditoria).toHaveBeenCalledWith(urlAuditoria(1), expect.objectContaining({ headers: { Authorization: "Bearer tk-ana@seed.test" } }));
+  liberarPrimeira(respostaAuditoria(primeiraPaginaAuditoria));
+
+  const lista = await screen.findByRole("table", { name: "Eventos da auditoria financeira" });
+  expect(screen.getByText("Total de eventos: 12")).toBeVisible();
+  expect(screen.getByText("Página 1 de 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
+  expect(within(lista).getAllByRole("button").map((b) => b.textContent)).toEqual(primeiraPaginaAuditoria.map(({ id }) => `Ver evento #${id}`));
+  await user.click(screen.getByRole("button", { name: "Próxima" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Carregando auditoria");
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  liberarSegunda(respostaAuditoria(segundaPaginaAuditoria, 2));
+
+  const segundaLista = await screen.findByRole("table");
+  expect(screen.getByText("Total de eventos: 12")).toBeVisible();
+  expect(screen.getByText("Página 2 de 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
+  expect(within(segundaLista).getAllByRole("button").map((b) => b.textContent)).toEqual(["Ver evento #2", "Ver evento #1"]);
+  const verEvento = within(segundaLista).getByRole("button", { name: "Ver evento #2" });
+  await user.click(verEvento);
+  const painel = screen.getByRole("region", { name: "Evento #2" });
+  const detalhe = within(painel);
+  expect(detalhe.getByText("Bia Real")).toBeVisible();
+  expect(painel.querySelector("time")).toHaveAttribute("datetime", eventoAuditoria.ocorridoEm);
+  expect(detalhe.getByText("editar")).toBeVisible();
+  expect(detalhe.getByText("lancamento #19")).toBeVisible();
+  expect(detalhe.getByRole("region", { name: "Antes" })).toHaveTextContent('"valor": -150');
+  expect(detalhe.getByRole("region", { name: "Depois" })).toHaveTextContent('"valor": -180');
+  expect(detalhe.getAllByRole("button")).toEqual([detalhe.getByRole("button", { name: "Fechar detalhe" })]);
+  await user.click(detalhe.getByRole("button", { name: "Fechar detalhe" }));
+  expect(screen.getByText("Página 2 de 2")).toBeVisible();
+  expect(verEvento).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: "Ver evento #1" }));
+  const criacao = within(screen.getByRole("region", { name: "Evento #1" }));
+  expect(criacao.getByText("Usuário #102")).toBeVisible();
+  expect(criacao.getByRole("region", { name: "Antes" })).toHaveTextContent("Estado indisponível.");
+  await user.click(criacao.getByRole("button", { name: "Fechar detalhe" }));
+  await user.click(screen.getByRole("button", { name: "Anterior" }));
+  expect(await screen.findByText("Página 1 de 2")).toBeVisible();
+  expect(responderAuditoria.mock.calls.map(([url]) => url)).toEqual([1, 2, 1].map(urlAuditoria));
+});
+
+test("trilha vazia exibe total zero e não permite avançar", async () => {
+  const user = userEvent.setup();
+  responderAuditoria.mockReturnValue(respostaAuditoria([], 1, 0));
+  render(<App />);
+  await abrirAuditoria(user);
+  expect(await screen.findByText("Nenhum evento de auditoria financeira.")).toBeVisible();
+  expect(screen.getByText("Total de eventos: 0")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
+});
+
+test("tesouraria vê acesso negado sem consulta após sair da sessão administrativa", async () => {
+  const user = userEvent.setup();
+  responderAuditoria.mockReturnValue(respostaAuditoria(primeiraPaginaAuditoria));
+  render(<App />);
+  await abrirAuditoria(user);
+  expect(await screen.findByRole("table")).toBeVisible();
+  await sair(user);
+
+  await abrirAuditoria(user, "bia@seed.test");
+  expect(screen.getByText(/Acesso negado à auditoria financeira/)).toBeVisible();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(responderAuditoria).toHaveBeenCalledTimes(1);
+});
+
+test("403 da API retira os eventos que admin via na página anterior", async () => {
+  const user = userEvent.setup();
+  responderAuditoria.mockReturnValueOnce(respostaAuditoria(primeiraPaginaAuditoria)).mockReturnValue(json({}, 403));
+  render(<App />);
+  await abrirAuditoria(user);
+  await user.click(await screen.findByRole("button", { name: "Próxima" }));
+  expect(await screen.findByText(/Acesso negado à auditoria financeira/)).toBeVisible();
+  expect(screen.queryByRole("table", { hidden: true })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Total de eventos/)).not.toBeInTheDocument();
+});
+
+test("falha de consulta pode ser repetida na mesma página", async () => {
+  const user = userEvent.setup();
+  responderAuditoria
+    .mockReturnValueOnce(respostaAuditoria(primeiraPaginaAuditoria))
+    .mockReturnValueOnce(json({}, 503))
+    .mockReturnValueOnce(respostaAuditoria(segundaPaginaAuditoria, 2));
+  render(<App />);
+  await abrirAuditoria(user);
+  await user.click(await screen.findByRole("button", { name: "Próxima" }));
+  expect(await screen.findByText("Não foi possível carregar a auditoria financeira.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
+  expect(await screen.findByText("Página 2 de 2")).toBeVisible();
+  expect(responderAuditoria.mock.calls.map(([url]) => url)).toEqual([1, 2, 2].map(urlAuditoria));
+});
 
 test("não existe conta de demonstração nem senha pronta na tela de login", async () => {
   render(<App />);

@@ -21,3 +21,5 @@ Reserve um projeto e uma conta fictícios por cenário, sem lançamentos no iní
 | **1.4 · Comparação anual (US 18)** | Registre em janeiro R$ 100 recebidos e R$ 40 pagos no primeiro ano e R$ 140 recebidos e R$ 55 pagos no segundo. Inclua R$ 25 a pagar no segundo ano. Compare os anos na visão mensal e repita após recarga. Os rótulos de 2025 e 2026 e os totais realizados coincidiram com `/painel/serie` para cada ano e projeto (`200`). Os R$ 25 ficaram fora das séries realizadas. `/lancamentos` devolveu os cinco registros com `200`. |
 
 Na L1-02, a saúde do processo de Pessoas foi confirmada em `/saude`. As revisões do banco foram consultadas diretamente na L1-01 e o Financeiro retornou `200` em `/saude/banco` nas duas etapas.
+
+Consulte o [aceite da L1-03](ACEITE_L1_03.md) para a consulta de auditoria e os testes de imutabilidade no mesmo ambiente.
