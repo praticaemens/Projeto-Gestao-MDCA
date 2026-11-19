@@ -60,8 +60,10 @@ function Marca({ recolhida }: { recolhida: boolean }) {
   if (recolhida) return <span className="sb__monograma">M</span>;
   return (
     <span className="sb__letreiro">
+      {/* Logo no lugar do letreiro de texto, e "Gestão" no lugar de "Pessoas":
+          o app passou a servir os dois módulos. */}
       <img src={logo} alt="MDCA" width={96} height={35} className="sb__logo" />
-      <span className="sb__letreiro-modulo">Pessoas</span>
+      <span className="sb__letreiro-modulo">Gestão</span>
     </span>
   );
 }
