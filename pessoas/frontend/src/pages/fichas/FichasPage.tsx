@@ -20,7 +20,8 @@ import { formatarData } from "@/types/formatar";
 import type { Ficha } from "@/types/ficha";
 import { FichaEmLeitura } from "./FichaEmLeitura";
 import { FormularioDeFicha } from "./FormularioDeFicha";
-import { MODELOS, modeloPorChave, type ModeloDeFicha } from "./modelos";
+import { modelosDisponiveis } from "./disponiveis";
+import { modeloPorChave, type ModeloDeFicha } from "./modelos";
 
 type Visao = { tipo: "lista" } | { tipo: "ver"; id: number } | { tipo: "nova"; chave: string };
 
@@ -32,8 +33,29 @@ export default function FichasPage() {
   const [params, setParams] = useSearchParams();
   const criancaParam = Number(params.get("crianca"));
   const criancaFiltro = Number.isInteger(criancaParam) && criancaParam > 0 ? criancaParam : undefined;
+  const idDoParametro = (nome: string) => {
+    const n = Number(params.get(nome));
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  };
+  const projetoFiltro = idDoParametro("projeto");
+  const pessoaFiltro = idDoParametro("pessoa");
 
-  const [visao, setVisao] = useState<Visao>({ tipo: "lista" });
+  // `?novo=<modelo>` abre o formulário direto e `?ver=<id>` abre uma ficha: é como o perfil da
+  // criança, da pessoa e a página do projeto levam para cá.
+  //
+  // O que vem da URL é conferido contra `disponiveis` antes de virar formulário
+  // (ver abaixo, em `visao.tipo === "nova"`). NÃO dá para confiar no backend
+  // aqui: `POST /fichas` exige só `preencher_fichas` — admin, coordenação,
+  // educador e psicólogo — e `services/fichas.py::criar` não checa `atender`
+  // para os modelos psicossociais. Sem a conferência na tela,
+  // `/fichas?novo=evolucao&projeto=N` deixava um educador gravar uma Ficha de
+  // Evolução, que depois nem a coordenação consegue ler (RN08 no `listar`).
+  const [visao, setVisao] = useState<Visao>(() => {
+    const modelo = modeloPorChave(params.get("novo") ?? "");
+    if (modelo) return { tipo: "nova", chave: modelo.chave };
+    const ver = idDoParametro("ver");
+    return ver ? { tipo: "ver", id: ver } : { tipo: "lista" };
+  });
   const fichas = useFichas();
   const criancas = useCriancas();
   const projetos = useProjetos({ pagina: 1, tamanho: 100 });
@@ -41,12 +63,7 @@ export default function FichasPage() {
   const pessoas = useUsuarios({ pagina: 1, tamanho: 100 }, verEquipe);
 
   // Quem pode preencher o quê. Só decide o que oferecer: o backend confere de novo.
-  const disponiveis = MODELOS.filter((m) => {
-    if (!permissoes?.preencherFichas) return false;
-    if (m.alvo === "projeto") return permissoes.atender; // conteúdo psicossocial: é a psicologia quem escreve
-    if (m.alvo === "pessoa") return verEquipe; // sem lista de pessoas não há dono para escolher
-    return true;
-  });
+  const disponiveis = modelosDisponiveis(permissoes);
 
   const nomeDaCrianca = useMemo(() => new Map((criancas.data ?? []).map((c) => [c.id, c.nome])), [criancas.data]);
   const nomeDoProjeto = useMemo(() => new Map((projetos.data?.itens ?? []).map((p) => [p.id, p.nome])), [projetos.data]);
@@ -81,13 +98,29 @@ export default function FichasPage() {
   }
 
   // Filtro por criança: só vale para modelo de alvo criança — id de pessoa e id de criança são numeração diferente.
-  const visiveis = criancaFiltro
-    ? todas.filter((f) => modeloPorChave(f.modelo)?.alvo === "crianca" && f.alvos.includes(criancaFiltro))
-    : todas;
+  // O mesmo vale para pessoa: cada alvo tem a sua numeração.
+  const visiveis = todas.filter((f) => {
+    const alvo = modeloPorChave(f.modelo)?.alvo;
+    if (criancaFiltro && !(alvo === "crianca" && f.alvos.includes(criancaFiltro))) return false;
+    if (pessoaFiltro && !(alvo === "pessoa" && f.alvos.includes(pessoaFiltro))) return false;
+    if (projetoFiltro && f.projetoId !== projetoFiltro) return false;
+    return true;
+  });
+  const rotuloDoFiltro = criancaFiltro
+    ? `Filtrando por ${nomeDaCrianca.get(criancaFiltro) ?? "uma criança"}`
+    : pessoaFiltro
+      ? `Filtrando por ${nomeDaPessoa.get(pessoaFiltro) ?? "uma pessoa"}`
+      : projetoFiltro
+        ? `Filtrando por ${nomeDoProjeto.get(projetoFiltro) ?? "um projeto"}`
+        : null;
 
   if (visao.tipo === "nova") {
     const modelo = modeloPorChave(visao.chave);
-    if (modelo) {
+    // Existir no catálogo não basta: tem de estar entre os que ESTA pessoa
+    // preenche. Modelo que ela não preenche cai na lista, igual a um `?novo=`
+    // com chave inexistente.
+    const podePreencher = modelo && disponiveis.some((m) => m.chave === modelo.chave);
+    if (modelo && podePreencher) {
       return (
         <div className="ds-page">
           <PageHeader title={modelo.titulo} subtitle={`${ROTULO_DO_ALVO[modelo.alvo]} · ${modelo.quando}`}>
@@ -101,6 +134,8 @@ export default function FichasPage() {
             projetos={(projetos.data?.itens ?? []).filter((p) => p.ativo)}
             pessoas={pessoas.data?.itens ?? []}
             criancaInicial={criancaFiltro}
+            projetoInicial={projetoFiltro}
+            pessoaInicial={pessoaFiltro}
             onCancelar={() => setVisao({ tipo: "lista" })}
             onSalvo={() => setVisao({ tipo: "lista" })}
           />
@@ -201,13 +236,13 @@ export default function FichasPage() {
         <h2 id="fichas-preenchidas" className="ds-t2">
           Fichas preenchidas
         </h2>
-        {criancaFiltro && (
+        {rotuloDoFiltro && (
           <div className="fichas-filtro">
-            <Tag tone="info" label={`Filtrando por ${nomeDaCrianca.get(criancaFiltro) ?? "uma criança"}`} />
+            <Tag tone="info" label={rotuloDoFiltro} />
             <LinkButton
               onClick={() => {
                 const novos = new URLSearchParams(params);
-                novos.delete("crianca");
+                ["crianca", "pessoa", "projeto"].forEach((chave) => novos.delete(chave));
                 setParams(novos);
               }}
             >
@@ -223,7 +258,7 @@ export default function FichasPage() {
           columns={colunas}
           searchPlaceholder="Buscar por ficha ou nome"
           emptyPrimeiro={
-            criancaFiltro ? "Nenhuma ficha desta criança que você possa ver." : "Nenhuma ficha preenchida ainda."
+            rotuloDoFiltro ? "Nenhuma ficha deste filtro que você possa ver." : "Nenhuma ficha preenchida ainda."
           }
           footerLabel="fichas"
         />

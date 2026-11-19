@@ -19,6 +19,7 @@ const CriancaPerfilPage = lazy(() => import("@/pages/criancas/CriancaPerfilPage"
 const CalendarioPage = lazy(() => import("@/pages/calendario/CalendarioPage"));
 const FichasPage = lazy(() => import("@/pages/fichas/FichasPage"));
 const AtendimentosPage = lazy(() => import("@/pages/atendimentos/AtendimentosPage"));
+const PessoaPerfilPage = lazy(() => import("@/pages/pessoas/PessoaPerfilPage"));
 const SolicitacoesPage = lazy(() => import("@/pages/solicitacoes/SolicitacoesPage"));
 const PessoasPage = lazy(() => import("@/pages/pessoas/PessoasPage"));
 const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/ConfiguracoesPage"));
@@ -65,7 +66,11 @@ export const CONFIG_DE_ROTAS = [
           },
           {
             element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
-            children: [{ path: "/pessoas", element: <PessoasPage /> }],
+            children: [
+              { path: "/pessoas", element: <PessoasPage /> },
+              // Perfil da pessoa (#30) nao pode ser menos restrito que a lista.
+              { path: "/pessoas/:id", element: <PessoaPerfilPage /> },
+            ],
           },
           {
             // Só `admin`: o backend diz "o admin ve todos e decide"

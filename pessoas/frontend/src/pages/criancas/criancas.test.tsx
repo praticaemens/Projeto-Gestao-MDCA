@@ -146,7 +146,7 @@ describe("CriancaPerfilPage", () => {
     api([ANA]);
     montar("/criancas/7", GERIR);
     expect(await screen.findByRole("heading", { name: "Ana de Teste" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /ver fichas/i })).toHaveAttribute("href", "/fichas?crianca=7");
+    expect(screen.getByRole("link", { name: /ver todas as fichas/i })).toHaveAttribute("href", "/fichas?crianca=7");
   });
 
   it("trata id inválido", async () => {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ATIVO_NA_TELA,
   Button,
@@ -18,6 +19,20 @@ import { PessoaModal } from "./PessoaModal";
 import { ErroDaApi } from "@/types/api";
 import type { Usuario } from "@/types/usuario";
 
+type GrupoDePessoas = "todas" | "funcionarios" | "psicologos";
+
+/**
+ * Os grupos do protótipo ("Funcionários" e "Psicólogos"), como abas da mesma lista.
+ * Funcionários = quem tem algum papel além de psicólogo; Psicólogos = quem tem o papel
+ * `psicologo`. Quem tem os dois aparece nos dois. É só filtro de tela: não é o cadastro
+ * de RH (spec 013), que ainda não existe no backend.
+ */
+const GRUPOS: Record<GrupoDePessoas, { rotulo: string; cabe: (u: Usuario) => boolean }> = {
+  todas: { rotulo: "Todas", cabe: () => true },
+  funcionarios: { rotulo: "Funcionários", cabe: (u) => u.papeis.some((p) => p !== "psicologo") },
+  psicologos: { rotulo: "Psicólogos", cabe: (u) => u.papeis.includes("psicologo") },
+};
+
 /**
  * Pessoas e acessos. Equivale ao `PessoasScreen` do protótipo, com uma
  * diferença que não é estética: lá o botão era "Excluir", com modal
@@ -32,11 +47,23 @@ export default function PessoasPage() {
   const [confirmando, setConfirmando] = useState<Usuario | null>(null);
   const [criando, setCriando] = useState(false);
   const [editandoId, setEditandoId] = useState<number | null>(null);
+  const [params, setParams] = useSearchParams();
+  const grupo: GrupoDePessoas = params.get("grupo") === "funcionarios" || params.get("grupo") === "psicologos"
+    ? (params.get("grupo") as GrupoDePessoas)
+    : "todas";
   // Só decide o que mostrar; quem autoriza é o backend (403).
   const podeAdministrar = eu?.permissoes?.administrar ?? temPapel("admin");
 
   const colunas: Coluna<Usuario>[] = [
-    { key: "nome", label: "Nome" },
+    {
+      key: "nome",
+      label: "Nome",
+      render: (u) => (
+        <Link to={`/pessoas/${u.id}`} className="ds-link-btn">
+          {u.nome}
+        </Link>
+      ),
+    },
     { key: "email", label: "E-mail", mono: true },
     {
       key: "papeis",
@@ -109,7 +136,7 @@ export default function PessoasPage() {
     );
   }
 
-  const usuarios = data?.itens ?? [];
+  const usuarios = (data?.itens ?? []).filter(GRUPOS[grupo].cabe);
   const editando = usuarios.find((u) => u.id === editandoId);
 
   return (
@@ -149,6 +176,25 @@ export default function PessoasPage() {
           }}
         />
       )}
+
+      <div className="ds-seg" role="group" aria-label="Grupo de pessoas">
+        {(Object.keys(GRUPOS) as GrupoDePessoas[]).map((chave) => (
+          <button
+            key={chave}
+            type="button"
+            className="ds-seg__item"
+            aria-pressed={grupo === chave}
+            onClick={() => {
+              const novos = new URLSearchParams(params);
+              if (chave === "todas") novos.delete("grupo");
+              else novos.set("grupo", chave);
+              setParams(novos, { replace: true });
+            }}
+          >
+            {GRUPOS[chave].rotulo}
+          </button>
+        ))}
+      </div>
 
       <DataTable
         urlNs="pes"

@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { useLogin } from "@/api/sessao";
 import { useSessao } from "@/auth/useSessao";
+import logo from "@/assets/logo.svg";
 import { ErroDaApi } from "@/types/api";
 
 /**
@@ -53,7 +54,7 @@ export default function LoginPage() {
     <main className="login">
       <Card className="login__card">
         <div className="login__marca">
-          <span className="login__logo">MDCA</span>
+          <img src={logo} alt="MDCA" width={137} height={50} className="login__logo-img" />
           <p className="ds-caption">Entre com sua conta institucional.</p>
         </div>
 

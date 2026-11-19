@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 import { Icon } from "@/components/ui";
 import { NAVEGACAO } from "@/navegacao";
 import { useSessao } from "@/auth/useSessao";
+import logo from "@/assets/logo.svg";
 import { useEuNoFinanceiro } from "@/api/financeiro";
 
 export function Sidebar({ recolhida }: { recolhida: boolean }) {
@@ -59,8 +60,10 @@ function Marca({ recolhida }: { recolhida: boolean }) {
   if (recolhida) return <span className="sb__monograma">M</span>;
   return (
     <span className="sb__letreiro">
-      {/* "Gestão", não "Pessoas": o app passou a servir os dois módulos. */}
-      MDCA <span className="sb__letreiro-modulo">Gestão</span>
+      {/* Logo no lugar do letreiro de texto, e "Gestão" no lugar de "Pessoas":
+          o app passou a servir os dois módulos. */}
+      <img src={logo} alt="MDCA" width={96} height={35} className="sb__logo" />
+      <span className="sb__letreiro-modulo">Gestão</span>
     </span>
   );
 }

@@ -67,4 +67,14 @@ describe("rotas × navegação", () => {
   it("o perfil da criança é tão restrito quanto a lista", () => {
     expect(MAPA.get("/criancas/:id")).toEqual(MAPA.get("/criancas"));
   });
+
+  /**
+   * Páginas de detalhe não aparecem no menu, então a comparação item a item
+   * acima não as alcança. Elas costumam nascer no mesmo PR da listagem e ficar
+   * de fora da guarda — foi o que quase aconteceu com `/pessoas/:id`, que veio
+   * no PR #30 solto, enquanto `/pessoas` já exigia papel.
+   */
+  it("o perfil da pessoa é tão restrito quanto a lista", () => {
+    expect(MAPA.get("/pessoas/:id")).toEqual(MAPA.get("/pessoas"));
+  });
 });

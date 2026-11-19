@@ -45,3 +45,28 @@ describe("PessoasPage", () => {
     expect(await screen.findByRole("button", { name: "Revogar acesso" })).toBeDisabled();
   });
 });
+
+describe("PessoasPage: grupos e perfil", () => {
+  const FUNC: Usuario = { ...OUTRA, id: 3, nome: "Carlos Educador", email: "carlos@seed.mdca.example", papeis: ["educador"] };
+
+  it("separa Funcionários e Psicólogos em abas da mesma lista", async () => {
+    responderApi(200, pagina([OUTRA, FUNC]));
+    renderizar(<PessoasPage />, { papeis: ["admin"], rota: "/pessoas" });
+    expect(await screen.findByText("Carlos Educador")).toBeInTheDocument();
+    expect(screen.getByText("Marina Prado Teixeira")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Psicólogos" }));
+    expect(screen.queryByText("Carlos Educador")).not.toBeInTheDocument();
+    expect(screen.getByText("Marina Prado Teixeira")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Funcionários" }));
+    expect(screen.getByText("Carlos Educador")).toBeInTheDocument();
+    expect(screen.queryByText("Marina Prado Teixeira")).not.toBeInTheDocument();
+  });
+
+  it("o nome leva ao perfil da pessoa", async () => {
+    responderApi(200, pagina([OUTRA]));
+    renderizar(<PessoasPage />, { papeis: ["admin"] });
+    expect(await screen.findByRole("link", { name: "Marina Prado Teixeira" })).toHaveAttribute("href", "/pessoas/2");
+  });
+});
