@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { RotaProtegida } from "@/auth/RotaProtegida";
+import { RotaDoFinanceiro } from "@/auth/RotaDoFinanceiro";
 import { Layout } from "@/components/layout/Layout";
 
 /**
@@ -27,7 +28,11 @@ const PainelFinanceiroPage = lazy(() => import("@/pages/financeiro/PainelFinance
 const LancamentosPage = lazy(() => import("@/pages/financeiro/LancamentosPage"));
 const PrestacaoContasPage = lazy(() => import("@/pages/financeiro/PrestacaoContasPage"));
 
-const rotas = createBrowserRouter([
+/**
+ * A tabela, separada do router, para `rotas.test.tsx` poder conferir que cada
+ * rota exige os mesmos papéis que o item correspondente em `navegacao.ts`.
+ */
+export const CONFIG_DE_ROTAS = [
   { path: "/login", element: <LoginPage /> },
   {
     element: <RotaProtegida />,
@@ -35,28 +40,48 @@ const rotas = createBrowserRouter([
       {
         element: <Layout />,
         children: [
+          // Toda pessoa com acesso ao sistema.
           { path: "/", element: <PainelPage /> },
           { path: "/projetos", element: <ProjetosPage /> },
           { path: "/projetos/:id", element: <ProjetoDetalhePage /> },
-          { path: "/criancas", element: <CriancasPage /> },
-          { path: "/criancas/:id", element: <CriancaPerfilPage /> },
-          { path: "/calendario", element: <CalendarioPage /> },
-          { path: "/fichas", element: <FichasPage /> },
-          { path: "/atendimentos", element: <AtendimentosPage /> },
           { path: "/configuracoes", element: <ConfiguracoesPage /> },
-          // Sem `RotaProtegida` por papel: quem autoriza o financeiro é o
-          // backend deles, e os papéis daqui não descrevem aquele acesso. A
-          // tela trata o 403 com ErrorBanner, e o menu já esconde o grupo.
-          { path: "/financeiro", element: <PainelFinanceiroPage /> },
-          { path: "/financeiro/lancamentos", element: <LancamentosPage /> },
-          { path: "/financeiro/prestacao-contas", element: <PrestacaoContasPage /> },
           {
-            // Esconde a navegação de quem não usaria. A autorização de
-            // verdade é do backend, a cada requisição.
-            element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
+            // Mesmos papéis do item em `navegacao.ts`. Esconder no menu não
+            // bastava: a rota abria para quem colasse a URL, e a pessoa via a
+            // casca da tela (títulos, colunas, botões) com a API respondendo
+            // 403 por baixo. O dado nunca vinha, mas a tela não era dela.
+            // `src/rotas.test.tsx` falha se esta lista divergir do menu.
+            element: <RotaProtegida papeis={["admin", "coordenacao", "educador", "psicologo"]} />,
             children: [
-              { path: "/pessoas", element: <PessoasPage /> },
-              { path: "/solicitacoes", element: <SolicitacoesPage /> },
+              { path: "/criancas", element: <CriancasPage /> },
+              { path: "/criancas/:id", element: <CriancaPerfilPage /> },
+              { path: "/calendario", element: <CalendarioPage /> },
+              { path: "/fichas", element: <FichasPage /> },
+            ],
+          },
+          {
+            element: <RotaProtegida papeis={["admin", "coordenacao", "psicologo"]} />,
+            children: [{ path: "/atendimentos", element: <AtendimentosPage /> }],
+          },
+          {
+            element: <RotaProtegida papeis={["admin", "coordenacao"]} />,
+            children: [{ path: "/pessoas", element: <PessoasPage /> }],
+          },
+          {
+            // Só `admin`: o backend diz "o admin ve todos e decide"
+            // (routers/solicitacoes.py) e o item no menu já era `admin`. A
+            // rota aceitava `coordenacao` — divergência que o teste pegou.
+            element: <RotaProtegida papeis={["admin"]} />,
+            children: [{ path: "/solicitacoes", element: <SolicitacoesPage /> }],
+          },
+          {
+            // Quem autoriza o financeiro é o backend DELES, não os papéis
+            // daqui — ver RotaDoFinanceiro.
+            element: <RotaDoFinanceiro />,
+            children: [
+              { path: "/financeiro", element: <PainelFinanceiroPage /> },
+              { path: "/financeiro/lancamentos", element: <LancamentosPage /> },
+              { path: "/financeiro/prestacao-contas", element: <PrestacaoContasPage /> },
             ],
           },
         ],
@@ -64,7 +89,9 @@ const rotas = createBrowserRouter([
     ],
   },
   { path: "*", element: <p className="ds-page">Página não encontrada.</p> },
-]);
+];
+
+const rotas = createBrowserRouter(CONFIG_DE_ROTAS);
 
 export function Rotas() {
   return (
