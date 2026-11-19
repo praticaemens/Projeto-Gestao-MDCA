@@ -606,3 +606,10 @@
 .ds-lista-chave-valor > div:last-child { border-bottom: none; }
 .ds-lista-chave-valor dt { color: var(--text-secondary); }
 .ds-lista-chave-valor dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Largura da página: `.ds-page` (design system, não editável) limita a 1440px mas
+   deixa o conteúdo colado à esquerda; em monitor largo sobra uma faixa vazia à
+   direita. Centraliza dentro do mesmo limite. */
+.ds-page {
+  margin-inline: auto;
+}
