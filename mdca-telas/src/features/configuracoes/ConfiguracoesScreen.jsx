@@ -7,7 +7,7 @@ import { ErrorBanner } from "../../components/feedback.jsx";
 import { Toggle, SettingRow } from "../../components/controls.jsx";
 import { Camera, Trash2, Sun, Moon, Rows3, Rows2, KeyRound } from "lucide-react";
 
-export function ConfiguracoesScreen({ usuario, aba, onMudarAba, onSalvarPerfil, density, onMudarDensidade, tema, onMudarTema, onAlterarFoto, onRemoverFoto, notificacoes, onToggleNotificacoes, onTrocarSenha }) {
+export function ConfiguracoesScreen({ usuario, aba, onMudarAba, onSalvarPerfil, density, onMudarDensidade, tema, onMudarTema, onAlterarFoto, onRemoverFoto, notificacoes, onToggleNotificacoes, onTrocarSenha, aniversarioNoCalendario = false, onToggleAniversario }) {
   const fotoInputRef = useRef(null);
   const [nome, setNome] = useState(usuario.nome);
   const [senhaAtual, setSenhaAtual] = useState("");
@@ -102,6 +102,14 @@ export function ConfiguracoesScreen({ usuario, aba, onMudarAba, onSalvarPerfil, 
             <SettingRow title="Notificações por e-mail" description="Receber um resumo quando houver pendências no seu portal.">
               <Toggle checked={notificacoes} onChange={onToggleNotificacoes} />
             </SettingRow>
+            {onToggleAniversario && (
+              <>
+                <div style={{ borderTop: `1px solid ${col.n100}` }} />
+                <SettingRow title="Meu aniversário no calendário geral" description="Mostra seu nome e o dia do seu aniversário no calendário. Fica desativado até você ligar.">
+                  <Toggle checked={aniversarioNoCalendario} onChange={onToggleAniversario} />
+                </SettingRow>
+              </>
+            )}
           </Card>
 
           <Card padding={sp.s5}>

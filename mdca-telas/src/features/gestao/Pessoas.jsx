@@ -7,6 +7,7 @@ import { inputStyle } from "../../components/inputStyle.js";
 import { PerfilTag } from "../../components/status.jsx";
 import { Modal } from "../../components/Modal.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
+import { NomeComFoto } from "../../components/Avatar.jsx";
 
 // Senha inicial: a mesma política do backend (12 caracteres ou mais).
 const TAMANHO_MINIMO_SENHA = 12;
@@ -65,24 +66,24 @@ function NovaPessoaModal({ projetos, pessoa, papeis, rotuloPapel, onCancel, onSa
   );
 }
 
-function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast }) {
-  const rows = pessoas.map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
+function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast, onAbrir, fotoDe }) {
+  const rows = pessoas.map((p) => ({ ...p, qtdProjetos: (p.projetos || []).filter((id) => projetos.some((x) => x.id === id)).length }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title="Pessoas">
         {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar pessoa</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar || undefined}
-        searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
+        rows={rows} loading={false} onRowClick={onAbrir || onEditar || undefined}
+        searchPlaceholder="Buscar por nome ou e-mail" searchKeys={["nome", "email"]}
         filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
         emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar pessoa" : undefined} onEmptyAction={onNova}
         exportName="pessoas.csv" onToast={onToast} footerLabel="pessoas"
         columns={[
-          { key: "nome", label: "Nome" },
+          { key: "nome", label: "Nome", render: (r) => <NomeComFoto nome={r.nome} foto={fotoDe?.("pessoa", r.id)} />, csv: (r) => r.nome },
           { key: "email", label: "E-mail" },
           { key: "perfil", label: "Perfil de acesso", render: (r) => <PerfilTag perfil={r.perfil} /> },
-          { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
+          { key: "qtdProjetos", label: "Projetos", align: "right", mono: true },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,
             render: (r) => onEditar && (
@@ -100,25 +101,25 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
   );
 }
 
-function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos, onNova, onEditar, onExcluir, onToast }) {
+function EquipeScreen({ titulo, perfis, mostrarPerfil, botao, pessoas, projetos, onNova, onEditar, onExcluir, onToast, onAbrir, fotoDe }) {
   const rows = pessoas
     .filter((p) => perfis.includes(p.perfil))
-    .map((p) => ({ ...p, projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—" }));
+    .map((p) => ({ ...p, qtdProjetos: (p.projetos || []).filter((id) => projetos.some((x) => x.id === id)).length }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title={titulo}>
         {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>{botao}</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar || undefined}
-        searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
+        rows={rows} loading={false} onRowClick={onAbrir || onEditar || undefined}
+        searchPlaceholder="Buscar por nome ou e-mail" searchKeys={["nome", "email"]}
         emptyPrimeiro={`Nenhum registro em ${titulo.toLowerCase()} ainda.`} emptyActionLabel={onNova ? botao : undefined} onEmptyAction={onNova}
         exportName={`${titulo.toLowerCase()}.csv`} onToast={onToast} footerLabel={titulo.toLowerCase()}
         columns={[
-          { key: "nome", label: "Nome" },
+          { key: "nome", label: "Nome", render: (r) => <NomeComFoto nome={r.nome} foto={fotoDe?.("pessoa", r.id)} />, csv: (r) => r.nome },
           { key: "email", label: "E-mail" },
           ...(mostrarPerfil ? [{ key: "perfil", label: "Área", render: (r) => <PerfilTag perfil={r.perfil} /> }] : []),
-          { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
+          { key: "qtdProjetos", label: "Projetos", align: "right", mono: true },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,
             render: (r) => onEditar && (
