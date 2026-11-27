@@ -13,7 +13,7 @@ import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
 import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
-import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
+import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, ROTULO_DAS_ABAS, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
 import { eventosAniversario, chaveFiltro, VISTO_KEY, vistoInicial, FILTROS_KEY, filtrosIniciais } from "./features/calendario/modelo.js";
@@ -132,6 +132,10 @@ export default function App() {
   const [capas, setCapas] = useState({});
 
   const [projetoAberto, setProjetoAberto] = useState(null);
+  // Aba aberta no detalhe do projeto (vai para o caminho do topo). Guarda de qual projeto é: ao abrir outro, volta a "lancamentos".
+  const [abaEscolhida, setAbaEscolhida] = useState({ projetoId: null, aba: "lancamentos" });
+  const abaProjeto = abaEscolhida.projetoId === projetoAberto?.id ? abaEscolhida.aba : "lancamentos";
+  const setAbaProjeto = (aba) => setAbaEscolhida({ projetoId: projetoAberto?.id ?? null, aba });
   const [fichaProjeto, setFichaProjeto] = useState(null); // projeto da ficha de evolução em edição
   const [lancamentoAberto, setLancamentoAberto] = useState(null);
   const [modal, setModal] = useState(null); // {tipo, payload}
@@ -600,7 +604,12 @@ export default function App() {
         { label: itemAtual?.label || "", onClick: () => navegar(portal, section) },
         ...(fichaProjeto
           ? [{ label: fichaProjeto.nome, onClick: abrirProjetoDaFicha }, { label: "Nova ficha de evolução" }]
-          : projetoAberto ? [{ label: projetoAberto.nome }] : []),
+          : projetoAberto
+            ? [
+                { label: projetoAberto.nome, onClick: () => setAbaProjeto("lancamentos") },
+                { label: ROTULO_DAS_ABAS[abaProjeto] || ROTULO_DAS_ABAS.lancamentos },
+              ]
+            : []),
       ];
 
   const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
@@ -755,7 +764,7 @@ export default function App() {
             {/* ---------------- DETALHE DE PROJETO ---------------- */}
             {!showConfig && !fichaProjeto && projetoAbertoComCapa && (
               <ProjetoDetalhe
-                projeto={projetoAbertoComCapa}
+                projeto={projetoAbertoComCapa} aba={abaProjeto} onMudarAba={setAbaProjeto}
                 lancamentos={podeFinanceiro ? lancamentos : []}
                 contasFinanceiras={contasFinanceiras}
                 pessoas={contas} atendimentos={atendimentos}

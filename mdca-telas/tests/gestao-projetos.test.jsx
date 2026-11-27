@@ -53,3 +53,11 @@ test("vincular pessoas exige seleção e retorna os ids escolhidos", async () =>
   await user.click(screen.getByRole("button", { name: "Adicionar" }));
   expect(onConfirm).toHaveBeenCalledWith([7]);
 });
+
+test("detalhe do projeto avisa qual aba foi aberta, para o caminho do topo", async () => {
+  const user = userEvent.setup();
+  const onMudarAba = jest.fn();
+  render(<ProjetoDetalhe projeto={projeto} lancamentos={[]} contasFinanceiras={[]} pessoas={[]} atendimentos={[]} criancas={[]} eventos={[]} onMudarAba={onMudarAba} onVoltar={() => {}} onAbrirLancamento={() => {}} onNovoLancamento={() => {}} onToast={() => {}} podeLancar={false} />);
+  await user.click(screen.getByRole("button", { name: "Eventos (0)" }));
+  expect(onMudarAba).toHaveBeenCalledWith("eventos");
+});
