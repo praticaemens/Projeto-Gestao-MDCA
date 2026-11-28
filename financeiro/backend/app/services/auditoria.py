@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import insert
 
 from app.models.compartilhado import log_auditoria
-from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
+from app.models.financeiro import Categoria, ContaFinanceira, Item, Lancamento
 
 
 def _json(v):
@@ -42,6 +42,19 @@ def foto_conta(c: ContaFinanceira) -> dict:
 
 def foto_categoria(c: Categoria) -> dict:
     return {"nome": c.nome, "tipo": c.tipo, "ativa": c.ativa}
+
+
+def foto_item(item: Item) -> dict:
+    campos = (
+        "tipo", "nome", "descricao", "categoria_id", "projeto_id", "ciclo_id",
+        "lancamento_id", "quantidade", "valor_unitario", "data_aquisicao", "status",
+        "numero_patrimonio", "localizacao", "responsavel_id", "valor_residual",
+        "taxa_depreciacao_anual", "vida_util_meses", "data_baixa", "tipo_baixa",
+        "motivo_baixa", "baixado_por",
+    )
+    foto = {c: _json(getattr(item, c)) for c in campos}
+    foto["comprovante"] = item.comprovante.nome if item.comprovante else None
+    return foto
 
 
 def registrar(

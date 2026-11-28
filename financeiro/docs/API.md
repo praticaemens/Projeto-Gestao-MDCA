@@ -24,7 +24,9 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 | Gráfico por mês / por dia, "Comparar com" | `GET /painel/serie?ano[&mes]&projeto` (uma chamada por série) |
 | Opções de ano para comparar | `GET /painel/anos` |
 | `PrestacaoContasScreen` | `GET /prestacao-contas?projeto&inicio&fim&apenas_concluidos` |
-| Categorias (administradora) | `GET/POST /categorias`, `PATCH/DELETE /categorias/{id}` |
+| Categorias (administradora) | `GET/POST /categorias`, `PATCH/DELETE /categorias/{id}` (`entrada`, `saida` e `item`) |
+| Inventário e bens patrimoniais (US 7–12) | `GET/POST /itens`, `GET/PATCH /itens/{id}`, `POST /itens/{id}/baixa`, `PUT/GET/DELETE /itens/{id}/comprovante` |
+| Patrimônio total e depreciação (US 11–12) | `GET /patrimonio/resumo?projeto&referencia` |
 | Acessos ao portal | `GET /acessos`, `PUT /acessos/{usuarioId}` `{"papeis": ["tesouraria"]}` (substitui os do financeiro), `DELETE /acessos/{usuarioId}` |
 | Trilha de auditoria | `GET /auditoria?entidade&entidade_id&usuario_id` |
 
