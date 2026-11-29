@@ -84,7 +84,10 @@ def limpar_financeiro(c) -> None:
     """Esvazia as tabelas do financeiro e volta as categorias ao estado da
     migration. Roda tambem antes de apagar usuario ou projeto de teste: com
     FK real, lancamento e conta prendem os dois."""
-    for tabela in ("comprovante", "item", "orcamento", "lancamento", "conta_financeira"):
+    for tabela in (
+        "snapshot_transparencia", "mapeamento_categoria_publica", "comprovante", "item",
+        "orcamento", "lancamento", "conta_financeira",
+    ):
         c.execute(text(f"DELETE FROM public.{tabela}"))
     apagar_trilha(c, "modulo = 'financeiro'", {})
     # As categorias da migration sao as primeiras, na ordem de

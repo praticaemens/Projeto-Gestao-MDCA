@@ -4,7 +4,7 @@ import calendar
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import PodePrestacao, PodeVer
@@ -80,3 +80,38 @@ def prestacao_contas(
             raise invalido([{"campo": "fim", "erro": "Informe o ultimo dia do mes."}])
         return relatorios.prestacao_mensal(db, filtro, inicio, fim)
     return relatorios.prestacao(db, filtro, inicio, fim, apenas_concluidos)
+
+
+@router.get("/patrimonio/relatorio", tags=["patrimonio"])
+def relatorio_patrimonio(
+    usuario: PodeVer,
+    db: Db,
+    referencia: Annotated[date | None, Query()] = None,
+    projeto: Projeto = None,
+) -> dict:
+    """Consulta de patrimônio histórico pela data de referência.
+
+    O mesmo cálculo alimenta os arquivos PDF/XLSX para manter tela e
+    exportações conciliadas e sob o mesmo escopo autorizado.
+    """
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
+    return relatorios.composicao_patrimonial(db, filtro, referencia or date.today())
+
+
+@router.get("/patrimonio/exportacao", response_class=Response, tags=["patrimonio"])
+def exportar_patrimonio(
+    usuario: PodeVer,
+    db: Db,
+    formato: Annotated[Literal["pdf", "xlsx"], Query()],
+    referencia: Annotated[date | None, Query()] = None,
+    projeto: Projeto = None,
+) -> Response:
+    """Exporta o resultado patrimonial gerado pela consulta autorizada."""
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
+    relatorio = relatorios.composicao_patrimonial(db, filtro, referencia or date.today())
+    conteudo, media_type, arquivo = relatorios.exportar_composicao_patrimonial(relatorio, formato)
+    return Response(
+        content=conteudo,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{arquivo}"'},
+    )

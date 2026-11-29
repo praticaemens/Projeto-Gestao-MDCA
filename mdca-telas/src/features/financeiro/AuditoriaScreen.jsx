@@ -29,6 +29,7 @@ const nomesCampo = {
   data_aquisicao: "Data de aquisição", numero_patrimonio: "Número de patrimônio", localizacao: "Localização",
   responsavel_id: "Responsável", valor_residual: "Valor residual", taxa_depreciacao_anual: "Taxa de depreciação anual",
   vida_util_meses: "Vida útil (meses)", data_baixa: "Data da baixa", tipo_baixa: "Tipo da baixa", motivo_baixa: "Motivo da baixa",
+  observacao_baixa: "Observação da baixa", tipo_doador: "Classificação do doador",
 };
 const camposMonetarios = new Set(["valor", "valor_unitario", "valor_residual"]);
 const camposData = new Set(["data", "vencimento", "data_aquisicao", "data_baixa"]);

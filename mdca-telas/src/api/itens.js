@@ -25,6 +25,7 @@ export function listarItens({ pagina = 1, tamanho = 20, categoriaId, projeto, st
 export const obterItem = (id) => requisitar(`${API_FINANCEIRO}/itens/${id}`);
 export const criarItem = (corpo) => requisitar(`${API_FINANCEIRO}/itens`, { metodo: "POST", corpo });
 export const editarItem = (id, corpo) => requisitar(`${API_FINANCEIRO}/itens/${id}`, { metodo: "PATCH", corpo });
+export const baixarItem = (id, corpo) => requisitar(`${API_FINANCEIRO}/itens/${id}/baixa`, { metodo: "POST", corpo });
 
 export function enviarComprovanteItem(id, arquivo) {
   if (!comprovanteDeItemValido(arquivo)) throw new TypeError("Escolha PDF, JPG ou PNG de até 10 MB.");

@@ -7,6 +7,7 @@ camelCase produziria `dataIso`, e a tela usa `dataISO`.
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -53,6 +54,7 @@ class LancamentoSaida(ModeloDaApi):
     contato: str
     contato_documento: str | None
     doador_anonimo: bool
+    tipo_doador: Literal["pessoa", "instituicao", "anonimo", "nao_informado"]
     observacoes: str
     comprovante: ComprovanteSaida | None
     criado_em: datetime
@@ -81,6 +83,7 @@ class LancamentoCriacao(ModeloDaApi):
     contato: str = Field(default="", max_length=200)
     contato_documento: str | None = Field(default=None, max_length=30)
     doador_anonimo: bool = False
+    tipo_doador: Literal["pessoa", "instituicao", "anonimo", "nao_informado"] = "nao_informado"
     observacoes: str = Field(default="", max_length=2000)
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)
@@ -113,6 +116,7 @@ class LancamentoEdicao(ModeloDaApi):
     contato: str | None = Field(default=None, max_length=200)
     contato_documento: str | None = Field(default=None, max_length=30)
     doador_anonimo: bool | None = None
+    tipo_doador: Literal["pessoa", "instituicao", "anonimo", "nao_informado"] | None = None
     observacoes: str | None = Field(default=None, max_length=2000)
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)

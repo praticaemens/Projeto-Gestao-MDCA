@@ -17,3 +17,7 @@ pyjwt==2.10.1
 
 # Upload do comprovante (multipart/form-data). O FastAPI exige para `File()`.
 python-multipart==0.0.20
+
+# Relatórios patrimoniais autenticados, gerados pelo próprio Financeiro.
+reportlab==4.2.5
+openpyxl==3.1.5

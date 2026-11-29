@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, statu
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import PodeLancar, PodeVer
+from app.auth.dependencies import PodeAdministrar, PodeLancar, PodeVer
 from app.core.db import get_db
 from app.models.dominio import StatusItem, TipoItem
 from app.models.financeiro import Categoria, Comprovante, Item, Lancamento
@@ -128,7 +128,7 @@ def editar_item(item_id: int, dados: ItemEdicao, usuario: PodeLancar, db: Db) ->
 
 
 @router.post("/itens/{item_id}/baixa", response_model=ItemSaida, tags=["inventario"])
-def baixar_item(item_id: int, dados: ItemBaixa, usuario: PodeLancar, db: Db) -> ItemSaida:
+def baixar_item(item_id: int, dados: ItemBaixa, usuario: PodeAdministrar, db: Db) -> ItemSaida:
     item = _obter_autorizado(db, usuario, item_id, escrita=True)
     return itens.saida(itens.baixar(db, item, dados.model_dump(exclude_none=True), usuario))
 
@@ -152,7 +152,7 @@ async def anexar_comprovante(
     tags=["inventario"],
 )
 def baixar_comprovante(item_id: int, usuario: PodeVer, db: Db) -> Response:
-    item = _obter_autorizado(db, usuario, item_id)
+    _obter_autorizado(db, usuario, item_id)
     comprovante = db.scalar(select(Comprovante).where(Comprovante.item_id == item_id))
     return comprovantes.resposta_download(comprovante)
 

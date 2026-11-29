@@ -29,6 +29,7 @@ NAO_NULOS = {
     "tipo", "valor", "data_iso", "descricao", "rubrica", "status",
     "conta_financeira_id", "forma_pagamento", "contato", "observacoes",
     "doador_anonimo",
+    "tipo_doador",
 }
 
 # Nome na API (o da tela) -> coluna. O SQL do Supabase chama `contato` de
@@ -39,6 +40,7 @@ CAMPOS_SIMPLES = {
     "contato": "contato_nome",
     "contato_documento": "contato_documento",
     "doador_anonimo": "doador_anonimo",
+    "tipo_doador": "tipo_doador",
     "observacoes": "observacoes",
 }
 
@@ -88,6 +90,7 @@ def saida(lanc: Lancamento) -> LancamentoSaida:
         contato=lanc.contato_nome,
         contato_documento=lanc.contato_documento,
         doador_anonimo=lanc.doador_anonimo,
+        tipo_doador=lanc.tipo_doador,
         observacoes=lanc.observacoes,
         comprovante=comprovante,
         criado_em=lanc.criado_em,
@@ -197,6 +200,12 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
     for campo, coluna in CAMPOS_SIMPLES.items():
         if campo in dados:
             setattr(lanc, coluna, dados[campo])
+
+    # Compatibilidade segura com a flag antiga e com o novo tipo explícito:
+    # qualquer uma das duas marcações de anonimato mantém ambas alinhadas.
+    if lanc.doador_anonimo or lanc.tipo_doador == "anonimo":
+        lanc.doador_anonimo = True
+        lanc.tipo_doador = "anonimo"
 
     fonte = lanc.fonte_recurso
     if tipo == TipoLancamento.ENTRADA and fonte is None:
