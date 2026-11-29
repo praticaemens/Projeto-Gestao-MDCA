@@ -4,6 +4,7 @@ import { PALETA_CLARA, PALETA_ESCURA, col, cssVars, type, sp, radius, shadow } f
 import { dataLocalISO, isoDe } from "./lib/datas.js";
 import { aoExpirarSessao, cancelada, ErroDaApi, mensagemDeErro } from "./api/cliente.js";
 import * as apiFinanceiro from "./api/financeiro.js";
+import { avaliarExcessoOrcamento, payloadAvaliacaoLancamento, devePedirConfirmacao } from "./api/orcamento.js";
 import * as apiPessoas from "./api/pessoas.js";
 import { PAPEIS as PAPEIS_API, ROTULO_PAPEL } from "./api/pessoas.js";
 import { DensityContext } from "./components/DensityContext.js";
@@ -13,6 +14,8 @@ import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
 import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen, CategoriasScreen, AcessosFinanceirosScreen } from "./features/financeiro/index.js";
+import { InventarioScreen } from "./features/financeiro/InventarioScreen.jsx";
+import { OrcamentoScreen, AlertaExcessoOrcamento } from "./features/financeiro/OrcamentoScreen.jsx";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
@@ -124,6 +127,7 @@ export default function App() {
   const section = cadastrosFinanceiros ? "cadastros-padroes" : secaoInterna;
 
   const [projetos, setProjetos] = useState([]);
+  const [projetosFinanceiros, setProjetosFinanceiros] = useState([]);
   const [eixos, setEixos] = useState([]);
   const [contasFinanceiras, setContasFinanceiras] = useState([]);
   const [lancamentos, setLancamentos] = useState([]);
@@ -138,6 +142,8 @@ export default function App() {
   const [projetoAberto, setProjetoAberto] = useState(null);
   const [fichaProjeto, setFichaProjeto] = useState(null); // projeto da ficha de evolução em edição
   const [lancamentoAberto, setLancamentoAberto] = useState(null);
+  const [orcamentoPendente, setOrcamentoPendente] = useState(null);
+  const [confirmandoOrcamento, setConfirmandoOrcamento] = useState(false);
   const [modal, setModal] = useState(null); // {tipo, payload}
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState(null);
@@ -146,6 +152,7 @@ export default function App() {
   const salvando = useRef(false);
   const contasEmCriacao = useRef(new Set());
   const [categorias, setCategorias] = useState(CATEGORIAS_VAZIAS);
+  const [categoriasDetalhe, setCategoriasDetalhe] = useState([]);
   const [erroOpcoesCategoria, setErroOpcoesCategoria] = useState(null);
   const consultaOpcoesRef = useRef(0);
   const [prestacao, setPrestacao] = useState({ estado: "ok", relatorio: null });
@@ -226,7 +233,14 @@ export default function App() {
       aoConcluir?.(resultado);
       return true;
     } catch (erro) {
-      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+      if (ativa() && !cancelada(erro)) {
+        if (erro.status === 403) {
+          // Uma recusa de escopo não pode deixar na tela dados carregados antes.
+          setLancamentos([]); setContasFinanceiras([]); setProjetosFinanceiros([]);
+          setPrestacao({ estado: "sem_acesso", relatorio: null });
+        }
+        showToast(mensagemDeErro(erro));
+      }
       return false;
     }
   }
@@ -267,6 +281,7 @@ export default function App() {
       const menu = menuDaConta(eu.permissoes, portaisDaConta, fin?.permissoes);
       setContas(carga.pessoas);
       setProjetos(carga.projetos);
+      setProjetosFinanceiros(fin?.projetos || []);
       setEixos(carga.eixos);
       setCriancas(carga.criancas);
       setEventos(carga.eventos);
@@ -276,6 +291,7 @@ export default function App() {
       setContasFinanceiras(fin?.contasFinanceiras || []);
       setLancamentos(fin?.lancamentos || []);
       setCategorias(fin?.categorias || CATEGORIAS_VAZIAS);
+      setCategoriasDetalhe(fin?.categoriasDetalhe || []);
       setPrestacao({ estado: "ok", relatorio: null });
       setAvisoLogin(null);
       setUsuario({ ...carga.usuario, portais: portaisDaConta, nav: menu, financeiro: fin?.permissoes || null });
@@ -297,10 +313,11 @@ export default function App() {
     apiPessoas.sair();
     setUsuario(null); setPortal(null); setSection(null); setProjetoAberto(null); setFichaProjeto(null); setLancamentoAberto(null);
     setModal(null); setConfirm(null); setDesfazer(null); setToast(null);
+    setOrcamentoPendente(null); setConfirmandoOrcamento(false);
     // Nada da conta que saiu fica na tela para a próxima.
-    setContas([]); setProjetos([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
+    setContas([]); setProjetos([]); setProjetosFinanceiros([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
     setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
-    setCategorias(CATEGORIAS_VAZIAS); setPrestacao({ estado: "ok", relatorio: null });
+    setCategorias(CATEGORIAS_VAZIAS); setCategoriasDetalhe([]); setPrestacao({ estado: "ok", relatorio: null });
     setErroOpcoesCategoria(null);
   }
 
@@ -356,6 +373,10 @@ export default function App() {
       setLancamentos((atuais) => atuais.map(atualizarRubrica));
       setLancamentoAberto(atualizarRubrica);
     }
+    setCategoriasDetalhe((atuais) => {
+      const semSalva = atuais.filter((categoria) => categoria.id !== salva.id);
+      return [...semSalva, salva];
+    });
     atualizarOpcoesCategoria();
     return salva;
   }
@@ -366,15 +387,48 @@ export default function App() {
     salvando.current = true;
     const ativa = daSessao();
     try {
+      if (novo.confirmarExcesso !== true && novo.valor < 0) {
+        let detalhes = categoriasDetalhe;
+        if (!detalhes.length) {
+          try {
+            detalhes = await apiFinanceiro.listarCategorias(true);
+            if (ativa()) setCategoriasDetalhe(detalhes);
+          } catch (erroCategorias) {
+            // O lançamento ainda passa pela validação e autorização do servidor.
+            if (erroCategorias.status !== 403) throw erroCategorias;
+          }
+        }
+        const categoria = detalhes.find((item) => item.tipo === "saida" && item.nome.toLocaleLowerCase("pt-BR") === novo.rubrica.toLocaleLowerCase("pt-BR"));
+        if (categoria) {
+          const avaliacao = await avaliarExcessoOrcamento(payloadAvaliacaoLancamento({ ...novo, categoriaId: categoria.id }));
+          if (devePedirConfirmacao(avaliacao)) {
+            if (ativa()) setOrcamentoPendente({ novo: { ...novo, categoriaId: categoria.id }, avaliacao });
+            return;
+          }
+        }
+      }
       const { lancamento, erroComprovante } = await apiFinanceiro.criarLancamento(novo);
       if (!ativa()) return;
       setLancamentos((l) => [lancamento, ...l]);
+      setOrcamentoPendente(null);
       setModal(null);
       showToast(erroComprovante ? `Lançamento registrado, mas o comprovante não foi enviado: ${mensagemDeErro(erroComprovante)}` : "Lançamento registrado.");
     } catch (erro) {
-      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+      if (ativa() && !cancelada(erro)) {
+        if (erro.status === 403) { setLancamentos([]); setContasFinanceiras([]); setProjetosFinanceiros([]); }
+        showToast(mensagemDeErro(erro));
+      }
     } finally {
       if (ativa()) salvando.current = false;
+    }
+  }
+  async function confirmarLancamentoExcedente() {
+    if (!orcamentoPendente || confirmandoOrcamento) return;
+    setConfirmandoOrcamento(true);
+    try {
+      await criarLancamento({ ...orcamentoPendente.novo, confirmarExcesso: true });
+    } finally {
+      setConfirmandoOrcamento(false);
     }
   }
   async function salvarLancamento(up) {
@@ -431,6 +485,7 @@ export default function App() {
       if (!ativa() || consulta !== consultaPrestacaoRef.current || cancelada(erro)) return;
       setPrestacao({ estado: erro.status === 403 ? "sem_acesso" : "erro", relatorio: null });
       if (erro.status === 403) {
+        setLancamentos([]); setContasFinanceiras([]); setProjetosFinanceiros([]);
         showToast("Seu perfil não tem acesso à prestação de contas. Voltamos à Home financeira.");
         navegar("financeiro", "painel");
       }
@@ -675,6 +730,7 @@ export default function App() {
 
   const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
   const projetosComCapa = projetos.map(comCapa);
+  const projetosFinanceirosComCapa = projetosFinanceiros.map(comCapa);
   const projetosDoUsuario = projetosComCapa.filter((p) => (usuario.projetos || []).includes(p.id));
   // Quem só vê o financeiro (tesouraria, diretoria) vê o calendário de lançamentos de todos os projetos.
   const projetosCalendario = gestao || !perm.verCriancas ? projetosComCapa : projetosDoUsuario;
@@ -736,7 +792,7 @@ export default function App() {
                 nome={usuario.nome}
                 demonstrativo={false}
                 lancamentos={lancamentos}
-                projetos={projetosComCapa}
+                projetos={projetosFinanceirosComCapa}
                 contasFinanceiras={contasFinanceiras}
                 carregarResumoPatrimonio={apiFinanceiro.carregarResumoPatrimonio}
                 onVerLancamentos={() => navegar("financeiro", "lancamentos")}
@@ -744,10 +800,16 @@ export default function App() {
               />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "lancamentos" && (
-              <LancamentosScreen lancamentos={lancamentos} projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
+              <LancamentosScreen lancamentos={lancamentos} projetos={projetosFinanceirosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "projetos" && (
-              <ProjetosScreen projetos={projetosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
+              <ProjetosScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "inventario" && (
+              <InventarioScreen projetos={projetosFinanceirosComCapa} podeLancar={podeLancar} onToast={showToast} />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "orcamento" && (
+              <OrcamentoScreen projetos={projetosFinanceirosComCapa} podeEditar={podeLancar} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "prestacao" && (
               <PrestacaoContasScreen
@@ -879,7 +941,7 @@ export default function App() {
 
         {lancamentoAberto && (
           <SidePanelLancamento
-            record={lancamentoAberto} projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
+            record={lancamentoAberto} projetos={projetosFinanceirosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeEditar={podeLancar}
             onClose={() => setLancamentoAberto(null)} onSave={salvarLancamento}
             onProjetoEscolhido={garantirContas} onBaixarComprovante={baixarComprovante}
             onRequestDelete={(r) => setConfirm({ tipo: "lancamento", alvo: r })}
@@ -887,7 +949,15 @@ export default function App() {
         )}
 
         {modal?.tipo === "lancamento" && (
-          <NovoLancamentoModal projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
+          <NovoLancamentoModal projetos={projetosFinanceirosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} projetoInicial={modal.payload} onProjetoEscolhido={garantirContas} onCancel={() => setModal(null)} onCreate={criarLancamento} />
+        )}
+        {orcamentoPendente && (
+          <AlertaExcessoOrcamento
+            avaliacao={orcamentoPendente.avaliacao}
+            gravando={confirmandoOrcamento}
+            onCancel={() => { if (!confirmandoOrcamento) setOrcamentoPendente(null); }}
+            onConfirm={confirmarLancamentoExcedente}
+          />
         )}
         {modal?.tipo === "pessoa" && (
           <NovaPessoaModal projetos={projetosComCapa} pessoa={modal.payload} papeis={fichaPessoa(modal.payload).papeis} rotuloPapel={ROTULO_PAPEL} onCancel={() => setModal(null)} onSave={salvarPessoa} />

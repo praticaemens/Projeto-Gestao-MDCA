@@ -163,6 +163,8 @@ def usuario_de_teste(engine_dono: Engine):
     with engine_dono.begin() as c:
         limpar_financeiro(c)
         if criados:
+            c.execute(text("DELETE FROM public.projeto_membro WHERE usuario_id = ANY(:u)"), {"u": criados})
+        if criados:
             apagar_trilha(c, "usuario_id = ANY(:u)", {"u": criados})
         for usuario_id in criados:
             c.execute(text("DELETE FROM public.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
@@ -191,6 +193,7 @@ def projeto_de_teste(engine_dono: Engine):
     with engine_dono.begin() as c:
         limpar_financeiro(c)
         for projeto_id in criados:
+            c.execute(text("DELETE FROM public.projeto_membro WHERE projeto_id = :p"), {"p": projeto_id})
             c.execute(text("DELETE FROM public.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
             c.execute(text("DELETE FROM public.projeto WHERE id = :p"), {"p": projeto_id})
 

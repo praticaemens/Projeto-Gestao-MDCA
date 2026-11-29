@@ -20,7 +20,6 @@ test("valida os campos obrigatórios e cria uma saída com valor negativo", asyn
   await user.type(screen.getByRole("textbox", { name: "Valor do lançamento" }), "120,50");
   await user.selectOptions(screen.getByRole("combobox", { name: "Categoria do lançamento" }), "Material didático");
   await user.selectOptions(screen.getByRole("combobox", { name: "Projeto do lançamento" }), "1");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Fonte de recursos" }), "Doações");
   await user.selectOptions(screen.getByRole("combobox", { name: "Conta financeira do lançamento" }), "11");
   await user.selectOptions(screen.getByRole("combobox", { name: "Forma de pagamento ou recebimento" }), "PIX");
   await user.click(screen.getByRole("button", { name: "Registrar lançamento" }));
@@ -28,7 +27,7 @@ test("valida os campos obrigatórios e cria uma saída com valor negativo", asyn
   expect(onCreate).toHaveBeenCalledTimes(1);
   expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
     valor: -120.5, rubrica: "Material didático", projetoId: 1,
-    contaFinanceiraId: 11, status: "Pago", fonteRecurso: "Doações", formaPagamento: "PIX",
+    contaFinanceiraId: 11, status: "Pago", fonteRecurso: null, formaPagamento: "PIX",
   }));
 });
 
@@ -40,7 +39,6 @@ test("o formulário de criação não oferece marcação manual de NF pendente",
   await user.type(screen.getByRole("textbox", { name: "Valor do lançamento" }), "150");
   await user.selectOptions(screen.getByRole("combobox", { name: "Categoria do lançamento" }), "Material didático");
   await user.selectOptions(screen.getByRole("combobox", { name: "Projeto do lançamento" }), "1");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Fonte de recursos" }), "Doações");
   await user.selectOptions(screen.getByRole("combobox", { name: "Conta financeira do lançamento" }), "11");
   await user.selectOptions(screen.getByRole("combobox", { name: "Forma de pagamento ou recebimento" }), "PIX");
   await user.click(screen.getByRole("button", { name: "Registrar lançamento" }));
@@ -56,7 +54,6 @@ test("ao trocar o projeto exige selecionar uma conta vinculada ao novo projeto",
   await user.type(screen.getByRole("textbox", { name: "Valor do lançamento" }), "50");
   await user.selectOptions(screen.getByRole("combobox", { name: "Categoria do lançamento" }), "Material didático");
   await user.selectOptions(screen.getByRole("combobox", { name: "Projeto do lançamento" }), "1");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Fonte de recursos" }), "Doações");
   await user.selectOptions(screen.getByRole("combobox", { name: "Conta financeira do lançamento" }), "11");
   await user.selectOptions(screen.getByRole("combobox", { name: "Forma de pagamento ou recebimento" }), "PIX");
 

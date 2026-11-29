@@ -148,6 +148,8 @@ def aplicar_filtros(
             consulta = consulta.where(Item.projeto_id.is_(None))
         elif filtro_projeto.projeto_id is not None:
             consulta = consulta.where(Item.projeto_id == filtro_projeto.projeto_id)
+        elif filtro_projeto.projetos_permitidos is not None:
+            consulta = consulta.where(Item.projeto_id.in_(filtro_projeto.projetos_permitidos))
     if status is not None:
         consulta = consulta.where(Item.status == status)
     if busca:
@@ -319,6 +321,8 @@ def resumo_patrimonio(
         lanc_q = lanc_q.where(Lancamento.projeto_id.is_(None))
     elif filtro_projeto.projeto_id is not None:
         lanc_q = lanc_q.where(Lancamento.projeto_id == filtro_projeto.projeto_id)
+    elif filtro_projeto.projetos_permitidos is not None:
+        lanc_q = lanc_q.where(Lancamento.projeto_id.in_(filtro_projeto.projetos_permitidos))
     saldo_contas = Decimal(db.scalar(lanc_q) or 0).quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
     itens = list(db.scalars(aplicar_filtros(base(), filtro_projeto=filtro_projeto)))

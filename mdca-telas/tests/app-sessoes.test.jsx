@@ -33,6 +33,8 @@ let acessosFinanceiros;
 let responderPrestacao;
 let falhaPutAcesso;
 let falhaDeleteAcesso;
+let avaliacaoOrcamentaria;
+let lancamentoCriado;
 
 function apiFalsa() {
   const porToken = {};
@@ -60,7 +62,12 @@ function apiFalsa() {
       const admin = conta.adminFinanceiro ?? conta.papel === "admin";
       return json({ id: conta.id, nome: conta.nome, email: "x", papeis: [conta.papel], permissoes: { ver: true, lancar: true, prestacaoContas: admin, administrar: admin } });
     }
-    if (caminho === `${FIN}/contas-financeiras`) return json([{ id: 11, projetoId: 1, nome: "Conta Real", ativa: true }]);
+    const projetoFinanceiroId = conta.id === 103 ? 2 : 1;
+    if (caminho === `${FIN}/projetos`) return json([{ id: projetoFinanceiroId, nome: `Projeto ${projetoFinanceiroId} autorizado`, tipo: "projeto_da_casa", ativo: true }]);
+    if (caminho === `${FIN}/orcamentos`) return json([]);
+    if (caminho === `${FIN}/itens`) return json({ itens: [], total: 0, pagina: 1, tamanho: 20, valorTotalFiltrado: 0 });
+    if (caminho === `${FIN}/orcamentos/avaliar-lancamento` && metodo === "POST") return json(avaliacaoOrcamentaria);
+    if (caminho === `${FIN}/contas-financeiras`) return json([{ id: 10 + projetoFinanceiroId, projetoId: projetoFinanceiroId, nome: "Conta Real", ativa: true }]);
     if (caminho === `${FIN}/opcoes`) return responderOpcoes(url, opcoes);
     if (caminho === `${FIN}/categorias` || caminho.startsWith(`${FIN}/categorias/`)) return responderCategorias(url, opcoes);
     if (caminho === `${FIN}/acessos` && metodo === "GET") {
@@ -86,7 +93,11 @@ function apiFalsa() {
     if (caminho === `${FIN}/auditoria`) return responderAuditoria(url, opcoes);
     if (caminho === `${FIN}/prestacao-contas`) return responderPrestacao(url, opcoes);
     if (caminho === `${FIN}/lancamentos`) {
-      return json({ itens: [{ id: conta.id, tipo: "saida", valor: -10, data: "01/07", dataISO: "2026-07-01", vencimentoISO: null, descricao: conta.descricao, categoriaId: 21, rubrica: rubricaDoLancamento, status: "Pago", projetoId: 1, contaFinanceiraId: 11, conta: "Conta Real", fonteRecurso: "Doações", formaPagamento: "PIX", contato: "", observacoes: "", comprovante: null }], total: 1, pagina: 1, tamanho: 500 });
+      if (metodo === "POST") {
+        lancamentoCriado = JSON.parse(opcoes.body);
+        return json({ id: 999, ...lancamentoCriado }, 201);
+      }
+      return json({ itens: [{ id: conta.id, tipo: "saida", valor: -10, data: "01/07", dataISO: "2026-07-01", vencimentoISO: null, descricao: conta.descricao, categoriaId: 21, rubrica: rubricaDoLancamento, status: "Pago", projetoId: projetoFinanceiroId, contaFinanceiraId: 10 + projetoFinanceiroId, conta: "Conta Real", fonteRecurso: "Doações", formaPagamento: "PIX", contato: "", observacoes: "", comprovante: null }], total: 1, pagina: 1, tamanho: 500 });
     }
     // DELETE fica pendurado até o teste liberar — e ignora o cancelamento, como um servidor lento.
     if (metodo === "DELETE") return new Promise((resolve) => { deleteAtrasado = resolve; });
@@ -111,13 +122,15 @@ const portaisNoMenu = () => {
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   responderAuditoria = jest.fn();
-  responderCategorias = jest.fn();
+  responderCategorias = jest.fn(() => json([]));
   responderOpcoes = jest.fn(() => json({ categorias: { saida: ["Serviços"], entrada: ["Doação PF"] } }));
   rubricaDoLancamento = "Serviços";
   acessosFinanceiros = [];
   responderPrestacao = jest.fn(() => json({ inicio: "2026-11-01", fim: "2026-11-30", itens: [], totalEntradas: 0, totalSaidas: 0, resultado: 0, realizados: 0, previstos: 0, vencidos: 0, pendenciasNF: [] }));
   falhaPutAcesso = null;
   falhaDeleteAcesso = null;
+  avaliacaoOrcamentaria = { excede: false, requerConfirmacao: false, limite: null, consumoAtual: 0, consumoProposto: 0, saldoDisponivel: null, excedente: 0 };
+  lancamentoCriado = null;
   apiFalsa();
 });
 
@@ -153,7 +166,7 @@ test("admin pagina pela API, lê um evento e retorna à mesma página", async ()
 
   const lista = await screen.findByRole("table", { name: "Eventos da auditoria financeira" });
   expect(screen.getByText("Total de eventos: 12")).toBeVisible();
-  expect(screen.getByText("Página 1 de 2")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Página 1 de 2");
   expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
   expect(within(lista).getAllByRole("button").map((b) => b.textContent)).toEqual(primeiraPaginaAuditoria.map(({ id }) => `Ver evento #${id}`));
   await user.click(screen.getByRole("button", { name: "Próxima" }));
@@ -163,7 +176,7 @@ test("admin pagina pela API, lê um evento e retorna à mesma página", async ()
 
   const segundaLista = await screen.findByRole("table");
   expect(screen.getByText("Total de eventos: 12")).toBeVisible();
-  expect(screen.getByText("Página 2 de 2")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Página 2 de 2");
   expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
   expect(within(segundaLista).getAllByRole("button").map((b) => b.textContent)).toEqual(["Ver evento #2", "Ver evento #1"]);
   const verEvento = within(segundaLista).getByRole("button", { name: "Ver evento #2" });
@@ -172,22 +185,27 @@ test("admin pagina pela API, lê um evento e retorna à mesma página", async ()
   const detalhe = within(painel);
   expect(detalhe.getByText("Bia Real")).toBeVisible();
   expect(painel.querySelector("time")).toHaveAttribute("datetime", eventoAuditoria.ocorridoEm);
-  expect(detalhe.getByText("editar")).toBeVisible();
+  expect(detalhe.getByText("Editado")).toBeVisible();
   expect(detalhe.getByText("lancamento #19")).toBeVisible();
-  expect(detalhe.getByRole("region", { name: "Antes" })).toHaveTextContent('"valor": -150');
-  expect(detalhe.getByRole("region", { name: "Depois" })).toHaveTextContent('"valor": -180');
+  const valores = detalhe.getByRole("table", { name: "Valores anteriores e posteriores" });
+  const linhaValor = within(valores).getByRole("row", { name: /Valor/ });
+  expect(linhaValor).toHaveTextContent(/-R\$\s*150,00/);
+  expect(linhaValor).toHaveTextContent(/-R\$\s*180,00/);
   expect(detalhe.getAllByRole("button")).toEqual([detalhe.getByRole("button", { name: "Fechar detalhe" })]);
   await user.click(detalhe.getByRole("button", { name: "Fechar detalhe" }));
-  expect(screen.getByText("Página 2 de 2")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Página 2 de 2");
   expect(verEvento).toHaveFocus();
 
   await user.click(screen.getByRole("button", { name: "Ver evento #1" }));
   const criacao = within(screen.getByRole("region", { name: "Evento #1" }));
   expect(criacao.getByText("Usuário #102")).toBeVisible();
-  expect(criacao.getByRole("region", { name: "Antes" })).toHaveTextContent("Estado indisponível.");
+  const valoresCriacao = criacao.getByRole("table", { name: "Valores anteriores e posteriores" });
+  const linhaValorCriacao = within(valoresCriacao).getByRole("row", { name: /Valor/ });
+  expect(linhaValorCriacao).toHaveTextContent("—");
+  expect(linhaValorCriacao).toHaveTextContent(/-R\$\s*180,00/);
   await user.click(criacao.getByRole("button", { name: "Fechar detalhe" }));
   await user.click(screen.getByRole("button", { name: "Anterior" }));
-  expect(await screen.findByText("Página 1 de 2")).toBeVisible();
+  expect(await screen.findByRole("status")).toHaveTextContent("Página 1 de 2");
   expect(responderAuditoria.mock.calls.map(([url]) => url)).toEqual([1, 2, 1].map(urlAuditoria));
 });
 
@@ -237,7 +255,7 @@ test("falha de consulta pode ser repetida na mesma página", async () => {
   await user.click(await screen.findByRole("button", { name: "Próxima" }));
   expect(await screen.findByText("Não foi possível carregar a auditoria financeira.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
-  expect(await screen.findByText("Página 2 de 2")).toBeVisible();
+  expect(await screen.findByRole("status")).toHaveTextContent("Página 2 de 2");
   expect(responderAuditoria.mock.calls.map(([url]) => url)).toEqual([1, 2, 2].map(urlAuditoria));
 });
 
@@ -273,6 +291,35 @@ test("tesouraria só vê o Financeiro; psicólogo só a Psicologia", async () =>
   expect(await screen.findByRole("button", { name: "Atendimentos" })).toBeInTheDocument();
   expect(portaisNoMenu()).toEqual(["Psicologia"]);
   expect(screen.queryByRole("button", { name: "Lançamentos" })).not.toBeInTheDocument();
+});
+
+test("a área financeira mostra os projetos retornados pelo escopo da API e limpa o projeto da sessão anterior", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  await entrar(user, "bia@seed.test");
+  await user.click(await screen.findByRole("button", { name: "Projetos" }));
+  const tabelaA = await screen.findByRole("table");
+  expect(within(tabelaA).getByText("Projeto 1 autorizado")).toBeVisible();
+  expect(within(tabelaA).queryByText("Projeto 2 autorizado")).not.toBeInTheDocument();
+  await sair(user);
+
+  await entrar(user, "caio@seed.test");
+  await user.click(await screen.findByRole("button", { name: "Projetos" }));
+  const tabelaB = await screen.findByRole("table");
+  expect(within(tabelaB).getByText("Projeto 2 autorizado")).toBeVisible();
+  expect(within(tabelaB).queryByText("Projeto 1 autorizado")).not.toBeInTheDocument();
+});
+
+test("Orçamento anual e Inventário estão integrados ao menu do portal Financeiro", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "bia@seed.test");
+
+  await user.click(await screen.findByRole("button", { name: "Orçamento anual" }));
+  expect(await screen.findByRole("table", { name: "Orçamento por categoria" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Inventário" }));
+  expect(await screen.findByRole("table", { name: "Itens do inventário" })).toBeVisible();
 });
 
 test("conta sem nenhum papel é recusada com explicação", async () => {
@@ -335,6 +382,27 @@ async function abrirNovoLancamento(user) {
   await user.click(screen.getByRole("button", { name: "Novo lançamento" }));
   return within(screen.getByRole("dialog", { name: "Novo lançamento financeiro" }));
 }
+
+test("avalia excedente antes de gravar e envia confirmação explícita", async () => {
+  const user = userEvent.setup();
+  avaliacaoOrcamentaria = { excede: true, requerConfirmacao: true, limite: 1000, consumoAtual: 900, consumoProposto: 1100, saldoDisponivel: 100, excedente: 100 };
+  responderCategorias.mockReturnValue(json([CATEGORIA_SAIDA]));
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  const modal = await abrirNovoLancamento(user);
+  await user.type(modal.getByRole("textbox", { name: "Valor do lançamento" }), "200");
+  await user.selectOptions(modal.getByRole("combobox", { name: "Categoria do lançamento" }), "Serviços");
+  await user.selectOptions(modal.getByRole("combobox", { name: "Projeto do lançamento" }), "1");
+  await user.selectOptions(modal.getByRole("combobox", { name: "Conta financeira do lançamento" }), "11");
+  await user.selectOptions(modal.getByRole("combobox", { name: "Forma de pagamento ou recebimento" }), "PIX");
+  await user.click(modal.getByRole("button", { name: "Registrar lançamento" }));
+
+  expect(await screen.findByRole("dialog", { name: "Lançamento acima do orçamento" })).toBeVisible();
+  expect(lancamentoCriado).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Confirmar gasto excedente" }));
+  await waitFor(() => expect(lancamentoCriado).toMatchObject({ confirmarExcesso: true, projetoId: 1 }));
+  expect(screen.queryByRole("dialog", { name: "Lançamento acima do orçamento" })).not.toBeInTheDocument();
+});
 
 test("admin encontra categorias em Administrativo, com o caminho completo e sem o item antigo", async () => {
   const user = userEvent.setup();

@@ -184,14 +184,19 @@ class Lancamento(Base):
 
 
 class Orcamento(Base):
-    """Orcamento previsto por projeto e exercicio (E1, US 3/US 4). So a tabela:
-    ainda nao ha rota nem tela."""
+    """Limite anual por projeto e categoria. Linhas antigas sem categoria
+    continuam representando o limite geral do projeto."""
 
     __tablename__ = "orcamento"
     __table_args__ = (
         CheckConstraint("exercicio BETWEEN 2000 AND 2100", name="exercicio"),
         CheckConstraint("valor_previsto >= 0", name="valor_previsto"),
         CheckConstraint("alerta_percentual BETWEEN 1 AND 100", name="alerta_percentual"),
+        Index(
+            "uq_orcamento_projeto_exercicio_categoria",
+            "projeto_id", "exercicio", "categoria_id", unique=True,
+            postgresql_where=text("categoria_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -201,12 +206,15 @@ class Orcamento(Base):
         BigInteger, ForeignKey("conta_financeira.id"), nullable=True
     )
     exercicio: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    categoria_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("categoria.id"), nullable=True, index=True)
     valor_previsto: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     alerta_percentual: Mapped[int] = mapped_column(SmallInteger, server_default=text("80"), nullable=False)
     observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
     criado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
     criado_em: Mapped[datetime] = _carimbo()
     atualizado_em: Mapped[datetime] = _carimbo()
+
+    categoria: Mapped[Categoria | None] = relationship(Categoria, lazy="joined")
 
 
 class Item(Base):

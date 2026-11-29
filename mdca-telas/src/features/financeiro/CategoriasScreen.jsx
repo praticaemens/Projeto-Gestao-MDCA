@@ -10,7 +10,7 @@ import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
 import { col, sp, type } from "../../design/tokens.js";
 import "./financeiro-categorias.css";
 
-const TIPOS = { entrada: "Entrada", saida: "Saída" };
+const TIPOS = { entrada: "Entrada", saida: "Saída", item: "Item (inventário)" };
 const nomeRepetido = (erro) => erro?.status === 409 && erro.codigo === "nome_repetido";
 
 function FormularioCategoria({ acao, categoria, erro, gravando, onCancelar, onGravar, onEditarNome }) {

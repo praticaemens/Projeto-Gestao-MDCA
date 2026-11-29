@@ -17,7 +17,7 @@ from app.auth import permissoes
 from app.auth.jwt import SegredoAusente, ler_token
 from app.core.db import get_db
 from app.core.erros import erro
-from app.models.compartilhado import papel, usuario, usuario_papel
+from app.models.compartilhado import papel, projeto_membro, usuario, usuario_papel
 from app.models.dominio import PapelFinanceiro
 from app.schemas.auth import Permissoes, UsuarioAutenticado
 
@@ -59,12 +59,25 @@ def obter_usuario_atual(
         raise NAO_AUTENTICADO
 
     papeis = sorted({linha.codigo for linha in linhas if linha.codigo})
+    projetos_ids = []
+    if "coordenacao" in papeis:
+        projetos_ids = sorted(
+            set(
+                db.scalars(
+                    select(projeto_membro.c.projeto_id).where(
+                        projeto_membro.c.usuario_id == usuario_id,
+                        projeto_membro.c.papel == "coordenador",
+                    )
+                ).all()
+            )
+        )
     return UsuarioAutenticado(
         id=linhas[0].id,
         nome=linhas[0].nome,
         email=linhas[0].email,
         papeis=papeis,
         papeis_financeiro=[p for p in papeis if p in set(PapelFinanceiro)],
+        projetos_ids=projetos_ids,
         permissoes=Permissoes(**permissoes.calcular(papeis)),
     )
 
