@@ -5,6 +5,8 @@ inteira passa a vir pronto daqui."""
 from datetime import date
 from typing import Literal
 
+from pydantic import Field
+
 from app.schemas.comum import Dinheiro, ModeloDaApi
 from app.schemas.lancamento import LancamentoSaida
 
@@ -64,3 +66,26 @@ class PrestacaoContas(ModeloDaApi):
     total_entradas: Dinheiro
     total_saidas: Dinheiro
     resultado: Dinheiro
+
+
+class LinhaPrestacaoMensal(ModeloDaApi):
+    rubrica: str
+    tipo: str
+    registros: int
+    realizados: Dinheiro
+    previstos: Dinheiro
+    vencidos: Dinheiro
+    total: Dinheiro
+
+
+class PrestacaoMensal(ModeloDaApi):
+    inicio: date
+    fim: date
+    itens: list[LinhaPrestacaoMensal]
+    total_entradas: Dinheiro
+    total_saidas: Dinheiro
+    resultado: Dinheiro
+    realizados: Dinheiro
+    previstos: Dinheiro
+    vencidos: Dinheiro
+    pendencias_nf: list[LancamentoSaida] = Field(alias="pendenciasNF")

@@ -8,7 +8,7 @@ camelCase produziria `dataIso`, e a tela usa `dataISO`.
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.models.dominio import FonteRecurso, FormaPagamento, StatusLancamento, TipoLancamento
 from app.schemas.comum import Dinheiro, ModeloDaApi, Pagina
@@ -42,11 +42,13 @@ class LancamentoSaida(ModeloDaApi):
     rubrica: str
     categoria_id: int
     status: StatusLancamento
-    projeto_id: int | None
+    # Compatibilidade da API: calculado pela ausência de comprovante nas saídas.
+    nf_pendente: bool = Field(alias="nfPendente")
+    projeto_id: int
     ciclo_id: int | None
     conta_financeira_id: int
     conta: str
-    fonte_recurso: FonteRecurso
+    fonte_recurso: FonteRecurso | None
     forma_pagamento: FormaPagamento
     contato: str
     contato_documento: str | None
@@ -68,10 +70,10 @@ class LancamentoCriacao(ModeloDaApi):
     descricao: str = Field(default="", max_length=200)
     rubrica: str = Field(min_length=1, max_length=80)
     status: StatusLancamento
-    projeto_id: int | None = None
+    projeto_id: int
     ciclo_id: int | None = None
     conta_financeira_id: int
-    fonte_recurso: FonteRecurso
+    fonte_recurso: FonteRecurso | None = None
     forma_pagamento: FormaPagamento
     contato: str = Field(default="", max_length=200)
     contato_documento: str | None = Field(default=None, max_length=30)
@@ -80,10 +82,18 @@ class LancamentoCriacao(ModeloDaApi):
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)
 
+    @model_validator(mode="after")
+    def _fonte_so_para_entrada(self):
+        if self.tipo == TipoLancamento.ENTRADA and self.fonte_recurso is None:
+            raise ValueError("Informe a fonte de recursos da entrada.")
+        if self.tipo == TipoLancamento.SAIDA and self.fonte_recurso is not None:
+            raise ValueError("Fonte de recursos só se aplica a entradas.")
+        return self
+
 
 class LancamentoEdicao(ModeloDaApi):
-    """Parcial: so o que vier e alterado. `projetoId: null` move para o
-    financeiro geral; `vencimentoISO: null` limpa o vencimento."""
+    """Parcial: so o que vier e alterado. `vencimentoISO: null` limpa o
+    vencimento."""
 
     tipo: TipoLancamento | None = None
     valor: Decimal | None = Field(default=None, max_digits=14, decimal_places=2)
@@ -103,6 +113,13 @@ class LancamentoEdicao(ModeloDaApi):
     observacoes: str | None = Field(default=None, max_length=2000)
 
     aparar_textos = field_validator(*_TEXTOS, mode="before")(_aparar)
+
+    @field_validator("projeto_id")
+    @classmethod
+    def _projeto_informado_nao_pode_ser_nulo(cls, valor: int | None) -> int:
+        if valor is None:
+            raise ValueError("O projeto é obrigatório.")
+        return valor
 
 
 class Totais(ModeloDaApi):

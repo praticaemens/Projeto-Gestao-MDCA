@@ -126,6 +126,10 @@ class Lancamento(Base):
             name="pendente_tem_vencimento",
         ),
         CheckConstraint(f"fonte_recurso IN ({_em(FonteRecurso)})", name="fonte_recurso"),
+        CheckConstraint(
+            "tipo <> 'entrada' OR fonte_recurso IS NOT NULL",
+            name="fonte_entrada_obrigatoria",
+        ),
         CheckConstraint(f"forma_pagamento IN ({_em(FormaPagamento)})", name="forma_pagamento"),
         ForeignKeyConstraint(
             ["categoria_id", "tipo"],
@@ -144,14 +148,15 @@ class Lancamento(Base):
     conta_financeira_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("conta_financeira.id"), nullable=False, index=True
     )
-    projeto_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("projeto.id"), nullable=True, index=True
+    projeto_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("projeto.id"), nullable=False, index=True
     )
     ciclo_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("ciclo.id"), nullable=True, index=True
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    fonte_recurso: Mapped[str] = mapped_column(String(30), nullable=False)
+    nf_pendente: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    fonte_recurso: Mapped[str | None] = mapped_column(String(30), nullable=True)
     forma_pagamento: Mapped[str] = mapped_column(String(30), nullable=False)
     contato_nome: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
     contato_documento: Mapped[str | None] = mapped_column(String(30), nullable=True)

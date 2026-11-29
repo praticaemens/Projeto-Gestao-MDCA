@@ -1,14 +1,16 @@
 """Painel financeiro (visao geral) e prestacao de contas."""
 
+import calendar
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import PodePrestacao, PodeVer
 from app.core.db import get_db
-from app.schemas.relatorios import PrestacaoContas, ResumoPainel, Serie
+from app.core.erros import invalido
+from app.schemas.relatorios import PrestacaoContas, PrestacaoMensal, ResumoPainel, Serie
 from app.services import relatorios
 from app.services.filtros import conferir_periodo, ler_projeto
 
@@ -51,7 +53,7 @@ def anos(_: PodeVer, db: Db, projeto: Projeto = None) -> list[int]:
     return relatorios.anos(db, ler_projeto(projeto))
 
 
-@router.get("/prestacao-contas", response_model=PrestacaoContas, tags=["prestacao de contas"])
+@router.get("/prestacao-contas", response_model=PrestacaoContas | PrestacaoMensal, tags=["prestacao de contas"])
 def prestacao_contas(
     _: PodePrestacao,
     db: Db,
@@ -59,8 +61,17 @@ def prestacao_contas(
     inicio: Annotated[date | None, Query()] = None,
     fim: Annotated[date | None, Query()] = None,
     apenas_concluidos: Annotated[bool, Query()] = False,
-) -> PrestacaoContas:
+    modo: Annotated[Literal["mensal"] | None, Query(description="mensal habilita a apuracao por situacao")] = None,
+) -> PrestacaoContas | PrestacaoMensal:
     """Total por rubrica. Sem filtro, todo o historico e todos os status —
     como a tela soma hoje."""
     conferir_periodo(inicio, fim)
+    if modo == "mensal":
+        if inicio is None or fim is None:
+            raise invalido([{"campo": "periodo", "erro": "Informe inicio e fim do mes."}])
+        if inicio.day != 1 or inicio.year != fim.year or inicio.month != fim.month:
+            raise invalido([{"campo": "periodo", "erro": "Use o primeiro e o ultimo dia do mesmo mes."}])
+        if fim.day != calendar.monthrange(fim.year, fim.month)[1]:
+            raise invalido([{"campo": "fim", "erro": "Informe o ultimo dia do mes."}])
+        return relatorios.prestacao_mensal(db, ler_projeto(projeto), inicio, fim)
     return relatorios.prestacao(db, ler_projeto(projeto), inicio, fim, apenas_concluidos)

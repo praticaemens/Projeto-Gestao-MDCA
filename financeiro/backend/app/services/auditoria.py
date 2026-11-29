@@ -29,7 +29,7 @@ def foto_lancamento(lanc: Lancamento) -> dict:
     campos = (
         "tipo", "valor", "data", "vencimento", "descricao", "categoria_id", "status",
         "projeto_id", "ciclo_id", "conta_financeira_id", "fonte_recurso", "forma_pagamento",
-        "contato_nome", "contato_documento", "doador_anonimo", "observacoes", "excluido_em",
+        "contato_nome", "contato_documento", "doador_anonimo", "observacoes", "nf_pendente", "excluido_em",
     )
     foto = {c: _json(getattr(lanc, c)) for c in campos}
     foto["comprovante"] = lanc.comprovante.nome if lanc.comprovante else None

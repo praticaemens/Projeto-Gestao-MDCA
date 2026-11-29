@@ -33,19 +33,37 @@ async function listarLancamentos() {
 export async function carregar() {
   const eu = await requisitar(`${API_FINANCEIRO}/auth/eu`);
   if (!eu.permissoes.ver) return { permissoes: eu.permissoes, contasFinanceiras: [], lancamentos: [], categorias: { entrada: [], saida: [] } };
-  const [contasFinanceiras, lancamentos, opcoes] = await Promise.all([
+  const [contasFinanceiras, lancamentos, categorias] = await Promise.all([
     requisitar(`${API_FINANCEIRO}/contas-financeiras`),
     listarLancamentos(),
-    requisitar(`${API_FINANCEIRO}/opcoes`),
+    buscarCategoriasAtivas(),
   ]);
   return {
     permissoes: eu.permissoes,
     contasFinanceiras,
     lancamentos,
     // Categorias ativas do banco, por tipo — as listas dos formulários e filtros.
-    categorias: opcoes.categorias,
+    categorias,
   };
 }
+
+export async function buscarCategoriasAtivas() {
+  const opcoes = await requisitar(`${API_FINANCEIRO}/opcoes`);
+  return opcoes.categorias;
+}
+
+export function listarCategorias(incluirInativas) {
+  const filtro = incluirInativas ? "?incluir_inativas=true" : "";
+  return requisitar(`${API_FINANCEIRO}/categorias${filtro}`);
+}
+
+export const criarCategoria = (corpo) => requisitar(`${API_FINANCEIRO}/categorias`, { metodo: "POST", corpo });
+export const editarCategoria = (id, corpo) => requisitar(`${API_FINANCEIRO}/categorias/${id}`, { metodo: "PATCH", corpo });
+
+/** Concessões financeiras da conta, separadas dos papéis mantidos por Pessoas. */
+export const listarAcessos = () => requisitar(`${API_FINANCEIRO}/acessos`);
+export const concederAcesso = (usuarioId, papeis) => requisitar(`${API_FINANCEIRO}/acessos/${usuarioId}`, { metodo: "PUT", corpo: { papeis } });
+export const revogarAcesso = (usuarioId) => requisitar(`${API_FINANCEIRO}/acessos/${usuarioId}`, { metodo: "DELETE" });
 
 export function sair() { definirToken(null); }
 
@@ -84,7 +102,27 @@ export async function salvarLancamento(alterado, original) {
 }
 
 /** Total por rubrica, calculado no servidor com todas as categorias do banco. */
-export const buscarPrestacaoContas = () => requisitar(`${API_FINANCEIRO}/prestacao-contas`);
+export const buscarPrestacaoContas = (mes) => {
+  if (!mes) return requisitar(`${API_FINANCEIRO}/prestacao-contas`);
+  const [ano, numeroMes] = mes.split("-").map(Number);
+  const inicio = `${mes}-01`;
+  const fim = `${mes}-${String(new Date(ano, numeroMes, 0).getDate()).padStart(2, "0")}`;
+  return requisitar(`${API_FINANCEIRO}/prestacao-contas?modo=mensal&inicio=${inicio}&fim=${fim}&projeto=todos`);
+};
+export const buscarAuditoria = (pagina, tamanho) => requisitar(`${API_FINANCEIRO}/auditoria?pagina=${pagina}&tamanho=${tamanho}`);
+
+/** Resumo patrimonial consolidado (contas + inventário ativo). Retorna null em erro ou acesso negado. */
+export async function carregarResumoPatrimonio({ projeto, referencia } = {}) {
+  const params = new URLSearchParams();
+  if (projeto !== undefined && projeto !== null && projeto !== "") params.set("projeto", String(projeto));
+  if (referencia) params.set("referencia", referencia);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  try {
+    return await requisitar(`${API_FINANCEIRO}/patrimonio/resumo${query}`);
+  } catch {
+    return null;
+  }
+}
 
 export const excluirLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}`, { metodo: "DELETE" });
 export const restaurarLancamento = (id) => requisitar(`${API_FINANCEIRO}/lancamentos/${id}/restaurar`, { metodo: "POST" });

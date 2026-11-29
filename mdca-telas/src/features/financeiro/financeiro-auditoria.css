@@ -1,0 +1,193 @@
+.financeiro-auditoria {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+}
+
+.financeiro-auditoria-barra {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.financeiro-auditoria-total {
+  border-bottom: 1px solid var(--c-n100);
+  color: var(--c-n500);
+  padding: 16px 20px;
+}
+
+.financeiro-auditoria-total > div {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+}
+
+.financeiro-auditoria-total strong {
+  color: var(--c-n900);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.financeiro-auditoria-pagina-atual {
+  color: var(--c-n500);
+  font-size: 13px;
+}
+
+.financeiro-auditoria-paginacao {
+  border-top: 1px solid var(--c-n100);
+  justify-content: flex-end;
+  padding: 12px 16px;
+}
+
+.financeiro-auditoria-tabela {
+  overflow-x: auto;
+}
+
+.financeiro-auditoria-tabela table,
+.financeiro-auditoria-diferencas table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.financeiro-auditoria-tabela table {
+  font-size: 14px;
+  min-width: 740px;
+}
+
+.financeiro-auditoria-tabela th,
+.financeiro-auditoria-tabela td,
+.financeiro-auditoria-diferencas th,
+.financeiro-auditoria-diferencas td {
+  border-top: 1px solid var(--c-n100);
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.financeiro-auditoria-tabela thead th,
+.financeiro-auditoria-diferencas thead th {
+  background: var(--c-n50);
+  color: var(--c-n500);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.financeiro-auditoria-tabela tbody tr:hover,
+.financeiro-auditoria-diferencas tbody tr:hover {
+  background: var(--c-secSoft);
+}
+
+.financeiro-auditoria-tabela td:first-child {
+  color: var(--c-n600);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.financeiro-auditoria-tabela td:nth-child(2) { color: var(--c-n800); font-weight: 500; }
+.financeiro-auditoria-tabela td:nth-child(4) { white-space: nowrap; }
+.financeiro-auditoria-tabela td:last-child { text-align: right; }
+.financeiro-auditoria-tabela td:last-child button { white-space: nowrap; }
+
+.financeiro-auditoria-entidade {
+  color: var(--c-n800);
+  display: block;
+  font-weight: 500;
+}
+
+.financeiro-auditoria-tabela td small {
+  color: var(--c-n500);
+  display: block;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.financeiro-auditoria-acao {
+  background: var(--c-n50);
+  border: 1px solid var(--c-n100);
+  border-radius: 999px;
+  color: var(--c-n700);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.financeiro-auditoria-acao.criar { background: var(--c-successBg); border-color: var(--c-successBorder); color: var(--c-success); }
+.financeiro-auditoria-acao.editar { background: var(--c-infoBg); border-color: var(--c-infoBorder); color: var(--c-info); }
+.financeiro-auditoria-acao.excluir { background: var(--c-dangerBg); border-color: var(--c-dangerBorder); color: var(--c-danger); }
+.financeiro-auditoria-acao.restaurar { background: var(--c-warningBg); border-color: var(--c-warningBorder); color: var(--c-warning); }
+
+.financeiro-auditoria h2,
+.financeiro-auditoria h3 { margin: 0; }
+
+.financeiro-auditoria-detalhe-titulo {
+  display: grid;
+  gap: 4px;
+}
+
+.financeiro-auditoria-identificador {
+  color: var(--c-n500);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+}
+
+.financeiro-auditoria-metadados {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 20px 0 24px;
+}
+
+.financeiro-auditoria-metadados > div {
+  background: var(--c-n50);
+  border: 1px solid var(--c-n100);
+  border-radius: 8px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.financeiro-auditoria-metadados dt {
+  color: var(--c-n500);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.financeiro-auditoria-metadados dd {
+  color: var(--c-n800);
+  font-size: 14px;
+  font-weight: 500;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.financeiro-auditoria-alteracoes { display: grid; gap: 12px; }
+.financeiro-auditoria-alteracoes h3 { color: var(--c-n800); font-size: 16px; }
+.financeiro-auditoria-alteracoes > p { color: var(--c-n500); margin: 0; }
+.financeiro-auditoria-diferencas { border: 1px solid var(--c-n100); border-radius: 8px; overflow: auto; }
+.financeiro-auditoria-diferencas table { min-width: 520px; }
+.financeiro-auditoria-diferencas tbody th { color: var(--c-n700); font-size: 13px; font-weight: 600; min-width: 160px; }
+.financeiro-auditoria-valor { color: var(--c-n800); display: block; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.financeiro-auditoria-valor.antes { color: var(--c-n600); }
+.financeiro-auditoria-valor.depois { font-weight: 600; }
+
+@media (max-width: 900px) {
+  .financeiro-auditoria-metadados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .financeiro-auditoria { padding: 16px; }
+  .financeiro-auditoria-total { align-items: flex-start; flex-direction: column; }
+  .financeiro-auditoria-metadados { grid-template-columns: 1fr; }
+  .financeiro-auditoria-barra > button { width: 100%; }
+}

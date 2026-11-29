@@ -25,6 +25,8 @@ from app.schemas.relatorios import (
     LinhaPrestacao,
     PontoSerie,
     PrestacaoContas,
+    PrestacaoMensal,
+    LinhaPrestacaoMensal,
     ResumoPainel,
     Serie,
     Vencimentos,
@@ -187,4 +189,66 @@ def prestacao(
         total_entradas=total_entradas,
         total_saidas=total_saidas,
         resultado=total_entradas - total_saidas,
+    )
+
+
+def prestacao_mensal(db: Session, filtro: FiltroProjeto, inicio: date, fim: date) -> PrestacaoMensal:
+    """Apuracao mensal que separa realizado, previsto, vencido e saídas sem
+    comprovante anexado. A pendencia documental vem da relacao no banco, nao
+    de uma marcacao manual ou do status financeiro.
+    """
+    consulta = _ativos(select(Lancamento), filtro).where(Lancamento.data.between(inicio, fim))
+    lancamentos_mes = db.scalars(consulta).all()
+    grupos: dict[tuple[str, str], dict] = {}
+    entradas = saidas = realizado = previsto = vencido = ZERO
+    pendencias = []
+
+    for lanc in lancamentos_mes:
+        if lanc.tipo == TipoLancamento.SAIDA and lanc.comprovante is None:
+            pendencias.append(lancamentos.saida(lanc))
+        if lanc.status == "Aguardando NF":
+            continue
+
+        rubrica = lanc.categoria.nome
+        tipo = lanc.tipo
+        chave = (rubrica, tipo)
+        grupo = grupos.setdefault(chave, {"registros": 0, "realizados": ZERO, "previstos": ZERO, "vencidos": ZERO})
+        grupo["registros"] += 1
+        valor = lanc.valor
+        classe = None
+        if lanc.status in ("Pago", "Recebido"):
+            classe = "realizados"
+        elif lanc.status in ("A pagar", "A receber"):
+            classe = "previstos"
+        elif lanc.status == "Vencido":
+            classe = "vencidos"
+        if classe is None:
+            continue
+        grupo[classe] += valor
+        if tipo == TipoLancamento.ENTRADA:
+            entradas += valor
+        else:
+            saidas += valor
+        if classe == "realizados":
+            realizado += valor
+        elif classe == "previstos":
+            previsto += valor
+        else:
+            vencido += valor
+
+    itens = []
+    for (rubrica, tipo), valores in sorted(grupos.items(), key=lambda x: (x[0][1], x[0][0].casefold())):
+        total = valores["realizados"] + valores["previstos"] + valores["vencidos"]
+        itens.append(LinhaPrestacaoMensal(rubrica=rubrica, tipo=tipo, **valores, total=total))
+    return PrestacaoMensal(
+        inicio=inicio,
+        fim=fim,
+        itens=itens,
+        total_entradas=entradas,
+        total_saidas=saidas,
+        resultado=entradas - saidas,
+        realizados=realizado,
+        previstos=previsto,
+        vencidos=vencido,
+        pendencias_nf=pendencias,
     )

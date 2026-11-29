@@ -90,7 +90,7 @@ def test_eu_devolve_papeis_e_permissoes(cliente, usuario_de_teste):
     corpo = cliente.get("/api/v1/auth/eu", headers=cabecalhos(usuario_id)).json()
     assert corpo["papeis"] == ["educador", "tesouraria"]
     assert corpo["papeisFinanceiro"] == ["tesouraria"]
-    assert corpo["permissoes"] == {"ver": True, "lancar": True, "prestacaoContas": False, "administrar": False}
+    assert corpo["permissoes"] == {"ver": True, "lancar": True, "prestacaoContas": True, "administrar": False}
 
 
 # ------------------------------------------------------------------ permissoes
@@ -99,7 +99,7 @@ def test_eu_devolve_papeis_e_permissoes(cliente, usuario_de_teste):
     [
         ([], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
         (["educador"], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
-        (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=False, administrar=False)),
+        (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
         (["diretoria"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
         (["tesouraria", "diretoria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
         (["coordenacao"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
@@ -126,6 +126,64 @@ def test_diretoria_le_mas_nao_lanca(cliente, usuario_de_teste, cenario):
     assert cliente.get("/api/v1/prestacao-contas", headers=h).status_code == 200
 
 
-def test_tesouraria_nao_ve_prestacao_de_contas(cliente, tesouraria):
-    resposta = cliente.get("/api/v1/prestacao-contas", headers=tesouraria)
+def test_tesouraria_ve_prestacao_e_papel_sem_permissao_nao(cliente, tesouraria, usuario_de_teste):
+    assert cliente.get("/api/v1/prestacao-contas", headers=tesouraria).status_code == 200
+    sem_acesso = cabecalhos(usuario_de_teste(papeis=("educador",)))
+    resposta = cliente.get("/api/v1/prestacao-contas", headers=sem_acesso)
     assert resposta.status_code == 403
+
+
+@pytest.mark.parametrize("papeis", [("tesouraria",), ("diretoria",), ("admin",), ("coordenacao",)])
+def test_matriz_de_acesso_a_prestacao_preservada(cliente, usuario_de_teste, papeis):
+    headers = cabecalhos(usuario_de_teste(papeis=papeis))
+    assert cliente.get("/api/v1/prestacao-contas", headers=headers).status_code == 200
+
+
+def test_financeiro_le_equipe_com_permissao_minima(engine_dono):
+    """Confirma o GRANT real, a recusa de escrita e o isolamento de tabela."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    from sqlalchemy.pool import NullPool
+    from app.core.config import get_settings
+    from sqlalchemy import create_engine
+
+    engine_app = create_engine(get_settings().database_url, poolclass=NullPool)
+    try:
+        with engine_app.connect() as conn:
+            conn.execute(text("SELECT projeto_id, usuario_id, papel FROM public.projeto_membro LIMIT 1"))
+            for sql in (
+                "UPDATE public.projeto_membro SET papel = papel WHERE false",
+                "DELETE FROM public.projeto_membro WHERE false",
+                "INSERT INTO public.projeto_membro (projeto_id, usuario_id, papel) SELECT 1, 1, 'membro' WHERE false",
+            ):
+                savepoint = conn.begin_nested()
+                try:
+                    conn.execute(text(sql))
+                except DBAPIError as exc:
+                    assert getattr(exc.orig, "sqlstate", None) == "42501"
+                    savepoint.rollback()
+                else:
+                    savepoint.rollback()
+                    raise AssertionError("financeiro_app conseguiu escrever em projeto_membro")
+
+            savepoint = conn.begin_nested()
+            try:
+                conn.execute(text("SELECT adicionado_por FROM public.projeto_membro LIMIT 1"))
+            except DBAPIError as exc:
+                assert getattr(exc.orig, "sqlstate", None) == "42501"
+                savepoint.rollback()
+            else:
+                savepoint.rollback()
+                raise AssertionError("financeiro_app leu coluna fora da superficie minima")
+
+            savepoint = conn.begin_nested()
+            try:
+                conn.execute(text("SELECT * FROM public.crianca LIMIT 1"))
+            except DBAPIError as exc:
+                assert getattr(exc.orig, "sqlstate", None) == "42501"
+                savepoint.rollback()
+            else:
+                savepoint.rollback()
+                raise AssertionError("financeiro_app conseguiu ler tabela protegida de Pessoas")
+    finally:
+        engine_app.dispose()

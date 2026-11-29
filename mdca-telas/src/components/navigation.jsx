@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Home, Receipt, FileText, FolderKanban, ClipboardList, Users, ShieldCheck, Bell, ChevronRight, PanelLeftClose, PanelLeftOpen, LogOut, User, Settings, KeyRound, HeartHandshake, Calendar, Briefcase, Baby, Moon, Sun } from "lucide-react";
+import { Home, Receipt, FileText, FolderKanban, ClipboardList, Tags, Users, ShieldCheck, Bell, ChevronRight, PanelLeftClose, PanelLeftOpen, LogOut, User, Settings, KeyRound, HeartHandshake, Calendar, Briefcase, Baby, Moon, Sun } from "lucide-react";
 import { col, fx, type, sp, radius, shadow } from "../design/tokens.js";
 import { Logo, Avatar } from "./ui.jsx";
 import { PerfilTag } from "./status.jsx";
@@ -13,6 +13,7 @@ const NAV = {
       { key: "lancamentos", label: "Lançamentos", icon: Receipt },
       { key: "projetos", label: "Projetos", icon: FolderKanban },
       { key: "prestacao", label: "Prestação de contas", icon: FileText },
+      { key: "auditoria", label: "Auditoria", icon: ClipboardList },
       { key: "calendario", label: "Calendário", icon: Calendar },
     ],
   },
@@ -25,6 +26,8 @@ const NAV = {
       { key: "psicologos", label: "Psicólogos", icon: HeartHandshake },
       { key: "criancas", label: "Crianças", icon: Baby },
       { key: "solicitacoes", label: "Solicitações de acesso", icon: KeyRound },
+      { key: "cadastros-padroes", label: "Cadastros e padrões", icon: Tags },
+      { key: "acessos-financeiros", label: "Acessos financeiros", icon: Users },
       { key: "calendario", label: "Calendário", icon: Calendar },
       { key: "fichas", label: "Fichas", icon: FileText },
     ],
@@ -43,7 +46,7 @@ const NAV = {
 
 function Sidebar({ collapsed, portais, portal, section, onNavigate, pendentes = 0, eventoHoje = false, nav = NAV }) {
   return (
-    <aside style={{ width: collapsed ? 64 : 248, flexShrink: 0, background: col.sec, borderRight: `1px solid ${col.n100}`, display: "flex", flexDirection: "column", transition: "width 200ms cubic-bezier(.2,0,0,1)", overflow: "hidden" }}>
+    <aside className="app-sidebar" style={{ width: collapsed ? 64 : 248, flexShrink: 0, background: col.sec, borderRight: `1px solid ${col.n100}`, display: "flex", flexDirection: "column", transition: "width 200ms cubic-bezier(.2,0,0,1)", overflow: "hidden" }}>
       <div style={{ padding: sp.s4, borderBottom: `1px solid ${col.n100}` }}>{collapsed ? <Logo variant="mono" /> : <Logo />}</div>
       <nav style={{ padding: sp.s3, display: "flex", flexDirection: "column", gap: sp.s5, overflowY: "auto" }}>
         {portais.map((key) => {
@@ -91,7 +94,7 @@ function Topbar({ crumbs, collapsed, onToggleCollapse, usuario, pendentes, onLog
   const accRef = usePopoverClose(acc, () => setAcc(false));
 
   return (
-    <header style={{ height: 64, borderBottom: `1px solid ${fx.g900}`, display: "flex", alignItems: "center", justifyContent: "space-between", padding: `0 ${sp.s5}px`, background: fx.g800, flexShrink: 0, gap: sp.s4 }}>
+    <header className="app-topbar" style={{ height: 64, borderBottom: `1px solid ${fx.g900}`, display: "flex", alignItems: "center", justifyContent: "space-between", padding: `0 ${sp.s5}px`, background: fx.g800, flexShrink: 0, gap: sp.s4 }}>
       <div style={{ display: "flex", alignItems: "center", gap: sp.s3, minWidth: 0 }}>
         <button className="mdca-focus" onClick={onToggleCollapse} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, borderRadius: radius.r1 }}>
           {collapsed ? <PanelLeftOpen size={18} color={fx.g100} /> : <PanelLeftClose size={18} color={fx.g100} />}

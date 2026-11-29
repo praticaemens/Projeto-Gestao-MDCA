@@ -4,7 +4,7 @@
 - valor maior que zero (o sinal vem do tipo);
 - categoria existente, ativa e do mesmo tipo do lancamento;
 - status valido para o tipo; "A pagar"/"A receber" exigem vencimento;
-- projeto existente (ou nenhum: financeiro geral);
+- projeto existente e obrigatorio;
 - ciclo, quando informado, do MESMO projeto do lancamento;
 - conta ativa e vinculada ao MESMO projeto do lancamento;
 - descricao vazia vira "Despesa — <categoria>" / "Entrada — <categoria>".
@@ -27,7 +27,7 @@ from app.services.projetos import projeto_existe
 # Campos que a edicao parcial nao aceita como `null`.
 NAO_NULOS = {
     "tipo", "valor", "data_iso", "descricao", "rubrica", "status",
-    "conta_financeira_id", "fonte_recurso", "forma_pagamento", "contato", "observacoes",
+    "conta_financeira_id", "forma_pagamento", "contato", "observacoes",
     "doador_anonimo",
 }
 
@@ -78,11 +78,12 @@ def saida(lanc: Lancamento) -> LancamentoSaida:
         rubrica=lanc.categoria.nome,
         categoria_id=lanc.categoria_id,
         status=lanc.status,
+        nf_pendente=lanc.tipo == TipoLancamento.SAIDA and lanc.comprovante is None,
         projeto_id=lanc.projeto_id,
         ciclo_id=lanc.ciclo_id,
         conta_financeira_id=lanc.conta_financeira_id,
         conta=lanc.conta.nome,
-        fonte_recurso=lanc.fonte_recurso,
+        fonte_recurso=lanc.fonte_recurso if lanc.tipo == TipoLancamento.ENTRADA else None,
         forma_pagamento=lanc.forma_pagamento,
         contato=lanc.contato_nome,
         contato_documento=lanc.contato_documento,
@@ -160,10 +161,14 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
     # projeto e conta
     if "projeto_id" in dados:
         projeto_id = dados["projeto_id"]
-        if projeto_id is not None and not projeto_existe(db, projeto_id):
+        if projeto_id is None:
+            falha("projetoId", "Projeto obrigatorio.")
+        elif not projeto_existe(db, projeto_id):
             falha("projetoId", "Projeto nao encontrado.")
         else:
             lanc.projeto_id = projeto_id
+    elif criando:
+        falha("projetoId", "Projeto obrigatorio.")
     if "conta_financeira_id" in dados:
         conta = db.get(ContaFinanceira, dados["conta_financeira_id"])
         if conta is None:
@@ -192,6 +197,12 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
     for campo, coluna in CAMPOS_SIMPLES.items():
         if campo in dados:
             setattr(lanc, coluna, dados[campo])
+
+    fonte = lanc.fonte_recurso
+    if tipo == TipoLancamento.ENTRADA and fonte is None:
+        falha("fonteRecurso", "Informe a fonte de recursos da entrada.")
+    if tipo == TipoLancamento.SAIDA and "fonte_recurso" in dados and fonte is not None:
+        falha("fonteRecurso", "Fonte de recursos so se aplica a entradas.")
 
     if "descricao" in dados:
         lanc.descricao = dados["descricao"]
@@ -232,20 +243,22 @@ def excluir(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> None:
     antes = auditoria.foto_lancamento(lanc)
     lanc.excluido_em = func.now()
     db.flush()
+    depois = auditoria.foto_lancamento(lanc)
     auditoria.registrar(
         db, usuario_id=usuario.id, acao="excluir", entidade="lancamento",
-        entidade_id=lanc.id, antes=antes,
+        entidade_id=lanc.id, antes=antes, depois=depois,
     )
     db.commit()
 
 
 def restaurar(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> Lancamento:
+    antes = auditoria.foto_lancamento(lanc)
     lanc.excluido_em = None
     lanc.atualizado_em = func.now()
     db.flush()
     auditoria.registrar(
         db, usuario_id=usuario.id, acao="restaurar", entidade="lancamento",
-        entidade_id=lanc.id, depois=auditoria.foto_lancamento(lanc),
+        entidade_id=lanc.id, antes=antes, depois=auditoria.foto_lancamento(lanc),
     )
     db.commit()
     return obter(db, lanc.id)
