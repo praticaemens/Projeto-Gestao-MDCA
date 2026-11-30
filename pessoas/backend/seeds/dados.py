@@ -140,3 +140,130 @@ DIAS_DE_ATIVIDADE: tuple[tuple[str, int, int, str, str], ...] = (
     ("Apoio à primeira infância", 2026, 4, "09:00", "11:00"),
     ("Oficina de teatro — Restinga", 2026, 6, "14:00", "16:30"),
 )
+
+# ---------------------------------------------------------------- spec 004
+# Familias, responsaveis e criancas. TUDO INVENTADO, como o resto do arquivo:
+# nenhum nome, data ou telefone e de crianca ou familia real. Telefones na
+# faixa 9 0000-xxxx, que nao e distribuida; e-mails no dominio reservado.
+#
+# O cenario cobre o que a spec 004 pede para a tela mostrar (US-40): irmaos
+# na mesma familia, uma familia com dois responsaveis e um deles desativado,
+# criancas desativadas com data e motivo, e um par de possiveis duplicados
+# (mesmo nome sem acento, mesma data, familias diferentes) — gravado com a
+# duplicidade confirmada, como a coordenacao faria com dois homonimos.
+
+# (nome_referencia, endereco)
+FAMILIAS: tuple[tuple[str, str | None], ...] = (
+    ("Família Ficticia Andrade", "Rua das Acácias Inventada, 120 — Mathias Velho"),
+    ("Família Ficticia Barbosa", "Travessa Imaginária, 45 — Guajuviras"),
+    ("Família Ficticia Cardoso", "Rua Exemplo, 980 — Restinga"),
+    ("Família Ficticia Duarte", None),
+    ("Família Ficticia Esteves", "Avenida de Teste, 12 — Mathias Velho"),
+    ("Família Ficticia Fonseca", "Rua Sem Saída Fictícia, 7 — Guajuviras"),
+    ("Família Ficticia Gomes", "Beco do Seed, 3 — Restinga"),
+)
+
+# (familia, nome, parentesco, telefone, conta_do_email ou None,
+#  ativo, desativado_em, motivo)
+RESPONSAVEIS: tuple[
+    tuple[str, str, str, str | None, str | None, bool, str | None, str | None], ...
+] = (
+    ("Família Ficticia Andrade", "Rosana Andrade Ficticia", "mãe",
+     "(51) 90000-0101", None, True, None, None),
+    ("Família Ficticia Andrade", "Paulo Andrade Ficticio", "pai",
+     None, "paulo.andrade", True, None, None),
+    ("Família Ficticia Barbosa", "Cleusa Barbosa Ficticia", "avó",
+     "(51) 90000-0202", None, True, None, None),
+    ("Família Ficticia Barbosa", "Marcos Barbosa Ficticio", "pai",
+     "(51) 90000-0203", None, False, "2026-05-20", "Perdeu a guarda por decisão judicial"),
+    ("Família Ficticia Cardoso", "Sandra Cardoso Ficticia", "mãe",
+     "(51) 90000-0301", "sandra.cardoso", True, None, None),
+    ("Família Ficticia Duarte", "Joana Duarte Ficticia", "tia",
+     "(51) 90000-0401", None, True, None, None),
+    ("Família Ficticia Esteves", "Lúcia Esteves Ficticia", "mãe",
+     "(51) 90000-0501", None, True, None, None),
+    ("Família Ficticia Fonseca", "Ivone Fonseca Ficticia", "responsável judicial",
+     None, "ivone.fonseca", True, None, None),
+    ("Família Ficticia Gomes", "Renato Gomes Ficticio", "pai",
+     "(51) 90000-0701", None, True, None, None),
+)
+
+# (familia, nome, data_nascimento, ativo, desativado_em, motivo)
+CRIANCAS: tuple[tuple[str, str, str, bool, str | None, str | None], ...] = (
+    # Tres irmaos na mesma familia.
+    ("Família Ficticia Andrade", "Lucas Andrade Ficticio", "2014-03-12", True, None, None),
+    ("Família Ficticia Andrade", "Larissa Andrade Ficticia", "2016-07-25", True, None, None),
+    ("Família Ficticia Andrade", "Léo Andrade Ficticio", "2019-01-08", True, None, None),
+    ("Família Ficticia Barbosa", "Gabriel Barbosa Ficticio", "2013-11-30", True, None, None),
+    ("Família Ficticia Barbosa", "Yasmin Barbosa Ficticia", "2015-09-02", True, None, None),
+    # Desativada: parou de frequentar (US-15) — a tela mostra o estado.
+    ("Família Ficticia Cardoso", "Thiago Cardoso Ficticio", "2012-04-17", False,
+     "2026-06-30", "Parou de frequentar; família mudou de bairro"),
+    ("Família Ficticia Cardoso", "Bianca Cardoso Ficticia", "2017-12-05", True, None, None),
+    ("Família Ficticia Duarte", "Enzo Duarte Ficticio", "2018-06-14", True, None, None),
+    # Par de possiveis duplicados: mesmo nome sem acento e mesma data, em
+    # familias diferentes. O segundo entra com a duplicidade confirmada.
+    ("Família Ficticia Esteves", "Maria Eduarda Silva Ficticia", "2015-02-20", True, None, None),
+    ("Família Ficticia Fonseca", "Maria Eduarda Sílva Fictícia", "2015-02-20", True, None, None),
+    ("Família Ficticia Fonseca", "Davi Fonseca Ficticio", "2011-08-09", False,
+     "2026-02-10", "Completou a idade máxima atendida pelos projetos"),
+    ("Família Ficticia Gomes", "Alice Gomes Ficticia", "2020-10-01", True, None, None),
+)
+
+# ------------------------------------------------------ specs 003, 005, 006
+# Fila de espera: (nome, contato_responsavel, projeto_de_interesse,
+# entrou_em, aprovacao_externa, situacao) — situacao e "aguardando",
+# "encerrado:<data>:<motivo>" ou "admitido:<familia>:<nascimento>".
+# O admitido com CRAS pendente mostra a RN11: tem cadastro, mas a matricula
+# fica bloqueada ate a coordenacao resolver ou dispensar.
+FILA: tuple[tuple[str, str | None, str | None, str, str, str], ...] = (
+    ("Heitor Ficticio Ramos", "(51) 90000-0801", "Oficina de música",
+     "2026-07-14", "nao_depende", "aguardando"),
+    ("Sofia Ficticia Prates", None, "Reforço escolar — Mathias Velho",
+     "2026-08-02", "aguardando", "aguardando"),
+    ("Miguel Ficticio Teles", "(51) 90000-0803", None,
+     "2026-09-20", "nao_depende", "aguardando"),
+    ("Valentina Ficticia Rosa", "(51) 90000-0804", "Clube de leitura",
+     "2026-05-11", "nao_depende", "encerrado:2026-08-30:Família não retornou o contato"),
+    ("Arthur Duarte Ficticio", "(51) 90000-0401", "Reforço escolar — Guajuviras",
+     "2026-06-03", "aguardando", "admitido:Família Ficticia Duarte:2017-09-21"),
+)
+
+# Matriculas: (crianca, projeto, ano do ciclo, data_entrada).
+MATRICULAS: tuple[tuple[str, str, int, str], ...] = (
+    ("Lucas Andrade Ficticio", "Reforço escolar — Mathias Velho", 2026, "2026-03-02"),
+    ("Larissa Andrade Ficticia", "Reforço escolar — Mathias Velho", 2026, "2026-03-02"),
+    ("Léo Andrade Ficticio", "Oficina de música", 2026, "2026-04-06"),
+    ("Gabriel Barbosa Ficticio", "Reforço escolar — Guajuviras", 2026, "2026-03-09"),
+    ("Yasmin Barbosa Ficticia", "Reforço escolar — Guajuviras", 2026, "2026-03-09"),
+    ("Bianca Cardoso Ficticia", "Oficina de artes visuais", 2026, "2026-03-16"),
+    ("Enzo Duarte Ficticio", "Clube de leitura", 2026, "2026-04-13"),
+    ("Maria Eduarda Silva Ficticia", "Reforço escolar — Mathias Velho", 2026, "2026-03-09"),
+    ("Alice Gomes Ficticia", "Apoio à primeira infância", 2026, "2026-09-14"),
+)
+
+# Transferencia (US-18): (crianca, projeto/ano de origem, projeto/ano de
+# destino, data, motivo).
+TRANSFERENCIAS: tuple[tuple[str, str, int, str, int, str, str], ...] = (
+    ("Yasmin Barbosa Ficticia", "Reforço escolar — Guajuviras", 2026,
+     "Oficina de música", 2026, "2026-06-29", "Mudou para o turno da tarde"),
+)
+
+# Educadores vinculados (spec 006): (projeto, ano, conta do e-mail).
+EDUCADORES_DOS_CICLOS: tuple[tuple[str, int, str], ...] = (
+    ("Reforço escolar — Mathias Velho", 2026, "juliana.educacao"),
+    ("Reforço escolar — Guajuviras", 2026, "rafael.educacao"),
+    ("Oficina de música", 2026, "rafael.educacao"),
+    ("Clube de leitura", 2026, "juliana.educacao"),
+)
+
+# Ciclos com sessoes geradas e chamadas lancadas ate hoje (US-20, US-21).
+# O padrao de presenca e deterministico (sem sorteio): rodar de novo da o
+# mesmo resultado. `FALTOSOS` termina com faltas seguidas, para o destaque
+# do relatorio (US-24) aparecer na tela.
+CICLOS_COM_CHAMADA: tuple[tuple[str, int], ...] = (
+    ("Reforço escolar — Mathias Velho", 2026),
+    ("Oficina de música", 2026),
+    ("Clube de leitura", 2026),
+)
+FALTOSOS: tuple[str, ...] = ("Enzo Duarte Ficticio",)

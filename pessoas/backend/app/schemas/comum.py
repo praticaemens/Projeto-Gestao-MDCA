@@ -43,6 +43,36 @@ def sem_byte_nulo(valor: str | None) -> str | None:
     return valor
 
 
+# Validadores `mode="before"` compartilhados pelos schemas de entrada. Moram
+# aqui, com nome publico, porque fila, matricula e frequencia usam os mesmos
+# (revisao do PR #19): antes eram privados de schemas/crianca.py e
+# importados de fora, o que fazia uma refatoracao de crianca quebrar os
+# outros modulos sem aviso.
+def aparar(valor: object) -> object:
+    """Texto chega aparado e sem byte nulo. Nao-texto segue para a
+    validacao de tipo do Pydantic, que da o 422 certo."""
+    if not isinstance(valor, str):
+        return valor
+    return sem_byte_nulo(valor.strip())
+
+
+def aparar_opcional(valor: object) -> object:
+    """Como `aparar`, e string vazia vira `null`: senao `telefone: ""`
+    contaria como valor preenchido."""
+    valor = aparar(valor)
+    return None if valor == "" else valor
+
+
+def sem_nulos(modelo: "EntradaDaApi", *obrigatorios: str) -> None:
+    """Edicao parcial: campo ausente nao mexe; `null` explicito so onde o
+    banco aceita NULL."""
+    if not modelo.model_fields_set:
+        raise ValueError("Envie ao menos um campo para alterar.")
+    for campo in obrigatorios:
+        if campo in modelo.model_fields_set and getattr(modelo, campo) is None:
+            raise ValueError(f"{campo} nao pode ser nulo.")
+
+
 class Pagina(BaseModel, Generic[T]):
     """Envelope de lista do contrato (PADROES_TECNICOS.md secao 2):
 

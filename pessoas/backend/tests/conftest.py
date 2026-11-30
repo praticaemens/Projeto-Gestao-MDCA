@@ -42,11 +42,18 @@ MARCA_DESCARTAVEL = "descartavel"
 # Tabelas em que os testes gravam. Limpas antes e depois de cada teste pela
 # role DONA — `pessoas_app` nao poderia, por RN13/RN14.
 TABELAS_ESCRITAS_PELOS_TESTES = (
+    "presenca",
+    "sessao",
+    "ciclo_educador",
+    "matricula",
+    "fila_espera",
+    "responsavel",
     "atendimento",
     "ficha_preenchida",
     "solicitacao_acesso",
     "evento",
     "crianca",
+    "familia",
     "projeto_membro",
     "log_auditoria",
     "usuario_papel",

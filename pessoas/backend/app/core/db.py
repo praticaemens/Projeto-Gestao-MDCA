@@ -32,6 +32,10 @@ TABELAS_DO_MODULO = frozenset({
     "dia_atividade", "projeto_membro",
     # Telas do mdca-telas (migration 0009, spec 016).
     "crianca", "evento", "solicitacao_acesso", "ficha_preenchida", "atendimento",
+    # Familias, fila, matriculas e frequencia (migrations 0011 a 0014, specs
+    # 003 a 006).
+    "familia", "responsavel", "fila_espera", "matricula",
+    "ciclo_educador", "sessao", "presenca",
 })
 
 

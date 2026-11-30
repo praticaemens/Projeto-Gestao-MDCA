@@ -2,6 +2,21 @@
 
 > Retrato de **2026-10-29**: o que já foi construído no módulo de gestão de pessoas da MDCA, o que cada parte faz e o que falta. Escrito para quem chega agora no time, para quem revisa o trabalho e para quem vai manter o sistema depois do semestre. Para o *porquê* de cada regra, as fontes continuam sendo `../CONTEXTO_MDCA.md`, `../specs/` e `PADROES_TECNICOS.md`; este documento é o mapa do que existe.
 
+## Atualização de 2026-11-30 — leia isto primeiro
+
+As seções abaixo são o retrato de 29/10 e continuam valendo para o que descrevem. Desde então:
+
+- **Schema único `public` (PR #25, 10/11):** as tabelas dos dois módulos saíram dos schemas `pessoas` e `financeiro` e dividem o `public`. A proteção que era o schema virou **RLS + GRANT por coluna** em toda tabela (migrations `0008_public` e `0009_telas_mdca`). O que é deste módulo está em `backend/app/core/db.py::TABELAS_DO_MODULO`.
+- **Telas ligadas ao backend (spec 016, PRs #25, #26, #27, #29–#31):** crianças, calendário, pedidos de acesso, fichas, atendimentos, equipe do projeto e o portal financeiro dentro do app de pessoas. Permissões por nome em `app/auth/permissoes.py`; educador e psicólogo veem só os projetos de que são membros (`projeto_membro`).
+- **Specs 003 a 006 integradas ao `public` (este PR):**
+  - **Crianças e famílias (004):** a `crianca` é a das telas (0009), que ganhou `familia_id`. Novas `familia` e `responsavel` (0011). `POST`/`PATCH /criancas` passam a aceitar `familiaId` e a avisar **possível duplicidade** (409, confirma com `confirmarDuplicidade`). `GET /criancas/{id}` é a ficha completa: família, responsáveis ativos e matrículas — o educador vê a ficha das crianças dos seus projetos, **sem** família e responsáveis.
+  - **Fila de espera (003, migration 0012):** candidato com dado mínimo, situação do CRAS, promoção a cadastro (cria a criança na família) e encerramento.
+  - **Matrículas (005, migration 0013):** uma ativa por criança e ciclo, vagas com aviso, desligamento, transferência, rematrícula; CRAS pendente bloqueia (RN11); **desativar a criança nas telas encerra as matrículas ativas**.
+  - **Frequência (006, migration 0014):** educadores do ciclo, sessões pela grade, chamada só de quem estava matriculado na data, momento do lançamento pelo banco, aviso de atraso, relatório.
+  - Todas as tabelas novas com **RLS, GRANT por coluna, sem `DELETE`** (exceto `ciclo_educador`, conjunto reescrito) e **nada para a Data API nem para o financeiro** — conferido por teste.
+- **Migrations:** `0009_telas_mdca → 0011 → 0012 → 0013 → 0014`. A `0010` fica livre de propósito: o financeiro tem uma `0010_leitura_equipe_financeiro` pendente; se ela entrar antes, a `0011` passa a apontar para ela.
+- **Testes:** **397 passando** nesta branch (os da `main` e os das specs 003 a 006 juntos), com `ruff`, `alembic check` e `testa_privilegios` limpos.
+
 ## 1. Em poucas linhas
 
 - O **backend** (FastAPI + Postgres) tem autenticação, perfis de acesso, trilha de auditoria imutável, cadastro de usuários, parâmetros da organização e o cadastro de **projetos, ciclos anuais e grade semanal**. São 14 rotas de API e **271 testes automatizados passando**. A escrita de projetos, ciclos e grade vem com o PR #1/#12 (Henrique), como combinado no PR #17.

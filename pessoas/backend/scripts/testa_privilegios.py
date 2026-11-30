@@ -47,6 +47,11 @@ COLUNAS_COM_DEFAULT_QUE_A_APLICACAO_ESCREVE = (
     "solicitacao_acesso.status",  # aprovar/recusar pedido de acesso (spec 016)
     "projeto_membro.papel",  # coordenacao do projeto e um papel na equipe (spec 016)
     "ficha_preenchida.alvos",  # a ficha diz a quem se refere (spec 016)
+    "responsavel.ativo",  # US-12: quem deixa de responder e desativado (spec 004)
+    "fila_espera.status",  # US-11: promover e encerrar sao UPDATE (spec 003)
+    "fila_espera.aprovacao_externa",  # US-10: a situacao no CRAS muda (spec 003)
+    "matricula.status",  # US-18: desligar e UPDATE (spec 005; nunca excluida)
+    "sessao.status",  # US-20: cancelar feriado e UPDATE (spec 006)
 )
 
 # Unicas tabelas em que a aplicacao apaga linha (PADROES_TECNICOS.md secao 1).
@@ -60,6 +65,7 @@ TABELAS_COM_DELETE = (
     "organizacao_eixo",  # eixos da organizacao sao um conjunto reescrito
     "dia_atividade",  # grade semanal do ciclo e reescrita (spec 002)
     "projeto_membro",  # sair da equipe do projeto apaga o vinculo, nunca a pessoa (spec 016)
+    "ciclo_educador",  # educadores do ciclo sao um conjunto reescrito (spec 006)
 )
 
 

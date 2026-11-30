@@ -93,6 +93,11 @@ def _semear(db) -> dict[str, int]:
             "projetos_criados", "projetos_existentes", "projetos_desativados",
             "projetos_reativados", "ciclos_criados", "ciclos_existentes",
             "dias_criados", "dias_existentes", "admin_mantido",
+            "familias_criadas", "responsaveis_criados", "responsaveis_desativados",
+            "responsaveis_reativados", "criancas_criadas", "criancas_desativadas",
+            "criancas_reativadas", "candidatos_criados", "candidatos_movidos",
+            "matriculas_criadas", "transferencias", "ciclos_com_educador",
+            "sessoes_criadas", "chamadas_lancadas",
         )
     }
     admin_id = dados_ficticios._semear_usuarios(db, SENHA, relato)
@@ -100,6 +105,10 @@ def _semear(db) -> dict[str, int]:
     projetos = dados_ficticios._semear_projetos(db, admin_id, relato)
     ciclos = dados_ficticios._semear_ciclos(db, projetos, admin_id, relato)
     dados_ficticios._semear_dias(db, ciclos, admin_id, relato)
+    dados_ficticios._semear_criancas(db, admin_id, relato)
+    dados_ficticios._semear_fila(db, admin_id, relato)
+    dados_ficticios._semear_matriculas(db, admin_id, relato)
+    dados_ficticios._semear_frequencia(db, admin_id, relato)
     db.flush()
     return relato
 
@@ -150,7 +159,11 @@ def test_e_idempotente(db, semeado):
 
     assert antes == depois
     for chave, valor in relato.items():
-        if chave.endswith(("_criados", "_reativados", "_desativados", "_vinculados")):
+        if chave.endswith((
+            "_criados", "_criadas", "_reativados", "_reativadas",
+            "_desativados", "_desativadas", "_vinculados", "_movidos",
+            "_lancadas", "transferencias", "ciclos_com_educador",
+        )):
             assert valor == 0, f"segunda execucao mexeu em {chave}"
 
 
@@ -251,3 +264,106 @@ def test_conferir_nao_exige_confirmacao_de_banco_remoto(monkeypatch, capsys):
     # E a escrita continua barrada no mesmo cenario.
     assert dados_ficticios.main([]) == 2
     assert "production" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- spec 004
+# A promocao da fila (spec 003) cria criancas alem das do catalogo da 004.
+ADMITIDOS_DA_FILA = sum(1 for *_, situacao in dados.FILA if situacao.startswith("admitido"))
+
+
+def test_catalogo_de_criancas_cobre_o_que_a_spec_pede():
+    """Sem banco: irmaos, responsavel e crianca desativados (com data e
+    motivo), um par de possiveis duplicados, e todo responsavel com contato."""
+    from collections import Counter
+
+    from app.services.familias import normalizar_nome
+
+    familias = {nome for nome, _ in dados.FAMILIAS}
+    assert len(familias) == len(dados.FAMILIAS)
+    for familia, *_ in (*dados.RESPONSAVEIS, *dados.CRIANCAS):
+        assert familia in familias, familia
+
+    for _, _, _, telefone, conta, ativo, data, motivo in dados.RESPONSAVEIS:
+        assert telefone or conta
+        assert ativo or (data and motivo)
+    for *_, ativo, data, motivo in dados.CRIANCAS:
+        assert ativo or (data and motivo)
+
+    por_familia = Counter(familia for familia, *_ in dados.CRIANCAS)
+    assert max(por_familia.values()) >= 2  # irmaos
+    assert any(not ativo for *_, ativo, _, _ in dados.CRIANCAS)
+    assert any(not r[5] for r in dados.RESPONSAVEIS)
+    chaves = Counter((normalizar_nome(nome), nasc) for _, nome, nasc, *_ in dados.CRIANCAS)
+    assert any(n > 1 for n in chaves.values())  # possivel duplicidade
+
+
+def test_insere_familias_responsaveis_e_criancas(db, semeado):
+    from app.models.telas import Crianca
+    from app.models.familia import Familia
+    from app.models.responsavel import Responsavel
+
+    assert _contar(db, Familia) == len(dados.FAMILIAS)
+    assert _contar(db, Responsavel) == len(dados.RESPONSAVEIS)
+    assert _contar(db, Crianca) == len(dados.CRIANCAS) + ADMITIDOS_DA_FILA
+    inativas = db.scalar(
+        select(func.count()).select_from(Crianca).where(Crianca.ativo.is_(False))
+    )
+    assert inativas == sum(1 for *_, ativo, _, _ in dados.CRIANCAS if not ativo)
+
+
+def test_seed_de_criancas_e_idempotente_e_auditado(db, semeado):
+    from app.models.telas import Crianca
+    from app.models.familia import Familia
+    from app.models.log_auditoria import LogAuditoria
+    from app.models.responsavel import Responsavel
+
+    modelos = (Familia, Responsavel, Crianca, LogAuditoria)
+    antes = [_contar(db, m) for m in modelos]
+    _semear(db)
+    assert [_contar(db, m) for m in modelos] == antes
+
+    for entidade, quantos in (
+        ("familia", len(dados.FAMILIAS)),
+        ("responsavel", len(dados.RESPONSAVEIS)),
+        ("crianca", len(dados.CRIANCAS) + ADMITIDOS_DA_FILA),
+    ):
+        criados = db.scalar(
+            select(func.count())
+            .select_from(LogAuditoria)
+            .where(LogAuditoria.entidade == entidade, LogAuditoria.acao == "criar")
+        )
+        assert criados == quantos, entidade
+    desativacoes = db.scalar(
+        select(func.count())
+        .select_from(LogAuditoria)
+        .where(LogAuditoria.entidade == "crianca", LogAuditoria.acao == "desativar")
+    )
+    assert desativacoes == sum(1 for *_, ativo, _, _ in dados.CRIANCAS if not ativo)
+
+
+# ------------------------------------------------------ specs 003, 005, 006
+def test_seed_de_fila_matriculas_e_frequencia(db, semeado):
+    from app.models.fila_espera import FilaEspera
+    from app.models.frequencia import Presenca
+    from app.models.matricula import Matricula
+    from app.services import fila
+
+    assert _contar(db, FilaEspera) == len(dados.FILA)
+    # Uma matricula por linha do catalogo, mais o destino da transferencia.
+    assert _contar(db, Matricula) == len(dados.MATRICULAS) + len(dados.TRANSFERENCIAS)
+    assert _contar(db, Presenca) > 0
+    assert semeado["chamadas_lancadas"] > 0
+
+    # RN11 visivel no seed: o admitido com CRAS pendente nao tem matricula.
+    admitido = db.scalar(select(FilaEspera).where(FilaEspera.status == "admitido"))
+    assert fila.pendencia_externa(db, admitido.crianca_id)
+
+
+def test_seed_de_frequencia_e_idempotente(db, semeado):
+    from app.models.frequencia import Presenca, Sessao
+    from app.models.log_auditoria import LogAuditoria
+
+    antes = [_contar(db, m) for m in (Sessao, Presenca, LogAuditoria)]
+    relato = _semear(db)
+    assert [_contar(db, m) for m in (Sessao, Presenca, LogAuditoria)] == antes
+    assert relato["chamadas_lancadas"] == relato["sessoes_criadas"] == 0
