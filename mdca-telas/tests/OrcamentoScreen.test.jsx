@@ -93,3 +93,14 @@ test("resposta 403 limpa orçamento anterior", async () => {
   expect(await screen.findByText(/Acesso negado ao orçamento/)).toBeInTheDocument();
   expect(screen.queryByText("Alimentação")).not.toBeInTheDocument();
 });
+
+test("botão Novo limite permanece visível, desabilitado e com tooltip quando filtro está em todos os projetos", async () => {
+  const user = userEvent.setup();
+  render(<OrcamentoScreen projetos={[{ id: 2, nome: "Projeto A" }]} podeEditar />);
+  await screen.findByText("Alimentação");
+  await user.selectOptions(screen.getByLabelText("Projeto do orçamento"), "");
+  const botao = screen.getByRole("button", { name: "Novo limite" });
+  expect(botao).toBeDisabled();
+  expect(botao).toHaveAttribute("title", expect.stringMatching(/Selecione um projeto/i));
+});
+

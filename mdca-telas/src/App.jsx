@@ -590,6 +590,9 @@ export default function App() {
   function criarProjeto(p) {
     executar(() => apiPessoas.criarProjeto(p), (novo) => {
       setProjetos((l) => [...l, novo]);
+      if (podeFinanceiro) {
+        setProjetosFinanceiros((l) => (l.some((x) => x.id === novo.id) ? l : [...l, novo]));
+      }
       if (p.coordenadorId) {
         setContas((cs) => cs.map((c) => (c.id === p.coordenadorId ? { ...c, projetos: [...new Set([...(c.projetos || []), novo.id])] } : c)));
       }
@@ -599,10 +602,11 @@ export default function App() {
   }
 
   function salvarProjeto(p) {
-    const original = projetos.find((x) => x.id === p.id);
+    const original = projetos.find((x) => x.id === p.id) || projetosFinanceiros.find((x) => x.id === p.id);
     executar(() => apiPessoas.salvarProjeto(p, original), (salvo) => {
       setCapas((c) => ({ ...c, [p.id]: p.imagem }));
       setProjetos((l) => l.map((x) => (x.id === salvo.id ? salvo : x)));
+      setProjetosFinanceiros((l) => l.map((x) => (x.id === salvo.id ? { ...x, ...salvo } : x)));
       if (p.coordenadorId) {
         setContas((cs) => cs.map((c) => (c.id === p.coordenadorId ? { ...c, projetos: [...new Set([...(c.projetos || []), p.id])] } : c)));
       }
@@ -713,7 +717,7 @@ export default function App() {
   }
 
   if (transparenciaPublica) return (
-    <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", minHeight: "100vh" }}>
+    <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", color: col.n900, background: col.secSoft, minHeight: "100vh" }}>
       <GlobalStyle />
       <TransparenciaPublica />
     </div>
@@ -743,7 +747,17 @@ export default function App() {
 
   const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
   const projetosComCapa = projetos.map(comCapa);
-  const projetosFinanceirosComCapa = projetosFinanceiros.map(comCapa);
+  const projetosPorId = new Map(projetos.map((p) => [p.id, p]));
+  const projetosFinanceirosComCapa = projetosFinanceiros.map((p) => {
+    const meta = projetosPorId.get(p.id);
+    return comCapa({
+      ...p,
+      coordenador: p.coordenador || meta?.coordenador || "A definir",
+      coordenadorId: p.coordenadorId ?? meta?.coordenadorId ?? null,
+      inicio: p.inicio || meta?.inicio || "",
+      status: p.status || meta?.status || (p.ativo === false ? "Encerrado" : "Em andamento"),
+    });
+  });
   const projetosDoUsuario = projetosComCapa.filter((p) => (usuario.projetos || []).includes(p.id));
   // Quem só vê o financeiro (tesouraria, diretoria) vê o calendário de lançamentos de todos os projetos.
   const projetosCalendario = gestao || !perm.verCriancas ? projetosComCapa : projetosDoUsuario;
@@ -819,7 +833,7 @@ export default function App() {
               <ProjetosScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "inventario" && (
-              <InventarioScreen projetos={projetosFinanceirosComCapa} podeLancar={podeLancar} podeAdministrar={podeAdministrarCategorias} onToast={showToast} />
+              <InventarioScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} podeLancar={podeLancar} podeAdministrar={podeAdministrarCategorias} onToast={showToast} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "patrimonio" && (
               <PatrimonioScreen projetos={projetosFinanceirosComCapa} />

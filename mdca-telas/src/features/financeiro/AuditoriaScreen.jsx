@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { buscarAuditoria } from "../../api/financeiro.js";
+import { Download, Printer } from "lucide-react";
+import { buscarAuditoria, listarTodaAuditoria } from "../../api/financeiro.js";
 import { cancelada } from "../../api/cliente.js";
+import { exportCSV } from "../../lib/csv.js";
+import { fmtBRL } from "../../lib/formatacao.js";
 import { EmptyState, ErrorBanner, RestrictedState } from "../../components/feedback.jsx";
 import { Button, Card, PageHeader } from "../../components/ui.jsx";
 import { sp } from "../../design/tokens.js";
@@ -38,7 +41,7 @@ function valorAuditoria(campo, valor) {
   if (valor == null) return "—";
   if (typeof valor === "boolean") return valor ? "Sim" : "Não";
   if (camposMonetarios.has(campo) && Number.isFinite(Number(valor))) {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(valor));
+    return fmtBRL(Number(valor));
   }
   if (camposData.has(campo) && /^\d{4}-\d{2}-\d{2}$/.test(String(valor))) {
     const [ano, mes, dia] = String(valor).split("-");
@@ -64,6 +67,26 @@ function AvisoSemAcesso() {
   );
 }
 
+function resumoAlteracoes(evento) {
+  const antes = evento.antes || {};
+  const depois = evento.depois || {};
+  const campos = [...new Set([...Object.keys(antes), ...Object.keys(depois)])];
+  if (!campos.length) return "—";
+  return campos
+    .map((campo) => `${rotuloCampo(campo)}: ${valorAuditoria(campo, antes[campo])} -> ${valorAuditoria(campo, depois[campo])}`)
+    .join(" | ");
+}
+
+const COLUNAS_CSV = [
+  { key: "id", label: "ID" },
+  { key: "ocorridoEm", label: "Data e hora", csv: (e) => formatoData.format(new Date(e.ocorridoEm)) },
+  { key: "autor", label: "Autor", csv: (e) => autor(e) },
+  { key: "acao", label: "Ação", csv: (e) => nomesAcao[e.acao]?.[0] || e.acao.replaceAll("_", " ") },
+  { key: "entidade", label: "Entidade", csv: (e) => nomesEntidade[e.entidade] || e.entidade },
+  { key: "registro", label: "Registro", csv: (e) => entidade(e) },
+  { key: "alteracoes", label: "Alterações", csv: (e) => resumoAlteracoes(e) },
+];
+
 function DetalheAuditoria({ evento, onFechar }) {
   const titulo = useRef(null);
   useEffect(() => { titulo.current.focus(); }, []);
@@ -79,7 +102,9 @@ function DetalheAuditoria({ evento, onFechar }) {
             <span className="financeiro-auditoria-identificador">Evento #{evento.id}</span>
             <h2 id="auditoria-detalhe-titulo" ref={titulo} tabIndex={-1}>{nomesAcao[evento.acao]?.[0] || evento.acao.replaceAll("_", " ")} · {nomesEntidade[evento.entidade] || evento.entidade}</h2>
           </div>
-          <Button variant="secundario" onClick={onFechar}>Fechar detalhe</Button>
+          <div className="financeiro-auditoria-detalhe-acoes">
+            <Button variant="secundario" onClick={onFechar}>Fechar detalhe</Button>
+          </div>
         </div>
         <dl className="financeiro-auditoria-metadados">
           <div><dt>Autor</dt><dd>{autor(evento)}</dd></div>
@@ -113,6 +138,8 @@ function ConsultaAuditoria() {
   const [consulta, setConsulta] = useState({ pagina: 1 });
   const [resultado, setResultado] = useState(null);
   const [evento, setEvento] = useState(null);
+  const [exportando, setExportando] = useState(false);
+  const [erroExportacao, setErroExportacao] = useState(null);
   const botaoDeOrigem = useRef(null);
 
   useEffect(() => {
@@ -137,55 +164,90 @@ function ConsultaAuditoria() {
     }
   }, [evento]);
 
-  if (!resultado) return <Card padding={sp.s4}><p role="status">Carregando auditoria…</p></Card>;
-  if (resultado.erro?.status === 403) return <AvisoSemAcesso />;
-  if (resultado.erro) return <ErrorBanner message="Não foi possível carregar a auditoria financeira." onRetry={() => carregarPagina(consulta.pagina)} />;
+  async function exportarCsv() {
+    if (exportando || !resultado?.dados?.total) return;
+    setExportando(true);
+    setErroExportacao(null);
+    try {
+      const todos = await listarTodaAuditoria();
+      exportCSV(todos, COLUNAS_CSV, "auditoria-financeira.csv");
+    } catch (e) {
+      if (!cancelada(e)) setErroExportacao("Não foi possível exportar a auditoria financeira.");
+    } finally {
+      setExportando(false);
+    }
+  }
 
-  const { itens, total, pagina, tamanho } = resultado.dados;
-  const paginas = Math.max(1, Math.ceil(total / tamanho));
+  const totalDisponivel = resultado?.dados?.total ?? 0;
 
   return (
     <>
-      <div hidden={evento !== null}>
-        <Card>
-          <div className="financeiro-auditoria-barra financeiro-auditoria-total">
-            <div><strong>Total de eventos: {total.toLocaleString("pt-BR")}</strong></div>
+      <PageHeader title="Auditoria" subtitle="Acompanhe alterações, lançamentos e acessos no Financeiro.">
+        {resultado?.dados && (
+          <div className="financeiro-auditoria-acoes-topo">
+            <Button variant="secundario" icon={Download} disabled={totalDisponivel === 0 || exportando} onClick={exportarCsv}>
+              {exportando ? "Exportando…" : "Exportar CSV"}
+            </Button>
+            <Button variant="secundario" icon={Printer} onClick={() => window.print()}>
+              Imprimir
+            </Button>
           </div>
-          {total === 0 ? <EmptyState title="Nenhum evento de auditoria financeira." /> : (
-            <div className="financeiro-auditoria-tabela">
-              <table aria-label="Eventos da auditoria financeira">
-                <thead>
-                  <tr>
-                    {["Data e hora", "Autor", "Ação", "Entidade", "Detalhe"].map((coluna) => <th key={coluna} scope="col">{coluna}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {itens.map((item) => (
-                    <tr key={item.id}>
-                      <td><Horario iso={item.ocorridoEm} /></td>
-                      <td>{autor(item)}</td>
-                      <td><Acao valor={item.acao} /></td>
-                      <td><span className="financeiro-auditoria-entidade">{nomesEntidade[item.entidade] || item.entidade}</span><small>#{item.entidadeId}</small></td>
-                      <td>
-                        <Button variant="secundario" small onClick={(e) => {
-                          botaoDeOrigem.current = e.currentTarget;
-                          setEvento(item);
-                        }}>Ver evento #{item.id}</Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        )}
+      </PageHeader>
+      {erroExportacao && <ErrorBanner message={erroExportacao} onRetry={exportarCsv} />}
+      {!resultado && <Card padding={sp.s4}><p role="status">Carregando auditoria…</p></Card>}
+      {resultado?.erro?.status === 403 && <AvisoSemAcesso />}
+      {resultado?.erro && resultado.erro.status !== 403 && (
+        <ErrorBanner message="Não foi possível carregar a auditoria financeira." onRetry={() => carregarPagina(consulta.pagina)} />
+      )}
+      {resultado?.dados && (() => {
+        const { itens, total, pagina, tamanho } = resultado.dados;
+        const paginas = Math.max(1, Math.ceil(total / tamanho));
+        return (
+          <>
+            <div hidden={evento !== null}>
+              <Card>
+                <div className="financeiro-auditoria-barra financeiro-auditoria-total">
+                  <div><strong>Total de eventos: {total.toLocaleString("pt-BR")}</strong></div>
+                </div>
+                {total === 0 ? <EmptyState title="Nenhum evento de auditoria financeira." /> : (
+                  <div className="financeiro-auditoria-tabela">
+                    <table aria-label="Eventos da auditoria financeira">
+                      <thead>
+                        <tr>
+                          {["Data e hora", "Autor", "Ação", "Entidade", "Detalhe"].map((coluna) => <th key={coluna} scope="col">{coluna}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {itens.map((item) => (
+                          <tr key={item.id}>
+                            <td><Horario iso={item.ocorridoEm} /></td>
+                            <td>{autor(item)}</td>
+                            <td><Acao valor={item.acao} /></td>
+                            <td><span className="financeiro-auditoria-entidade">{nomesEntidade[item.entidade] || item.entidade}</span><small>#{item.entidadeId}</small></td>
+                            <td>
+                              <Button variant="secundario" small onClick={(e) => {
+                                botaoDeOrigem.current = e.currentTarget;
+                                setEvento(item);
+                              }}>Ver evento #{item.id}</Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <nav aria-label="Paginação da auditoria" className="financeiro-auditoria-barra financeiro-auditoria-paginacao">
+                  <Button variant="secundario" disabled={pagina <= 1} onClick={() => carregarPagina(pagina - 1)}>Anterior</Button>
+                  <span role="status">Página {pagina} de {paginas}</span>
+                  <Button variant="secundario" disabled={pagina >= paginas} onClick={() => carregarPagina(pagina + 1)}>Próxima</Button>
+                </nav>
+              </Card>
             </div>
-          )}
-          <nav aria-label="Paginação da auditoria" className="financeiro-auditoria-barra financeiro-auditoria-paginacao">
-            <Button variant="secundario" disabled={pagina <= 1} onClick={() => carregarPagina(pagina - 1)}>Anterior</Button>
-            <span role="status">Página {pagina} de {paginas}</span>
-            <Button variant="secundario" disabled={pagina >= paginas} onClick={() => carregarPagina(pagina + 1)}>Próxima</Button>
-          </nav>
-        </Card>
-      </div>
-      {evento && <DetalheAuditoria evento={evento} onFechar={() => setEvento(null)} />}
+            {evento && <DetalheAuditoria evento={evento} onFechar={() => setEvento(null)} />}
+          </>
+        );
+      })()}
     </>
   );
 }
@@ -193,8 +255,12 @@ function ConsultaAuditoria() {
 export function AuditoriaScreen({ permitido }) {
   return (
     <div className="financeiro-auditoria">
-      <PageHeader title="Auditoria" subtitle="Acompanhe alterações, lançamentos e acessos no Financeiro." />
-      {permitido ? <ConsultaAuditoria /> : <AvisoSemAcesso />}
+      {permitido ? <ConsultaAuditoria /> : (
+        <>
+          <PageHeader title="Auditoria" subtitle="Acompanhe alterações, lançamentos e acessos no Financeiro." />
+          <AvisoSemAcesso />
+        </>
+      )}
     </div>
   );
 }

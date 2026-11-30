@@ -68,7 +68,7 @@ function NovoLancamentoModal({ projetos, contasFinanceiras, categorias: categori
             <Field label="Projeto" error={erro && !f.projetoId ? "Selecione um projeto." : undefined}>
               <select className="mdca-focus" aria-label="Projeto do lançamento" style={inputStyle(erro && !f.projetoId)} value={f.projetoId} onChange={(e) => { const projetoId = e.target.value; setF((atual) => ({ ...atual, projetoId, contaFinanceiraId: "" })); }}>
                 <option value="">Selecione um projeto</option>
-                {projetos.map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}
+                {projetos.filter((p) => (p.ativo !== false && p.status !== "Encerrado") || (projetoInicial && p.id === projetoInicial.id)).map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}
               </select>
             </Field>
           </div>

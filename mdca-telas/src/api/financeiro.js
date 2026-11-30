@@ -37,7 +37,7 @@ export async function carregar() {
     requisitar(`${API_FINANCEIRO}/contas-financeiras`),
     listarLancamentos(),
     buscarCategoriasAtivas(),
-    requisitar(`${API_FINANCEIRO}/projetos`),
+    requisitar(`${API_FINANCEIRO}/projetos?apenas_ativos=false`),
   ]);
   return {
     permissoes: eu.permissoes,
@@ -115,6 +115,17 @@ export const buscarPrestacaoContas = (mes) => {
   return requisitar(`${API_FINANCEIRO}/prestacao-contas?modo=mensal&inicio=${inicio}&fim=${fim}&projeto=todos`);
 };
 export const buscarAuditoria = (pagina, tamanho) => requisitar(`${API_FINANCEIRO}/auditoria?pagina=${pagina}&tamanho=${tamanho}`);
+
+export async function listarTodaAuditoria() {
+  const itens = [];
+  const tamanho = 200;
+  for (let pagina = 1; ; pagina += 1) {
+    const resposta = await buscarAuditoria(pagina, tamanho);
+    const lote = resposta?.itens || [];
+    itens.push(...lote);
+    if (itens.length >= (resposta?.total ?? 0) || lote.length === 0) return itens;
+  }
+}
 
 /** Resumo patrimonial consolidado (contas + inventário ativo). Retorna null em erro ou acesso negado. */
 export async function carregarResumoPatrimonio({ projeto, referencia } = {}) {

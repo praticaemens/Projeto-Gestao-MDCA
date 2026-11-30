@@ -4,8 +4,8 @@ import { listarCategorias } from "../../api/financeiro.js";
 import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { col, sp, type } from "../../design/tokens.js";
+import { fmtBRL } from "../../lib/formatacao.js";
 
-const dinheiro = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const mesLegivel = (iso) => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
 export function TransparenciaPublica({ podeAdministrar = false }) {
@@ -97,33 +97,45 @@ export function TransparenciaPublica({ podeAdministrar = false }) {
   const disponiveis = categorias.filter((c) => !categoriasMapeadas.has(c.id));
 
   return (
-    <main style={{ display: "grid", gap: sp.s4, padding: sp.s5, maxWidth: 1100, margin: "0 auto", width: "100%" }}>
-      <PageHeader title="Transparência financeira" description="Entradas recebidas e despesas pagas, agrupadas por mês e por categoria pública." />
+    <main style={{ display: "grid", gap: sp.s4, padding: sp.s5, maxWidth: 1100, margin: "0 auto", width: "100%", color: col.n900 }}>
+      <PageHeader title="Transparência financeira" subtitle="Entradas recebidas e despesas pagas, agrupadas por mês e por categoria pública." />
       {erro && <div role="alert" style={{ color: col.danger, ...type.corpo }}>{erro}</div>}
-      {carregando ? <p role="status">Carregando publicação…</p> : meses.length === 0 ? <Card><p style={{ ...type.corpo, color: col.n600 }}>Ainda não há meses publicados.</p></Card> : meses.map((mes) => (
-        <Card key={mes.mes}>
+      {carregando ? <p role="status" style={{ ...type.corpo, color: col.n600 }}>Carregando publicação…</p> : meses.length === 0 ? <Card padding={sp.s4}><p style={{ ...type.corpo, color: col.n600 }}>Ainda não há meses publicados.</p></Card> : meses.map((mes) => (
+        <Card key={mes.mes} padding={sp.s4}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: sp.s4, flexWrap: "wrap", alignItems: "baseline" }}>
-            <h2 style={{ ...type.titulo, margin: 0, textTransform: "capitalize" }}>{mesLegivel(mes.mes)}</h2>
+            <h2 style={{ ...type.t3, color: col.n900, margin: 0, textTransform: "capitalize" }}>{mesLegivel(mes.mes)}</h2>
             <span style={{ ...type.legenda, color: col.n500 }}>Publicado em {new Date(mes.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
           </div>
           <div style={{ overflowX: "auto", marginTop: sp.s3 }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", ...type.corpo }}>
-              <thead><tr><th scope="col" style={{ textAlign: "left", padding: 8 }}>Categoria pública</th><th scope="col" style={{ textAlign: "right", padding: 8 }}>Entradas recebidas</th><th scope="col" style={{ textAlign: "right", padding: 8 }}>Despesas pagas</th></tr></thead>
-              <tbody>{mes.categorias.map((linha) => <tr key={linha.rotuloPublico}>
-                <th scope="row" style={{ textAlign: "left", borderTop: `1px solid ${col.n100}`, padding: 8, fontWeight: 500 }}>{linha.rotuloPublico}</th>
-                <td style={{ textAlign: "right", borderTop: `1px solid ${col.n100}`, padding: 8 }}>{dinheiro.format(linha.entradas)}</td>
-                <td style={{ textAlign: "right", borderTop: `1px solid ${col.n100}`, padding: 8 }}>{dinheiro.format(linha.saidas)}</td>
+            <table style={{ width: "100%", borderCollapse: "collapse", ...type.corpoCompacto, color: col.n900 }}>
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${col.n100}` }}>
+                  <th scope="col" style={{ textAlign: "left", padding: "10px 12px", ...type.rotulo, color: col.n500 }}>Categoria pública</th>
+                  <th scope="col" style={{ textAlign: "right", padding: "10px 12px", ...type.rotulo, color: col.n500 }}>Entradas recebidas</th>
+                  <th scope="col" style={{ textAlign: "right", padding: "10px 12px", ...type.rotulo, color: col.n500 }}>Despesas pagas</th>
+                </tr>
+              </thead>
+              <tbody>{mes.categorias.map((linha) => <tr key={linha.rotuloPublico} style={{ borderTop: `1px solid ${col.n100}` }}>
+                <th scope="row" style={{ textAlign: "left", padding: "10px 12px", fontWeight: 500, color: col.n900 }}>{linha.rotuloPublico}</th>
+                <td style={{ textAlign: "right", padding: "10px 12px", ...type.numerico, color: col.n900 }}>{fmtBRL(linha.entradas)}</td>
+                <td style={{ textAlign: "right", padding: "10px 12px", ...type.numerico, color: col.n900 }}>{fmtBRL(linha.saidas)}</td>
               </tr>)}</tbody>
-              <tfoot><tr><th scope="row" style={{ textAlign: "left", borderTop: `2px solid ${col.n200}`, padding: 8 }}>Total do mês</th><td style={{ textAlign: "right", borderTop: `2px solid ${col.n200}`, padding: 8 }}>{dinheiro.format(mes.entradas)}</td><td style={{ textAlign: "right", borderTop: `2px solid ${col.n200}`, padding: 8 }}>{dinheiro.format(mes.saidas)}</td></tr></tfoot>
+              <tfoot>
+                <tr style={{ borderTop: `2px solid ${col.n200}` }}>
+                  <th scope="row" style={{ textAlign: "left", padding: "10px 12px", fontWeight: 600, color: col.n900 }}>Total do mês</th>
+                  <td style={{ textAlign: "right", padding: "10px 12px", ...type.numerico, fontWeight: 600, color: col.n900 }}>{fmtBRL(mes.entradas)}</td>
+                  <td style={{ textAlign: "right", padding: "10px 12px", ...type.numerico, fontWeight: 600, color: col.n900 }}>{fmtBRL(mes.saidas)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-          <p style={{ ...type.legenda, color: col.n600 }}>Saldo do mês: {dinheiro.format(mes.saldo)}</p>
+          <p style={{ ...type.legenda, color: col.n600, marginTop: sp.s3 }}>Saldo do mês: {fmtBRL(mes.saldo)}</p>
         </Card>
       ))}
 
-      {podeAdministrar && <Card>
-        <h2 style={{ ...type.titulo, marginTop: 0 }}>Rótulos públicos por categoria</h2>
-        <p style={{ ...type.corpo, color: col.n600 }}>Os nomes internos das categorias só aparecem na área administrativa. A publicação usa exclusivamente os rótulos aprovados.</p>
+      {podeAdministrar && <Card padding={sp.s4}>
+        <h2 style={{ ...type.t3, color: col.n900, margin: `0 0 ${sp.s2}px 0` }}>Rótulos públicos por categoria</h2>
+        <p style={{ ...type.corpoCompacto, color: col.n600, marginBottom: sp.s3 }}>Os nomes internos das categorias só aparecem na área administrativa. A publicação usa exclusivamente os rótulos aprovados.</p>
         <div style={{ display: "flex", gap: sp.s3, alignItems: "end", flexWrap: "wrap" }}>
           <Field label="Categoria financeira"><select aria-label="Categoria financeira" className="mdca-focus" style={inputStyle(false)} value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
             <option value="">Selecione</option>{disponiveis.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -132,12 +144,14 @@ export function TransparenciaPublica({ podeAdministrar = false }) {
           <Button onClick={gravarMapeamento} disabled={salvando || !categoriaId || !rotulo.trim()}>Salvar rótulo</Button>
           <Button variant="secundario" onClick={reprocessar} disabled={salvando}>Reprocessar publicação</Button>
         </div>
-        <ul aria-label="Categorias mapeadas" style={{ display: "grid", gap: 6, paddingLeft: 20 }}>
-          {mapeamentos.map((m) => <li key={m.categoriaId}>
-            {m.categoria} → <strong>{m.rotuloPublico}</strong>{" "}
-            <button type="button" className="mdca-focus" disabled={salvando} onClick={() => remover(m)}>Remover</button>
-          </li>)}
-        </ul>
+        {mapeamentos.length > 0 && (
+          <ul aria-label="Categorias mapeadas" style={{ display: "grid", gap: sp.s2, paddingLeft: 20, marginTop: sp.s3, color: col.n900 }}>
+            {mapeamentos.map((m) => <li key={m.categoriaId} style={{ ...type.corpoCompacto }}>
+              {m.categoria} → <strong>{m.rotuloPublico}</strong>{" "}
+              <Button small variant="secundario" disabled={salvando} onClick={() => remover(m)}>Remover</Button>
+            </li>)}
+          </ul>
+        )}
       </Card>}
     </main>
   );

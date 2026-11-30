@@ -22,3 +22,12 @@ test("aplica o filtro de tipo à lista de lançamentos", async () => {
   expect(screen.getByText("Compra de material")).toBeInTheDocument();
   expect(screen.queryByText("Doação recebida")).not.toBeInTheDocument();
 });
+
+test("exibe valores negativos com sinal após R$ e sem espaço duplicado", async () => {
+  render(<LancamentosScreen lancamentos={lancamentos} projetos={[{ id: 1, nome: "Projeto A" }]}
+    contasFinanceiras={[{ id: 11, projetoId: 1, nome: "Conta A" }]} onOpen={() => {}} onNovo={() => {}} onToast={() => {}} />);
+
+  expect(await screen.findByText("R$ -100,00")).toBeInTheDocument();
+  expect(screen.getByText("R$ +200,00")).toBeInTheDocument();
+});
+

@@ -31,7 +31,7 @@ test("Admin registra baixa com motivo obrigatório, observação opcional e vê 
   const user = userEvent.setup();
   render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
   await screen.findByText("Item 1");
-  await user.click(screen.getByRole("button", { name: "Baixar" }));
+  await user.click(screen.getByRole("button", { name: "Dar baixa" }));
   await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
   expect(screen.getByText("Informe o motivo da baixa.")).toBeInTheDocument();
   expect(baixarItem).not.toHaveBeenCalled();
@@ -51,9 +51,9 @@ test("omitir observação envia nulo e perfil sem administração não recebe a�
   const user = userEvent.setup();
   const { rerender } = render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeLancar />);
   await screen.findByText("Item 1");
-  expect(screen.queryByRole("button", { name: "Baixar" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dar baixa" })).not.toBeInTheDocument();
   rerender(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
-  await user.click(await screen.findByRole("button", { name: "Baixar" }));
+  await user.click(await screen.findByRole("button", { name: "Dar baixa" }));
   await user.type(screen.getByLabelText("Motivo da baixa"), "Descarte");
   await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
   await waitFor(() => expect(baixarItem).toHaveBeenCalledWith(1, { tipoBaixa: "descartado", motivoBaixa: "Descarte", observacaoBaixa: null }));
@@ -64,7 +64,7 @@ test("baixa negada com 403 informa a recusa sem registrar sucesso", async () => 
   const user = userEvent.setup();
   render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
   await screen.findByText("Item 1");
-  await user.click(screen.getByRole("button", { name: "Baixar" }));
+  await user.click(screen.getByRole("button", { name: "Dar baixa" }));
   await user.type(screen.getByLabelText("Motivo da baixa"), "Baixa de teste");
   await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
   expect(await screen.findByText("Você não tem permissão para baixar este item.")).toBeInTheDocument();
@@ -201,3 +201,42 @@ test("403 na consulta do comprovante remove os dados do projeto da tela", async 
   expect(screen.queryByText("Item 7")).not.toBeInTheDocument();
   expect(baixarArquivoComprovanteItem).not.toHaveBeenCalled();
 });
+
+test("exibe orientação sobre saldo, permite vincular lançamento de saída do projeto e indica vínculo na tabela", async () => {
+  const user = userEvent.setup();
+  const lancamentos = [
+    { id: 41, projetoId: 12, data: "10/01", descricao: "Compra de notebooks", valor: -1500 },
+    { id: 42, projetoId: 12, data: "11/01", descricao: "Doação recebida", valor: 2000 },
+    { id: 43, projetoId: 99, data: "12/01", descricao: "Saída outro projeto", valor: -300 },
+  ];
+  listarItens.mockResolvedValue(pagina([item(1, { lancamentoId: 41 })]));
+  render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} lancamentos={lancamentos} podeLancar />);
+  expect(await screen.findByText("Lançamento #41")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Cadastrar item" }));
+  expect(screen.getByText(/não altera o saldo das contas financeiras/i)).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Categoria do item"), "8");
+  await user.selectOptions(screen.getByLabelText("Projeto do item"), "12");
+  const selectLancamento = screen.getByLabelText("Lançamento vinculado");
+  expect(selectLancamento).toHaveTextContent("#41");
+  expect(selectLancamento).not.toHaveTextContent("#42");
+  expect(selectLancamento).not.toHaveTextContent("#43");
+  await user.selectOptions(selectLancamento, "41");
+  await user.type(screen.getByLabelText("Nome do item"), "Notebook");
+  await user.type(screen.getByLabelText("Valor unitário do item"), "1500");
+  await user.click(screen.getByRole("button", { name: "Salvar item" }));
+  await waitFor(() => expect(criarItem).toHaveBeenCalledWith(expect.objectContaining({ nome: "Notebook", lancamentoId: 41 })));
+});
+
+test("cadastra item sem vínculo financeiro enviando lancamentoId nulo", async () => {
+  const user = userEvent.setup();
+  render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} lancamentos={[{ id: 41, projetoId: 12, data: "10/01", descricao: "Compra", valor: -100 }]} podeLancar />);
+  await screen.findByText("Item 1");
+  await user.click(screen.getByRole("button", { name: "Cadastrar item" }));
+  await user.selectOptions(screen.getByLabelText("Categoria do item"), "8");
+  await user.type(screen.getByLabelText("Nome do item"), "Mesa doada");
+  await user.type(screen.getByLabelText("Valor unitário do item"), "0");
+  await user.click(screen.getByRole("button", { name: "Salvar item" }));
+  await waitFor(() => expect(criarItem).toHaveBeenCalledWith(expect.objectContaining({ nome: "Mesa doada", lancamentoId: null })));
+});
+

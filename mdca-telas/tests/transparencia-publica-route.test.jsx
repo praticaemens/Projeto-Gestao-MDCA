@@ -16,8 +16,10 @@ beforeEach(() => {
 });
 
 test("abre a página de transparência no hash público sem exigir login", async () => {
-  render(<App />);
+  const { container } = render(<App />);
   expect(await screen.findByText("Transparência financeira")).toBeVisible();
   expect(screen.queryByText("Entre com a conta que a administração criou para você")).not.toBeInTheDocument();
   expect(obterTransparenciaPublica).toHaveBeenCalled();
+  const root = container.querySelector(".mdca-root");
+  expect(root).toHaveStyle({ color: "var(--c-n900)", background: "var(--c-secSoft)" });
 });
