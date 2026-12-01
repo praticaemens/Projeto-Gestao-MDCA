@@ -81,7 +81,10 @@ class FiltrosLancamento:
         if self.categoria:
             consulta = consulta.where(Categoria.nome.ilike(escapar_like(self.categoria), escape="\\"))
         if self.fonte:
-            consulta = consulta.where(Lancamento.fonte_recurso == self.fonte)
+            consulta = consulta.where(
+                Lancamento.tipo == TipoLancamento.ENTRADA,
+                Lancamento.fonte_recurso == self.fonte,
+            )
         if self.pagamento:
             consulta = consulta.where(Lancamento.forma_pagamento == self.pagamento)
         if self.inicio:

@@ -1,18 +1,18 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import logo2 from "./assets/logo2.jpeg";
 import { PALETA_CLARA, PALETA_ESCURA, col, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
-import { isoDe } from "./lib/datas.js";
+import { dataLocalISO, isoDe } from "./lib/datas.js";
 import { aoExpirarSessao, cancelada, ErroDaApi, mensagemDeErro } from "./api/cliente.js";
 import * as apiFinanceiro from "./api/financeiro.js";
 import * as apiPessoas from "./api/pessoas.js";
 import { PAPEIS as PAPEIS_API, ROTULO_PAPEL } from "./api/pessoas.js";
 import { DensityContext } from "./components/DensityContext.js";
-import { Button, Field } from "./components/ui.jsx";
+import { Button, Field, PageHeader } from "./components/ui.jsx";
 import { inputStyle } from "./components/inputStyle.js";
 import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
-import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen } from "./features/financeiro/index.js";
+import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen, CategoriasScreen, AcessosFinanceirosScreen } from "./features/financeiro/index.js";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
@@ -111,13 +111,17 @@ function LoginScreen({ onLoginApi, aviso, tema, onAlternarTema }) {
    APP
 ==================================================================*/
 const CATEGORIAS_VAZIAS = { entrada: [], saida: [] };
+const ENDERECO_CADASTROS_FINANCEIROS = "#/administrativo/cadastros-e-padroes/financeiro";
 
 export default function App() {
   const [contas, setContas] = useState([]); // pessoas que a conta pode ver
   const [usuario, setUsuario] = useState(null);
   const [collapsed, setCollapsed] = useState(false);
-  const [portal, setPortal] = useState(null);
-  const [section, setSection] = useState(null);
+  const [portalInterno, setPortal] = useState(null);
+  const [secaoInterna, setSection] = useState(null);
+  const [cadastrosFinanceiros, setCadastrosFinanceiros] = useState(() => window.location.hash === ENDERECO_CADASTROS_FINANCEIROS);
+  const portal = cadastrosFinanceiros ? "administrativo" : portalInterno;
+  const section = cadastrosFinanceiros ? "cadastros-padroes" : secaoInterna;
 
   const [projetos, setProjetos] = useState([]);
   const [eixos, setEixos] = useState([]);
@@ -142,7 +146,11 @@ export default function App() {
   const salvando = useRef(false);
   const contasEmCriacao = useRef(new Set());
   const [categorias, setCategorias] = useState(CATEGORIAS_VAZIAS);
+  const [erroOpcoesCategoria, setErroOpcoesCategoria] = useState(null);
+  const consultaOpcoesRef = useRef(0);
   const [prestacao, setPrestacao] = useState({ estado: "ok", relatorio: null });
+  const [mesPrestacao, setMesPrestacao] = useState(() => dataLocalISO().slice(0, 7));
+  const consultaPrestacaoRef = useRef(0);
   // Cada entrada e saída abre uma sessão nova. Resposta que chega depois da troca é descartada.
   const sessaoRef = useRef(0);
   const daSessao = () => { const id = sessaoRef.current; return () => id === sessaoRef.current; };
@@ -153,6 +161,20 @@ export default function App() {
   const [tema, setTema] = useState(temaInicial);
   const [calOcultos, setCalOcultos] = useState(filtrosIniciais);
   const [calVisto, setCalVisto] = useState(vistoInicial); // por usuário: assinatura dos itens de hoje já vistos
+
+  useEffect(() => {
+    function acompanharEndereco() {
+      const abrirCadastrosFinanceiros = window.location.hash === ENDERECO_CADASTROS_FINANCEIROS;
+      setCadastrosFinanceiros(abrirCadastrosFinanceiros);
+      if (abrirCadastrosFinanceiros) {
+        setProjetoAberto(null);
+        setFichaProjeto(null);
+        setShowConfig(false);
+      }
+    }
+    window.addEventListener("hashchange", acompanharEndereco);
+    return () => window.removeEventListener("hashchange", acompanharEndereco);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = tema;
@@ -173,7 +195,7 @@ export default function App() {
   };
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4000); return () => clearTimeout(t); }, [toast]);
-  const showToast = (message, undo) => setToast({ message, undo: !!undo });
+  const showToast = useCallback((message, undo) => setToast({ message, undo: !!undo }), []);
 
   useEffect(() => {
     aoExpirarSessao(() => {
@@ -190,6 +212,8 @@ export default function App() {
   const podeFinanceiro = portais.includes("financeiro");
   const podeLancar = podeFinanceiro && !!usuario?.financeiro?.lancar;
   const podePrestacao = !!usuario?.financeiro?.prestacaoContas;
+  const secaoCadastros = portal === "administrativo" && section === "cadastros-padroes";
+  const podeAdministrarCategorias = usuario?.financeiro?.administrar === true;
   const pendentes = perm.administrar ? solicitacoes.filter((s) => s.status === "Pendente").length : 0;
   const papeisPermitidos = perm.administrar ? PAPEIS_API : [];
 
@@ -240,7 +264,7 @@ export default function App() {
       if (id !== sessaoRef.current) return;
       if (fin && !fin.permissoes.ver) portaisDaConta = portaisDaConta.filter((p) => p !== "financeiro");
       if (!portaisDaConta.length) throw new ErroDaApi(403, "sem_portal", SEM_PORTAL);
-      const menu = menuDaConta(eu.permissoes, portaisDaConta);
+      const menu = menuDaConta(eu.permissoes, portaisDaConta, fin?.permissoes);
       setContas(carga.pessoas);
       setProjetos(carga.projetos);
       setEixos(carga.eixos);
@@ -277,9 +301,16 @@ export default function App() {
     setContas([]); setProjetos([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
     setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
     setCategorias(CATEGORIAS_VAZIAS); setPrestacao({ estado: "ok", relatorio: null });
+    setErroOpcoesCategoria(null);
   }
 
-  function navegar(p, s) { setPortal(p); setSection(s); setProjetoAberto(null); setFichaProjeto(null); setShowConfig(false); }
+  const navegar = useCallback((p, s) => {
+    if (cadastrosFinanceiros) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setCadastrosFinanceiros(false);
+    }
+    setPortal(p); setSection(s); setProjetoAberto(null); setFichaProjeto(null); setShowConfig(false);
+  }, [cadastrosFinanceiros]);
 
   /* ---- fichas ---- */
   function salvarFichaEvolucao(f) {
@@ -296,6 +327,37 @@ export default function App() {
       setFichasPreenchidas((l) => [ficha, ...l]); // fichas salvas não são editáveis
       showToast("Ficha salva e associada.");
     });
+  }
+
+  /* ---- categorias financeiras ---- */
+  async function atualizarOpcoesCategoria() {
+    const ativa = daSessao();
+    const consulta = ++consultaOpcoesRef.current;
+    setErroOpcoesCategoria(null);
+    try {
+      const opcoes = await apiFinanceiro.buscarCategoriasAtivas();
+      if (ativa() && consulta === consultaOpcoesRef.current) setCategorias(opcoes);
+    } catch (erro) {
+      if (ativa() && consulta === consultaOpcoesRef.current && !cancelada(erro)) setErroOpcoesCategoria(erro);
+    }
+  }
+
+  async function gravarCategoria(acao, id, dados) {
+    const ativa = daSessao();
+    const salva = acao === "criar"
+      ? await apiFinanceiro.criarCategoria(dados)
+      : await apiFinanceiro.editarCategoria(id, dados);
+    if (!ativa()) return null;
+
+    if (acao === "renomear") {
+      const atualizarRubrica = (lancamento) => lancamento?.categoriaId === salva.id
+        ? { ...lancamento, rubrica: salva.nome }
+        : lancamento;
+      setLancamentos((atuais) => atuais.map(atualizarRubrica));
+      setLancamentoAberto(atualizarRubrica);
+    }
+    atualizarOpcoesCategoria();
+    return salva;
   }
 
   /* ---- lançamentos ---- */
@@ -343,6 +405,7 @@ export default function App() {
   async function garantirContas(projetoId) {
     if (!podeLancar) return;
     const id = projetoId ? Number(projetoId) : null;
+    if (!id) return;
     if (contasFinanceiras.some((conta) => conta.projetoId === id) || contasEmCriacao.current.has(id)) return;
     contasEmCriacao.current.add(id);
     const ativa = daSessao();
@@ -358,20 +421,25 @@ export default function App() {
 
   /* ---- prestação de contas: o total vem do servidor ---- */
   const verPrestacao = podePrestacao && portal === "financeiro" && section === "prestacao";
-  async function carregarPrestacao() {
+  const carregarPrestacao = useCallback(async () => {
     const ativa = daSessao();
+    const consulta = ++consultaPrestacaoRef.current;
     try {
-      const relatorio = await apiFinanceiro.buscarPrestacaoContas();
-      if (ativa()) setPrestacao({ estado: "ok", relatorio });
+      const relatorio = await apiFinanceiro.buscarPrestacaoContas(mesPrestacao);
+      if (ativa() && consulta === consultaPrestacaoRef.current) setPrestacao({ estado: "ok", relatorio });
     } catch (erro) {
-      if (!ativa() || cancelada(erro)) return;
+      if (!ativa() || consulta !== consultaPrestacaoRef.current || cancelada(erro)) return;
       setPrestacao({ estado: erro.status === 403 ? "sem_acesso" : "erro", relatorio: null });
+      if (erro.status === 403) {
+        showToast("Seu perfil não tem acesso à prestação de contas. Voltamos à Home financeira.");
+        navegar("financeiro", "painel");
+      }
     }
-  }
+  }, [mesPrestacao, navegar, showToast]);
   // Recarrega ao abrir a tela e depois de cada mudança nos lançamentos. O estado só
   // muda quando a resposta chega (depois do await): é sincronização com o servidor.
   // oxlint-disable-next-line react/set-state-in-effect
-  useEffect(() => { if (verPrestacao) carregarPrestacao(); }, [verPrestacao, lancamentos]);
+  useEffect(() => { if (verPrestacao) carregarPrestacao(); }, [verPrestacao, lancamentos, carregarPrestacao]);
 
   /* ---- pessoas ---- */
   function salvarPessoa(f) {
@@ -591,13 +659,15 @@ export default function App() {
   );
 
   // Caminho no topo (ex.: Administrativo > Home > Projeto): cada etapa anterior é um atalho para voltar
-  const itemAtual = nav[portal].items.find((i) => i.key === section);
+  const menuAtual = nav[portal];
+  const itemAtual = (menuAtual ?? NAV[portal]).items.find((i) => i.key === section);
   const abrirProjetoDaFicha = () => { setProjetoAberto(fichaProjeto); setFichaProjeto(null); };
   const crumbs = showConfig
     ? [{ label: "Configurações" }]
     : [
-        { label: nav[portal].label, onClick: () => navegar(portal, nav[portal].items[0].key) },
-        { label: itemAtual?.label || "", onClick: () => navegar(portal, section) },
+        { label: NAV[portal].label, onClick: menuAtual && (() => navegar(portal, menuAtual.items[0].key)) },
+        { label: itemAtual?.label || "", onClick: (!secaoCadastros || podeAdministrarCategorias) ? () => navegar(portal, section) : undefined },
+        ...(cadastrosFinanceiros ? [{ label: "Financeiro" }] : []),
         ...(fichaProjeto
           ? [{ label: fichaProjeto.nome, onClick: abrirProjetoDaFicha }, { label: "Nova ficha de evolução" }]
           : projetoAberto ? [{ label: projetoAberto.nome }] : []),
@@ -632,9 +702,9 @@ export default function App() {
     <DensityContext.Provider value={{ density, setDensity }}>
     <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", color: col.n900, minHeight: "100vh", background: col.secSoft }}>
       <GlobalStyle />
-      <div style={{ display: "flex", height: "100vh" }}>
+      <div className="app-shell" style={{ display: "flex", height: "100vh" }}>
         <Sidebar collapsed={collapsed} portais={portais} nav={nav} portal={portal} section={section} onNavigate={navegar} pendentes={pendentes} eventoHoje={eventoHoje} />
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        <div className="app-shell-body" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
           <Topbar
             crumbs={crumbs} collapsed={collapsed} onToggleCollapse={() => setCollapsed((c) => !c)}
             usuario={usuario} pendentes={pendentes} onLogout={logout}
@@ -644,7 +714,10 @@ export default function App() {
             tema={tema} onAlternarTema={alternarTema}
           />
 
-          <div style={{ flex: 1, overflowY: "auto" }}>
+          <div className="app-shell-main" style={{ flex: 1, overflowY: "auto" }}>
+            {!showConfig && (portal === "financeiro" || (secaoCadastros && podeAdministrarCategorias)) && erroOpcoesCategoria && erroOpcoesCategoria.status !== 403 && (
+              <ErrorBanner message="Categoria salva. Não foi possível atualizar as opções de lançamento." onRetry={atualizarOpcoesCategoria} />
+            )}
             {showConfig && (
               <ConfiguracoesScreen
                 usuario={usuario} aba={configTab} onMudarAba={setConfigTab}
@@ -659,7 +732,16 @@ export default function App() {
             )}
             {/* ---------------- FINANCEIRO ---------------- */}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "painel" && (
-              <PainelFinanceiro nome={usuario.nome} demonstrativo={false} lancamentos={lancamentos} projetos={projetosComCapa} onVerLancamentos={() => navegar("financeiro", "lancamentos")} onAbrirLancamento={setLancamentoAberto} />
+              <PainelFinanceiro
+                nome={usuario.nome}
+                demonstrativo={false}
+                lancamentos={lancamentos}
+                projetos={projetosComCapa}
+                contasFinanceiras={contasFinanceiras}
+                carregarResumoPatrimonio={apiFinanceiro.carregarResumoPatrimonio}
+                onVerLancamentos={() => navegar("financeiro", "lancamentos")}
+                onAbrirLancamento={setLancamentoAberto}
+              />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "lancamentos" && (
               <LancamentosScreen lancamentos={lancamentos} projetos={projetosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
@@ -671,6 +753,8 @@ export default function App() {
               <PrestacaoContasScreen
                 lancamentos={lancamentos} permitido={podePrestacao && prestacao.estado !== "sem_acesso"} onToast={showToast}
                 relatorio={prestacao.relatorio || { itens: [] }}
+                mes={mesPrestacao} onMudarMes={setMesPrestacao}
+                onVoltarHome={() => navegar("financeiro", "painel")}
                 // Sem relatório ainda, e sem erro: a primeira carga está a caminho.
                 estado={prestacao.estado === "ok" && !prestacao.relatorio ? "carregando" : prestacao.estado}
                 onTentarNovamente={() => { setPrestacao({ estado: "ok", relatorio: null }); carregarPrestacao(); }}
@@ -678,8 +762,23 @@ export default function App() {
                 textoSemAcesso="Seu perfil não inclui a prestação de contas. Para ter acesso, fale com quem administra o sistema."
               />
             )}
-
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "auditoria" && (
+              <AuditoriaScreen key={usuario.id} permitido={usuario.financeiro?.administrar === true} />
+            )}
             {/* ---------------- ADMINISTRATIVO ---------------- */}
+            {!showConfig && !fichaProjeto && !projetoAberto && secaoCadastros && (
+              cadastrosFinanceiros || !podeAdministrarCategorias ? (
+                <CategoriasScreen key={usuario.id} permitido={podeAdministrarCategorias && erroOpcoesCategoria?.status !== 403} onGravar={gravarCategoria} />
+              ) : (
+                <div style={{ display: "grid", gap: sp.s4, padding: sp.s5 }}>
+                  <PageHeader title="Cadastros e padrões" />
+                  <a href={ENDERECO_CADASTROS_FINANCEIROS} className="mdca-focus" style={{ ...type.destaque, color: col.g700, justifySelf: "start" }}>Financeiro</a>
+                </div>
+              )
+            )}
+            {!showConfig && !fichaProjeto && !projetoAberto && portal === "administrativo" && section === "acessos-financeiros" && (
+              <AcessosFinanceirosScreen key={usuario.id} contas={contas} usuarioId={usuario.id} permitido={podeAdministrarCategorias} />
+            )}
             {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "painel" && (
               <PainelAdm nome={usuario.nome} projetos={gestao ? projetosComCapa : projetosDoUsuario} onAbrirProjeto={setProjetoAberto} onNovoProjeto={gestao ? () => setModal({ tipo: "projeto" }) : undefined} onAlterarCapa={gestao ? alterarCapa : undefined} />
             )}
@@ -882,6 +981,31 @@ function GlobalStyle() {
       .mdca-toast-in { animation: mdca-toast 200ms cubic-bezier(.2,0,0,1); }
       @keyframes mdca-toast { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
       @media (prefers-reduced-motion: reduce) { .mdca-panel-in, .mdca-modal-in, .mdca-toast-in { animation: none; } }
+      @media print {
+        :root, :root[data-theme="light"], :root[data-theme="dark"] {
+          ${cssVars(PALETA_CLARA)}
+          --c-sec: #FFFFFF;
+          --c-secSoft: #FFFFFF;
+          color-scheme: light;
+        }
+        html, body, #root, .mdca-root {
+          background: #FFFFFF !important;
+          color: #141715 !important;
+          height: auto !important;
+          min-height: 0 !important;
+          overflow: visible !important;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .app-shell, .app-shell-body, .app-shell-main {
+          display: block !important;
+          height: auto !important;
+          overflow: visible !important;
+        }
+        .app-sidebar, .app-topbar {
+          display: none !important;
+        }
+      }
     `}</style>
   );
 }

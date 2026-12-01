@@ -84,6 +84,17 @@ def test_documentacao_disponivel_fora_de_producao(monkeypatch):
     assert TestClient(main.criar_app()).get("/docs").status_code == 200
 
 
+def test_openapi_nao_expoe_ou_altera_api_de_vinculos_de_projeto():
+    """A concessão é de banco; as rotas de Pessoas continuam sem mudança."""
+    caminhos = TestClient(main.app).get("/openapi.json").json()["paths"]
+    membros = {p: sorted(caminhos[p]) for p in caminhos if "/projetos" in p and "membros" in p}
+    assert membros == {
+        "/api/v1/projetos/membros": ["get"],
+        "/api/v1/projetos/{projeto_id}/membros": ["post"],
+        "/api/v1/projetos/{projeto_id}/membros/{usuario_id}": ["delete"],
+    }
+
+
 # --------------------------------------------------- envelope de erro
 def test_rota_inexistente_tambem_sai_no_envelope(db):
     resposta = TestClient(main.app).get("/api/v1/nao-existe")

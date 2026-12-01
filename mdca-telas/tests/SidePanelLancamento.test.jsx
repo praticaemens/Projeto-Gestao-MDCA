@@ -33,3 +33,8 @@ test("impede a edição quando o usuário não tem permissão", () => {
   expect(screen.getByDisplayValue("100")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Salvar alteração" })).not.toBeInTheDocument();
 });
+
+test("o detalhe não oferece marcação manual de NF pendente", () => {
+  render(<SidePanelLancamento {...props} record={{ ...record, nfPendente: true }} podeEditar onSave={() => {}} />);
+  expect(screen.queryByRole("checkbox", { name: "NF pendente" })).not.toBeInTheDocument();
+});

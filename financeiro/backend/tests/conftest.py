@@ -232,10 +232,16 @@ def novo_lancamento(cenario, **campos) -> dict:
         "status": "Pago",
         "projetoId": cenario["projeto_id"],
         "contaFinanceiraId": cenario["conta_id"],
-        "fonteRecurso": "Recursos próprios",
         "formaPagamento": "PIX",
         "contato": "Papelaria Central",
         "observacoes": "",
     }
     corpo.update(campos)
+    entrada = corpo.get("tipo") == "entrada" or (
+        corpo.get("tipo") is None and float(corpo["valor"]) > 0
+    )
+    if entrada:
+        corpo.setdefault("fonteRecurso", "Doações")
+    else:
+        corpo.pop("fonteRecurso", None)
     return corpo

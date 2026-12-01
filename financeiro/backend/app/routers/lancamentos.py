@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import PodeLancar, PodeVer
 from app.core.db import get_db
+from app.models.dominio import TipoLancamento
 from app.models.financeiro import Categoria, Comprovante, ContaFinanceira, Lancamento
 from app.models.compartilhado import projeto as projeto_pessoas
 from app.schemas.lancamento import (
@@ -93,7 +94,7 @@ def exportar(_: PodeVer, db: Db, filtros: Filtros) -> Response:
                 _celula(lanc.conta.nome),
                 _celula(lanc.categoria.nome),
                 lanc.status,
-                lanc.fonte_recurso,
+                lanc.fonte_recurso if lanc.tipo == TipoLancamento.ENTRADA else "",
                 lanc.forma_pagamento,
                 _celula("" if lanc.doador_anonimo else lanc.contato_nome),
                 f"{lancamentos.com_sinal(lanc):.2f}".replace(".", ","),

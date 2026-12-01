@@ -30,6 +30,24 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 | Acessos ao portal | `GET /acessos`, `PUT /acessos/{usuarioId}` `{"papeis": ["tesouraria"]}` (substitui os do financeiro), `DELETE /acessos/{usuarioId}` |
 | Trilha de auditoria | `GET /auditoria?entidade&entidade_id&usuario_id` |
 
+### Prestação mensal e pendência de NF (L1)
+
+`GET /api/v1/prestacao-contas?modo=mensal&inicio=AAAA-MM-01&fim=AAAA-MM-DD&projeto=todos` seleciona explicitamente a apuração mensal; `inicio` e `fim` devem delimitar o mês completo. A resposta mantém `inicio`, `fim`, `itens` por rubrica e tipo, valores `realizados`, `previstos`, `vencidos` e `total`, totais de entradas/saídas, resultado e `pendenciasNF`. Lançamentos `Pago` ou `Recebido` são realizados; `A pagar`/`A receber` são previstos; `Vencido` é destacado como vencido. `Aguardando NF` não compõe os totais financeiros. A lista `pendenciasNF` é formada pelas saídas do período sem comprovante anexado, verificadas na tabela de comprovantes; anexar um arquivo remove a saída da lista automaticamente.
+
+Sem `modo=mensal`, a resposta e a semântica legadas permanecem inalteradas, incluindo `apenas_concluidos`. Para compatibilidade, a API devolve `nfPendente` calculado pela ausência de comprovante em saídas; não é mais um campo editável. A tela de lançamentos permite filtrar registros com ou sem comprovante.
+
+## Inventário e patrimônio (US 7–12)
+
+| Operação | Rota e contrato |
+|---|---|
+| Listar itens | `GET /itens?tipo&categoria_id&projeto&status&busca&referencia&pagina&tamanho`; `projeto` aceita ID, `geral` ou `todos`. Responde `itens`, `total`, `pagina`, `tamanho` e `valorTotalFiltrado`. |
+| Criar / consultar / editar item | `POST /itens` (201), `GET /itens/{id}`, `PATCH /itens/{id}`. A criação recebe `tipo`, `nome`, `categoriaId`, `dataAquisicao`, `quantidade` e `valorUnitario`; projeto e demais atributos são opcionais. Quantidade deve ser positiva, valor não negativo e a categoria deve ser ativa e do tipo `item`. |
+| Dar baixa | `POST /itens/{id}/baixa` com `tipoBaixa`, `motivoBaixa` obrigatório e `dataBaixa` opcional. Exige a permissão `lancar`; o item permanece consultável no histórico. |
+| Comprovante do item | `PUT`, `GET` e `DELETE /itens/{id}/comprovante`; upload multipart no campo `arquivo`, PDF/JPEG/PNG até 10 MB. |
+| Consultar patrimônio | `GET /patrimonio/resumo?projeto&referencia`; `referencia` é uma data ISO (`AAAA-MM-DD`). A resposta traz `composicao`, `saldoContas`, `valorItensPermanentesAquisicao`, `valorInventarioAtivo` e `patrimonioTotal`, além dos campos de compatibilidade existentes. Cada linha de `composicao` tem `tipo`, `itemId`, `nome`, `quantidade`, `valorUnitario` e `valorTotal`. |
+
+O resumo inclui somente lançamentos realizados e não excluídos com data até a referência, e bens permanentes adquiridos até essa data e sem baixa nessa data ou antes. Os bens usam quantidade × valor unitário de aquisição; não há depreciação no resumo. A soma das linhas de `composicao` reconcilia com `patrimonioTotal`. A consulta usa a permissão `ver`; a baixa usa `lancar`, conforme a matriz de papéis acima. A migration de Pessoas `0010_leitura_equipe_financeiro` concede à role `financeiro_app` somente leitura das colunas `projeto_id`, `usuario_id` e `papel` em `public.projeto_membro`, com RLS. Esta entrega não aplica autorização financeira por projeto; Pessoas continua sendo a autoridade para os vínculos e alterações de equipe.
+
 ## Formato do lançamento
 
 Igual ao objeto da tela, para trocar o estado local pela API sem reescrever os componentes:
@@ -40,7 +58,7 @@ Igual ao objeto da tela, para trocar o estado local pela API sem reescrever os c
   "data": "03/07", "dataISO": "2026-07-03", "vencimentoISO": null,
   "descricao": "Kit escolar", "rubrica": "Material didático", "categoriaId": 1,
   "status": "Pago", "projetoId": 3, "contaFinanceiraId": 10, "conta": "Conta corrente — Reforço escolar",
-  "fonteRecurso": "Recursos próprios", "formaPagamento": "PIX",
+  "fonteRecurso": null, "formaPagamento": "PIX",
   "contato": "Papelaria Central", "contatoDocumento": null, "doadorAnonimo": false, "observacoes": "",
   "cicloId": null,
   "comprovante": {"nome": "nf.pdf", "tipo": "application/pdf", "tamanho": 18211, "enviadoEm": "...", "url": "/api/v1/lancamentos/42/comprovante"},
@@ -49,13 +67,14 @@ Igual ao objeto da tela, para trocar o estado local pela API sem reescrever os c
 ```
 
 - `valor` com sinal (saída negativa). Na criação, ou manda o sinal, ou manda `tipo` e o valor positivo.
+- `projetoId` é obrigatório em entradas e saídas. `fonteRecurso` só se aplica a entradas: é obrigatória nelas e deve ser omitida ou enviada como `null` nas saídas (a API devolve `null` para saídas).
 - Filtros aceitam `todos`/`todas` como a tela manda; `projeto=geral` é "sem projeto".
 - `rubrica` é o **nome** da categoria, sem distinguir maiúsculas.
 
 ## Regras que valem no servidor
 
 As mesmas validações dos formulários da tela, com o campo em `detalhes[].campo`:
-valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tipo; "A pagar"/"A receber" exigem `vencimentoISO`; projeto existente em `pessoas.projeto`; conta ativa e do **mesmo** projeto; comprovante PDF/JPG/PNG até 10 MB, tipo decidido pelo conteúdo.
+valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tipo; "A pagar"/"A receber" exigem `vencimentoISO`; projeto obrigatório e existente em `pessoas.projeto`; conta ativa e do **mesmo** projeto; fonte de recursos obrigatória apenas em entradas; comprovante PDF/JPG/PNG até 10 MB, tipo decidido pelo conteúdo.
 
 ## Papéis e permissões
 
@@ -69,6 +88,12 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Não existe mais "admin só do financeiro": administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py`.
 
 Campos novos do lançamento, todos opcionais e sem tela ainda: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento` e `doadorAnonimo` (o nome do doador anônimo não sai no CSV).
+
+## Inventário: comprovante e campos adiados
+
+O comprovante do item continua sendo um **arquivo**, enviado em `PUT /itens/{id}/comprovante` (multipart, campo `arquivo`), consultado em `GET /itens/{id}/comprovante` e removido em `DELETE /itens/{id}/comprovante`. São aceitos PDF, JPEG ou PNG de até 10 MB. O detalhe devolve metadados do arquivo e a URL de download.
+
+O número da nota fiscal/recibo e a observação opcional da baixa **não fazem parte deste contrato** e permanecem como trabalho futuro. A baixa atual recebe `tipoBaixa`, `motivoBaixa` obrigatório e `dataBaixa` opcional; não recebe nem devolve observação.
 
 ## Semântica dos números (a mesma da tela)
 

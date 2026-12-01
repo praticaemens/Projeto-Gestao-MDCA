@@ -16,10 +16,13 @@ const ITEM_PERMITIDO = {
 export const SEM_PORTAL = "Sua conta ainda não tem acesso a nenhum portal. Fale com quem administra o sistema.";
 
 /** Só os portais e itens que a conta usa, na ordem do menu. */
-export function menuDaConta(permissoes, portais) {
+export function menuDaConta(permissoes, portais, permissoesFinanceiras) {
   const nav = {};
   for (const portal of portais) {
-    const itens = NAV[portal].items.filter((i) => (ITEM_PERMITIDO[i.key] ? ITEM_PERMITIDO[i.key](permissoes) : true));
+    const itens = NAV[portal].items.filter(({ key }) => {
+      if (key === "cadastros-padroes" || key === "acessos-financeiros") return permissoesFinanceiras?.administrar === true;
+      return ITEM_PERMITIDO[key]?.(permissoes) ?? true;
+    });
     nav[portal] = { ...NAV[portal], items: itens };
   }
   return nav;

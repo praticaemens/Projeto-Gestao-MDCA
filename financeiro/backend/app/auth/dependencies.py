@@ -74,7 +74,7 @@ UsuarioLogado = Annotated[UsuarioAutenticado, Depends(obter_usuario_atual)]
 _MENSAGENS = {
     "ver": "Seu perfil nao tem acesso ao portal financeiro.",
     "lancar": "Seu perfil nao pode registrar ou alterar lancamentos.",
-    "prestacao_contas": "A prestacao de contas e restrita a coordenacao administrativa.",
+    "prestacao_contas": "Seu perfil nao tem permissao para consultar a prestacao de contas.",
     "administrar": "So a administracao do portal pode fazer isso.",
 }
 

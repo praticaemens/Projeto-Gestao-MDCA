@@ -45,9 +45,13 @@ def test_descricao_vazia_vira_padrao_da_tela(cliente, cenario):
     assert criar(cliente, cenario, descricao="  ")["descricao"] == "Despesa — Material didático"
 
 
-def test_financeiro_geral_usa_conta_sem_projeto(cliente, cenario):
-    corpo = criar(cliente, cenario, projetoId=None, contaFinanceiraId=cenario["conta_geral_id"])
-    assert corpo["projetoId"] is None
+def test_lancamento_sem_projeto_e_recusado(cliente, cenario):
+    resposta = cliente.post(
+        URL,
+        json=novo_lancamento(cenario, projetoId=None, contaFinanceiraId=cenario["conta_geral_id"]),
+        headers=cenario["h"],
+    )
+    assert "projetoId" in campos_com_erro(resposta)
 
 
 @pytest.mark.parametrize(
@@ -105,10 +109,88 @@ def test_edicao_parcial_preserva_o_resto_e_audita(cliente, cenario, administraca
     assert edicao["usuarioNome"] == "Marisa Tesouraria"
 
 
+def test_nf_pendente_reflete_ausencia_de_comprovante(cliente, cenario):
+    criado = criar(cliente, cenario)
+    assert criado["nfPendente"] is True
+    resposta = cliente.put(
+        f"{URL}/{criado['id']}/comprovante",
+        files={"arquivo": ("comprovante.pdf", b"%PDF-1.4\n", "application/pdf")},
+        headers=cenario["h"],
+    )
+    assert resposta.status_code == 200 and resposta.json()["nfPendente"] is False
+
+
+def test_auditoria_registra_antes_depois_na_exclusao_e_restauracao(cliente, cenario, administracao):
+    criado = criar(cliente, cenario)
+    assert cliente.patch(f"{URL}/{criado['id']}", json={"valor": -180}, headers=cenario["h"]).status_code == 200
+    assert cliente.delete(f"{URL}/{criado['id']}", headers=cenario["h"]).status_code == 204
+    assert cliente.post(f"{URL}/{criado['id']}/restaurar", headers=cenario["h"]).status_code == 200
+    trilha = cliente.get(
+        "/api/v1/auditoria", params={"entidade": "lancamento", "entidade_id": criado["id"]}, headers=administracao
+    ).json()["itens"]
+    assert {r["acao"] for r in trilha} == {"criar", "editar", "excluir", "restaurar"}
+    assert all(
+        r["entidade"] == "lancamento"
+        and r["entidadeId"] == criado["id"]
+        and r["usuarioNome"] == "Marisa Tesouraria"
+        and r["ocorridoEm"]
+        for r in trilha
+    )
+    excluir = next(r for r in trilha if r["acao"] == "excluir")
+    restaurar = next(r for r in trilha if r["acao"] == "restaurar")
+    assert excluir["antes"]["excluido_em"] is None
+    assert excluir["depois"]["excluido_em"] is not None
+    assert restaurar["antes"]["excluido_em"] is not None
+    assert restaurar["depois"]["excluido_em"] is None
+
+
+@pytest.mark.parametrize("operacao", ["criar", "editar", "excluir", "restaurar"])
+def test_falha_ao_gravar_auditoria_reverte_mutacao(cliente, cenario, monkeypatch, engine_dono, operacao):
+    from app.services import auditoria
+    from sqlalchemy import text
+
+    def falhar(*args, **kwargs):
+        raise RuntimeError("falha de auditoria simulada")
+
+    criado = criar(cliente, cenario) if operacao != "criar" else None
+    if operacao == "restaurar":
+        assert cliente.delete(f"{URL}/{criado['id']}", headers=cenario["h"]).status_code == 204
+    monkeypatch.setattr(auditoria, "registrar", falhar)
+    with pytest.raises(RuntimeError, match="falha de auditoria"):
+        if operacao == "criar":
+            cliente.post(URL, json=novo_lancamento(cenario, descricao="Rollback da criação"), headers=cenario["h"])
+        elif operacao == "editar":
+            cliente.patch(f"{URL}/{criado['id']}", json={"valor": -99}, headers=cenario["h"])
+        elif operacao == "excluir":
+            cliente.delete(f"{URL}/{criado['id']}", headers=cenario["h"])
+        else:
+            cliente.post(f"{URL}/{criado['id']}/restaurar", headers=cenario["h"])
+    monkeypatch.undo()
+    with engine_dono.connect() as conn:
+        if operacao == "criar":
+            existe = conn.execute(
+                text("SELECT EXISTS(SELECT 1 FROM public.lancamento WHERE descricao='Rollback da criação')")
+            ).scalar_one()
+            assert not existe
+        else:
+            excluido = conn.execute(
+                text("SELECT excluido_em FROM public.lancamento WHERE id=:id"), {"id": criado["id"]}
+            ).scalar_one()
+            valor = conn.execute(
+                text("SELECT valor FROM public.lancamento WHERE id=:id"), {"id": criado["id"]}
+            ).scalar_one()
+            if operacao == "editar":
+                assert valor == 150.5 and excluido is None
+            elif operacao == "excluir":
+                assert excluido is None
+            else:
+                assert excluido is not None
+
+
 def test_trocar_projeto_sem_trocar_conta_e_recusado(cliente, cenario):
     criado = criar(cliente, cenario)
     resposta = cliente.patch(f"{URL}/{criado['id']}", json={"projetoId": None}, headers=cenario["h"])
-    assert "contaFinanceiraId" in campos_com_erro(resposta)
+    assert "projetoId" in campos_com_erro(resposta)
 
 
 def test_campo_obrigatorio_nao_aceita_null_na_edicao(cliente, cenario):
@@ -134,22 +216,20 @@ def test_filtros_e_totalizador(cliente, cenario):
     criar(cliente, cenario, valor=-100, dataISO="2026-07-01")
     criar(cliente, cenario, valor=300, rubrica="Doação PJ", status="Recebido", dataISO="2026-07-15", descricao="Doação Aurora")
     criar(cliente, cenario, valor=-50, rubrica="Logística", dataISO="2026-08-02")
-    criar(cliente, cenario, valor=-20, projetoId=None, contaFinanceiraId=cenario["conta_geral_id"], dataISO="2026-07-20")
-
     tudo = cliente.get(URL, headers=cenario["h"]).json()
-    assert tudo["total"] == 4
+    assert tudo["total"] == 3
     assert [i["dataISO"] for i in tudo["itens"]] == sorted((i["dataISO"] for i in tudo["itens"]), reverse=True)
-    assert tudo["totais"] == {"entradas": 300.0, "saidas": 170.0, "saldo": 130.0}
+    assert tudo["totais"] == {"entradas": 300.0, "saidas": 150.0, "saldo": 150.0}
 
     def total(**params):
         return cliente.get(URL, params=params, headers=cenario["h"]).json()["total"]
 
     assert total(projeto=str(cenario["projeto_id"])) == 3
-    assert total(projeto="geral") == 1
+    assert total(projeto="geral") == 0
     assert total(tipo="entrada") == 1
-    assert total(tipo="todos", status="todos", categoria="todas") == 4
+    assert total(tipo="todos", status="todos", categoria="todas") == 3
     assert total(categoria="logística") == 1
-    assert total(inicio="2026-07-01", fim="2026-07-31") == 3
+    assert total(inicio="2026-07-01", fim="2026-07-31") == 2
     assert total(busca="aurora") == 1
     assert total(busca="Reforco") == 3  # nome do projeto, que mora em pessoas
     assert total(busca="%") == 0  # curinga escapado

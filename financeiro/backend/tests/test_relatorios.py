@@ -85,6 +85,62 @@ def test_prestacao_de_contas_por_rubrica(cliente, cenario, administracao):
     assert {i["rubrica"]: i["total"] for i in concluidos["itens"]}["Material didático"] == -200
 
 
+def test_prestacao_mensal_separa_situacoes_e_nf(cliente, cenario, tesouraria):
+    for campos in (
+        dict(valor=1000, rubrica="Doação PJ", status="Recebido", dataISO="2026-07-02"),
+        dict(valor=-150, status="Pago", dataISO="2026-07-03"),
+        dict(valor=-150, status="Pago", dataISO="2026-07-04"),
+        dict(valor=-200, status="A pagar", dataISO="2026-07-05", vencimentoISO="2026-07-20"),
+        dict(valor=-50, status="Vencido", dataISO="2026-07-06", vencimentoISO="2026-07-10"),
+        dict(valor=-80, status="Aguardando NF", dataISO="2026-07-07"),
+        dict(valor=120, rubrica="Doação PJ", status="Recebido", dataISO="2026-08-01"),
+    ):
+        resposta = cliente.post("/api/v1/lancamentos", json=novo_lancamento(cenario, **campos), headers=cenario["h"])
+        assert resposta.status_code == 201, resposta.text
+    nf = next(i for i in cliente.get("/api/v1/lancamentos", headers=cenario["h"]).json()["itens"] if i["nfPendente"])
+    anexar = cliente.put(
+        f"/api/v1/lancamentos/{nf['id']}/comprovante",
+        files={"arquivo": ("comprovante.pdf", b"%PDF-1.4\n", "application/pdf")},
+        headers=cenario["h"],
+    )
+    assert anexar.status_code == 200 and anexar.json()["nfPendente"] is False
+
+    params = {"modo": "mensal", "inicio": "2026-07-01", "fim": "2026-07-31"}
+    corpo = cliente.get("/api/v1/prestacao-contas", params=params, headers=tesouraria).json()
+    assert corpo["totalEntradas"] == 1000
+    assert corpo["totalSaidas"] == 550
+    assert corpo["resultado"] == 450
+    assert corpo["realizados"] == 1300
+    assert corpo["previstos"] == 200
+    assert corpo["vencidos"] == 50
+    assert {p["status"] for p in corpo["pendenciasNF"]} == {"Pago", "A pagar", "Vencido", "Aguardando NF"}
+    assert all(p["nfPendente"] for p in corpo["pendenciasNF"])
+    assert all(p["dataISO"].startswith("2026-07") for p in corpo["pendenciasNF"])
+
+    agosto = cliente.get(
+        "/api/v1/prestacao-contas",
+        params={"modo": "mensal", "inicio": "2026-08-01", "fim": "2026-08-31"},
+        headers=tesouraria,
+    )
+    assert agosto.status_code == 200, agosto.text
+    assert agosto.json()["totalEntradas"] == 120
+    assert agosto.json()["totalSaidas"] == 0
+    assert agosto.json()["resultado"] == 120
+    assert agosto.json()["pendenciasNF"] == []
+
+
+def test_prestacao_mensal_exige_periodo_completo_e_legado_permanece(cliente, cenario, administracao):
+    sem_periodo = cliente.get("/api/v1/prestacao-contas", params={"modo": "mensal"}, headers=administracao)
+    assert sem_periodo.status_code == 422
+    parcial = cliente.get(
+        "/api/v1/prestacao-contas", params={"modo": "mensal", "inicio": "2026-07-02", "fim": "2026-07-31"}, headers=administracao
+    )
+    assert parcial.status_code == 422
+    legado = cliente.get("/api/v1/prestacao-contas", headers=administracao)
+    assert legado.status_code == 200
+    assert "pendenciasNF" not in legado.json()
+
+
 def test_projetos_com_totais(cliente, cenario):
     semear(cliente, cenario)
     projetos = cliente.get("/api/v1/projetos", headers=cenario["h"]).json()
