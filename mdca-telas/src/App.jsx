@@ -19,12 +19,17 @@ import { OrcamentoScreen, AlertaExcessoOrcamento } from "./features/financeiro/O
 import { PatrimonioScreen } from "./features/financeiro/PatrimonioScreen.jsx";
 import { DoacoesScreen } from "./features/financeiro/DoacoesScreen.jsx";
 import { TransparenciaPublica } from "./features/financeiro/TransparenciaPublica.jsx";
-import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
+import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, ROTULO_DAS_ABAS, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
 import { eventosAniversario, chaveFiltro, VISTO_KEY, vistoInicial, FILTROS_KEY, filtrosIniciais } from "./features/calendario/modelo.js";
 import { ConfiguracoesScreen } from "./features/configuracoes/ConfiguracoesScreen.jsx";
 import { prepararFotoPerfil } from "./features/configuracoes/foto.js";
+import { PerfilScreen } from "./features/perfil/PerfilScreen.jsx";
+import { fotosIniciais, FOTOS_KEY, chaveDe, fotosDaPessoa } from "./features/fotos/modelo.js";
+import { chamadasIniciais, CHAMADAS_KEY, montarChamada } from "./features/chamada/modelo.js";
+import { lerLocal, gravarLocal } from "./lib/armazenamentoLocal.js";
+import { FICHAS } from "./features/psicologia/fichas.js";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
 import { menuDaConta, SEM_PORTAL } from "./lib/portais.js";
 import {
@@ -35,6 +40,7 @@ import {
    TEMA (claro / escuro) — a escolha fica salva no navegador
 ==================================================================*/
 const TEMA_KEY = "mdca-tema";
+const ANIVERSARIO_KEY = "mdca-aniversario-no-calendario";
 function temaInicial() {
   try {
     const salvo = localStorage.getItem(TEMA_KEY);
@@ -145,6 +151,16 @@ export default function App() {
   const [capas, setCapas] = useState({});
 
   const [projetoAberto, setProjetoAberto] = useState(null);
+  // Aba aberta no detalhe do projeto (vai para o caminho do topo). Guarda de qual projeto é: ao abrir outro, volta a "lancamentos".
+  const [abaEscolhida, setAbaEscolhida] = useState({ projetoId: null, aba: "lancamentos" });
+  const abaProjeto = abaEscolhida.projetoId === projetoAberto?.id ? abaEscolhida.aba : "lancamentos";
+  const setAbaProjeto = (aba) => setAbaEscolhida({ projetoId: projetoAberto?.id ?? null, aba });
+  const [perfilAberto, setPerfilAberto] = useState(null); // { tipo: "crianca" | "pessoa", id }
+  // Fotos e chamadas: só neste navegador (o backend ainda não guarda arquivos nem chamadas).
+  const [fotos, setFotos] = useState(fotosIniciais);
+  const [chamadas, setChamadas] = useState(chamadasIniciais);
+  // Quem pediu para o aniversário aparecer no calendário geral. Começa vazio: ninguém aparece sem pedir.
+  const [aniversariosNoCalendario, setAniversariosNoCalendario] = useState(() => { const l = lerLocal(ANIVERSARIO_KEY, []); return Array.isArray(l) ? l : []; });
   const [fichaProjeto, setFichaProjeto] = useState(null); // projeto da ficha de evolução em edição
   const [lancamentoAberto, setLancamentoAberto] = useState(null);
   const [orcamentoPendente, setOrcamentoPendente] = useState(null);
@@ -333,7 +349,7 @@ export default function App() {
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       setCadastrosFinanceiros(false);
     }
-    setPortal(p); setSection(s); setProjetoAberto(null); setFichaProjeto(null); setShowConfig(false);
+    setPortal(p); setSection(s); setProjetoAberto(null); setPerfilAberto(null); setFichaProjeto(null); setShowConfig(false);
   }, [cadastrosFinanceiros]);
 
   /* ---- fichas ---- */
@@ -576,6 +592,46 @@ export default function App() {
     showToast("Foto de perfil removida.");
   }
 
+  /* ---- fotos de pessoas e crianças, galeria dos projetos e chamadas: só neste navegador ---- */
+  const fotoDe = (tipo, id) => fotos.perfis[chaveDe(tipo, id)] || (tipo === "pessoa" && usuario && id === usuario.id ? usuario.foto : undefined);
+  function guardarFotos(proximas, aviso) {
+    if (!gravarLocal(FOTOS_KEY, proximas)) { showToast("Não coube no navegador. Remova fotos antigas e tente de novo."); return false; }
+    setFotos(proximas);
+    if (aviso) showToast(aviso);
+    return true;
+  }
+  async function trocarFotoDoPerfil(tipo, id, arquivo) {
+    if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
+    if (arquivo.size > 5 * 1024 * 1024) { showToast("A foto deve ter no máximo 5 MB."); return; }
+    try {
+      const src = await prepararFotoPerfil(arquivo);
+      guardarFotos({ ...fotos, perfis: { ...fotos.perfis, [chaveDe(tipo, id)]: src } }, "Foto atualizada.");
+    } catch { showToast("Não foi possível ler a imagem."); }
+  }
+  function removerFotoDoPerfil(tipo, id) {
+    const { [chaveDe(tipo, id)]: _removida, ...resto } = fotos.perfis;
+    guardarFotos({ ...fotos, perfis: resto }, "Foto removida.");
+    if (tipo === "pessoa" && usuario && id === usuario.id) setUsuario((u) => ({ ...u, foto: undefined }));
+  }
+  function adicionarFotosAoProjeto(projeto, itens) {
+    const novas = itens.map((f, i) => ({ ...f, id: `f${Date.now()}-${i}`, projetoId: projeto.id, autor: usuario.nome }));
+    return guardarFotos({ ...fotos, galeria: [...novas, ...fotos.galeria] }, novas.length > 1 ? `${novas.length} fotos adicionadas.` : "Foto adicionada.");
+  }
+  const removerFotoDoProjeto = (id) => guardarFotos({ ...fotos, galeria: fotos.galeria.filter((f) => f.id !== id) }, "Foto removida.");
+  function finalizarChamada(projeto, criancasDoProjeto, presentesIds) {
+    const nova = montarChamada({ projeto, criancas: criancasDoProjeto, presentesIds, feitaPor: usuario.nome });
+    const proximas = [nova, ...chamadas];
+    if (!gravarLocal(CHAMADAS_KEY, proximas)) { showToast("Não foi possível guardar a chamada neste navegador."); return; }
+    setChamadas(proximas);
+    showToast(`Chamada registrada: ${nova.presentes.length} presentes, ${nova.ausentes.length} ausentes.`);
+  }
+  const meuAniversarioNoCalendario = !!usuario && aniversariosNoCalendario.includes(usuario.id);
+  function alternarMeuAniversario() {
+    const proximos = meuAniversarioNoCalendario ? aniversariosNoCalendario.filter((id) => id !== usuario.id) : [...aniversariosNoCalendario, usuario.id];
+    gravarLocal(ANIVERSARIO_KEY, proximos);
+    setAniversariosNoCalendario(proximos);
+  }
+
   /* ---- capa dos projetos: só neste navegador ---- */
   function alterarCapa(projeto, arquivo) {
     const definir = (imagem) => setCapas((c) => ({ ...c, [projeto.id]: imagem }));
@@ -735,15 +791,27 @@ export default function App() {
   const menuAtual = nav[portal];
   const itemAtual = (menuAtual ?? NAV[portal]).items.find((i) => i.key === section);
   const abrirProjetoDaFicha = () => { setProjetoAberto(fichaProjeto); setFichaProjeto(null); };
+  const donoDoPerfil = perfilAberto ? (perfilAberto.tipo === "crianca" ? criancas : contas).find((x) => x.id === perfilAberto.id) : null;
   const crumbs = showConfig
     ? [{ label: "Configurações" }]
+    : donoDoPerfil
+      ? [
+          { label: nav[portal].label, onClick: () => navegar(portal, nav[portal].items[0].key) },
+          { label: itemAtual?.label || "", onClick: () => navegar(portal, section) },
+          { label: donoDoPerfil.nome },
+        ]
     : [
         { label: NAV[portal].label, onClick: menuAtual && (() => navegar(portal, menuAtual.items[0].key)) },
         { label: itemAtual?.label || "", onClick: (!secaoCadastros || podeAdministrarCategorias) ? () => navegar(portal, section) : undefined },
         ...(cadastrosFinanceiros ? [{ label: "Financeiro" }] : []),
         ...(fichaProjeto
           ? [{ label: fichaProjeto.nome, onClick: abrirProjetoDaFicha }, { label: "Nova ficha de evolução" }]
-          : projetoAberto ? [{ label: projetoAberto.nome }] : []),
+          : projetoAberto
+            ? [
+                { label: projetoAberto.nome, onClick: () => setAbaProjeto("lancamentos") },
+                { label: ROTULO_DAS_ABAS[abaProjeto] || ROTULO_DAS_ABAS.lancamentos },
+              ]
+            : []),
       ];
 
   const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
@@ -769,10 +837,11 @@ export default function App() {
     ...(podeFinanceiro ? lancamentos.map((l) => ({ id: `lc${l.id}`, data: l.dataISO, titulo: l.descricao, projetoId: l.projetoId, tipo: "lancamento" })) : []),
   ].filter((e) => idsCalendario.includes(e.projetoId));
 
+  const contasNoCalendario = contas.filter((c) => aniversariosNoCalendario.includes(c.id));
   // Bolinha vermelha no menu "Calendário": há algo marcado para hoje entre os itens que o usuário deixou visíveis
   const hojeIsoApp = isoDe(new Date());
   // Some quando o usuário abre o calendário e volta se aparecer algo novo para hoje.
-  const itensHoje = [...eventosCalendario, ...eventosAniversario(criancas, contas, [new Date().getFullYear()])]
+  const itensHoje = [...eventosCalendario, ...eventosAniversario(criancas, contasNoCalendario, [new Date().getFullYear()])]
     .filter((e) => e.data === hojeIsoApp && !calOcultos.includes(chaveFiltro(e)));
   const assinaturaHoje = itensHoje.length ? `${hojeIsoApp}#${itensHoje.map((e) => e.id).sort().join(",")}` : "";
   const eventoHoje = assinaturaHoje !== "" && calVisto[usuario.id] !== assinaturaHoje;
@@ -812,10 +881,11 @@ export default function App() {
                 notificacoes={usuario.notificacoesEmail ?? true}
                 onToggleNotificacoes={() => setUsuario((u) => ({ ...u, notificacoesEmail: !(u.notificacoesEmail ?? true) }))}
                 onTrocarSenha={trocarSenha}
+                aniversarioNoCalendario={meuAniversarioNoCalendario} onToggleAniversario={alternarMeuAniversario}
               />
             )}
             {/* ---------------- FINANCEIRO ---------------- */}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "painel" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "painel" && (
               <PainelFinanceiro
                 nome={usuario.nome}
                 demonstrativo={false}
@@ -827,28 +897,28 @@ export default function App() {
                 onAbrirLancamento={setLancamentoAberto}
               />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "lancamentos" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "lancamentos" && (
               <LancamentosScreen lancamentos={lancamentos} projetos={projetosFinanceirosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "projetos" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "projetos" && (
               <ProjetosScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "inventario" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "inventario" && (
               <InventarioScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} podeLancar={podeLancar} podeAdministrar={podeAdministrarCategorias} onToast={showToast} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "patrimonio" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "patrimonio" && (
               <PatrimonioScreen projetos={projetosFinanceirosComCapa} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "doacoes" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "doacoes" && (
               <DoacoesScreen projetos={projetosFinanceirosComCapa} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "transparencia" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "transparencia" && (
               <TransparenciaPublica podeAdministrar={podeAdministrarCategorias} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "orcamento" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "orcamento" && (
               <OrcamentoScreen projetos={projetosFinanceirosComCapa} podeEditar={podeLancar} onToast={showToast} />
             )}
-            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "prestacao" && (
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "prestacao" && (
               <PrestacaoContasScreen
                 lancamentos={lancamentos} permitido={podePrestacao && prestacao.estado !== "sem_acesso"} onToast={showToast}
                 relatorio={prestacao.relatorio || { itens: [] }}
@@ -865,7 +935,7 @@ export default function App() {
               <AuditoriaScreen key={usuario.id} permitido={usuario.financeiro?.administrar === true} />
             )}
             {/* ---------------- ADMINISTRATIVO ---------------- */}
-            {!showConfig && !fichaProjeto && !projetoAberto && secaoCadastros && (
+            {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && secaoCadastros && (
               cadastrosFinanceiros || !podeAdministrarCategorias ? (
                 <CategoriasScreen key={usuario.id} permitido={podeAdministrarCategorias && erroOpcoesCategoria?.status !== 403} onGravar={gravarCategoria} />
               ) : (
@@ -875,68 +945,68 @@ export default function App() {
                 </div>
               )
             )}
-            {!showConfig && !fichaProjeto && !projetoAberto && portal === "administrativo" && section === "acessos-financeiros" && (
+            {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && portal === "administrativo" && section === "acessos-financeiros" && (
               <AcessosFinanceirosScreen key={usuario.id} contas={contas} usuarioId={usuario.id} permitido={podeAdministrarCategorias} />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "painel" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "painel" && (
               <PainelAdm nome={usuario.nome} projetos={gestao ? projetosComCapa : projetosDoUsuario} onAbrirProjeto={setProjetoAberto} onNovoProjeto={gestao ? () => setModal({ tipo: "projeto" }) : undefined} onAlterarCapa={gestao ? alterarCapa : undefined} />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "pessoas" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "pessoas" && (
               <PessoasScreen
-                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast} fotoDe={fotoDe} onAbrir={(p) => setPerfilAberto({ tipo: "pessoa", id: p.id })}
                 onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("educador") }) : undefined}
                 onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "funcionarios" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "funcionarios" && (
               <EquipeScreen
                 titulo="Funcionários" perfis={["financeiro", "administrativo"]} mostrarPerfil botao="Cadastrar funcionário"
-                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast} fotoDe={fotoDe} onAbrir={(p) => setPerfilAberto({ tipo: "pessoa", id: p.id })}
                 onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("educador") }) : undefined}
                 onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "psicologos" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "psicologos" && (
               <EquipeScreen
                 titulo="Psicólogos" perfis={["psicologo"]} botao="Cadastrar psicólogo"
-                pessoas={contas} projetos={projetosComCapa} onToast={showToast}
+                pessoas={contas} projetos={projetosComCapa} onToast={showToast} fotoDe={fotoDe} onAbrir={(p) => setPerfilAberto({ tipo: "pessoa", id: p.id })}
                 onNova={perm.administrar ? () => setModal({ tipo: "pessoa", payload: novaPessoa("psicologo") }) : undefined}
                 onEditar={perm.administrar ? (p) => setModal({ tipo: "pessoa", payload: p }) : undefined}
                 onExcluir={(p) => setConfirm({ tipo: "pessoa", alvo: p })}
               />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "criancas" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "criancas" && (
               <CriancasScreen
-                criancas={criancas} projetos={projetosComCapa} onToast={showToast}
+                criancas={criancas} projetos={projetosComCapa} onToast={showToast} fotoDe={fotoDe} onAbrir={perm.verCriancas ? (c) => setPerfilAberto({ tipo: "crianca", id: c.id }) : undefined}
                 onNova={gestao ? () => setModal({ tipo: "crianca" }) : undefined}
                 onEditar={gestao ? (c) => setModal({ tipo: "crianca", payload: c }) : undefined}
               />
             )}
-            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && section === "solicitacoes" && (
+            {!showConfig && !fichaProjeto && portal === "administrativo" && !projetoAberto && !donoDoPerfil && section === "solicitacoes" && (
               <SolicitacoesScreen solicitacoes={solicitacoes} onAprovar={aprovarSolicitacao} onRecusar={recusarSolicitacao} onToast={showToast} />
             )}
 
             {/* ---------------- PSICOLOGIA ---------------- */}
-            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "atendimentos" && (
+            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "atendimentos" && (
               <AtendimentosScreen atendimentos={atendimentos} projetos={projetosComCapa} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
             )}
-            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "meusprojetos" && (
+            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "meusprojetos" && (
               <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
             )}
-            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && section === "acesso" && (
+            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "acesso" && (
               <SolicitarAcessoScreen usuario={usuario} solicitacoes={solicitacoes} onSolicitar={solicitarAcesso} />
             )}
 
             {/* ---------------- CALENDÁRIO E FICHAS ---------------- */}
-            {!showConfig && !fichaProjeto && !projetoAberto && section === "calendario" && (
+            {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && section === "calendario" && (
               <>
               <MarcarCalendarioVisto assinatura={assinaturaHoje} onVisto={marcarCalendarioVisto} />
-              <CalendarioScreen eventos={eventosCalendario} projetos={projetosCalendario} criancas={criancas} pessoas={contas} ocultos={calOcultos} onMudarOcultos={mudarCalOcultos} onNovo={perm.verCriancas ? () => setModal({ tipo: "evento" }) : undefined} />
+              <CalendarioScreen eventos={eventosCalendario} projetos={projetosCalendario} criancas={criancas} pessoas={contasNoCalendario} ocultos={calOcultos} onMudarOcultos={mudarCalOcultos} onNovo={perm.verCriancas ? () => setModal({ tipo: "evento" }) : undefined} />
               </>
             )}
-            {!showConfig && !fichaProjeto && !projetoAberto && section === "fichas" && (
+            {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && section === "fichas" && (
               <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
             )}
 
@@ -950,10 +1020,31 @@ export default function App() {
               />
             )}
 
+            {/* ---------------- PERFIL DE CRIANÇA / FUNCIONÁRIO ---------------- */}
+            {!showConfig && !fichaProjeto && !projetoAberto && donoDoPerfil && (() => {
+              const { tipo, id } = perfilAberto;
+              const alvoDe = (f) => FICHAS.find((m) => m.key === f.modelo)?.alvo;
+              const doDono = fichasPreenchidas.filter((f) => f.modelo !== "evolucao" && alvoDe(f) === tipo && (f.alvos || []).includes(id));
+              const projetosDoDono = tipo === "crianca"
+                ? projetos.filter((p) => p.id === donoDoPerfil.projetoId)
+                : projetos.filter((p) => (donoDoPerfil.projetos || []).includes(p.id));
+              const podeTrocarFoto = tipo === "crianca" ? gestao : perm.administrar || id === usuario.id;
+              const podeEditar = tipo === "crianca" ? gestao : perm.administrar;
+              return (
+                <PerfilScreen
+                  tipo={tipo} dono={donoDoPerfil} projetosDoDono={projetosDoDono} fichas={doDono}
+                  fotos={fotosDaPessoa(fotos.galeria, tipo, id)} foto={fotoDe(tipo, id)}
+                  podeTrocarFoto={podeTrocarFoto} onTrocarFoto={(arq) => trocarFotoDoPerfil(tipo, id, arq)} onRemoverFoto={() => removerFotoDoPerfil(tipo, id)}
+                  onEditar={podeEditar ? () => setModal({ tipo: tipo === "crianca" ? "crianca" : "pessoa", payload: donoDoPerfil }) : undefined}
+                  onVoltar={() => setPerfilAberto(null)} voltarRotulo={`Voltar para ${itemAtual?.label?.toLowerCase() || "a lista"}`}
+                />
+              );
+            })()}
+
             {/* ---------------- DETALHE DE PROJETO ---------------- */}
             {!showConfig && !fichaProjeto && projetoAbertoComCapa && (
               <ProjetoDetalhe
-                projeto={projetoAbertoComCapa}
+                projeto={projetoAbertoComCapa} aba={abaProjeto} onMudarAba={setAbaProjeto}
                 lancamentos={podeFinanceiro ? lancamentos : []}
                 contasFinanceiras={contasFinanceiras}
                 pessoas={contas} atendimentos={atendimentos}
@@ -968,6 +1059,11 @@ export default function App() {
                 onAbrirLancamento={setLancamentoAberto}
                 onNovoLancamento={podeLancar ? (p) => setModal({ tipo: "lancamento", payload: p }) : undefined}
                 onNovaFicha={portal === "administrativo" && perm.preencherFichas ? setFichaProjeto : undefined}
+                galeria={fotos.galeria.filter((f) => f.projetoId === projetoAberto.id)} fotoDe={fotoDe}
+                podeFotos={perm.verCriancas} podeRemoverFoto={(f) => gestao || f.autor === usuario.nome}
+                onAdicionarFotos={adicionarFotosAoProjeto} onRemoverFoto={removerFotoDoProjeto}
+                chamadas={chamadas.filter((c) => c.projetoId === projetoAberto.id)}
+                onFazerChamada={perm.verCriancas ? finalizarChamada : undefined}
                 onConfigurar={gestao ? (p) => setModal({ tipo: "configProjeto", payload: p }) : undefined}
                 onToast={showToast}
                 podeLancar={podeLancar}

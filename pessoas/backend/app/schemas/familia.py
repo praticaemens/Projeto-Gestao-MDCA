@@ -1,0 +1,167 @@
+"""Schemas de familia e responsavel e a ficha da crianca (spec 004).
+
+Os limites espelham os CHECK e tamanhos da migration 0008. O banco continua
+sendo a ultima linha; isto so devolve 422 legivel em vez de IntegrityError.
+
+Texto chega aparado: "  Ana " vira "Ana", e campo opcional mandado como
+string vazia vira `null` — senao `telefone: ""` contaria como forma de
+contato e passaria pelo CHECK do banco sem contato nenhum.
+"""
+
+import re
+from datetime import date, datetime
+
+from pydantic import Field, field_validator, model_validator
+
+from app.schemas.comum import (
+    EntradaDaApi,
+    ModeloDaApi,
+    aparar,
+    aparar_opcional,
+    sem_nulos,
+)
+from app.schemas.matricula import MatriculaComContexto
+
+# Digitos, espaco e a pontuacao usual de telefone. Entre 8 (fixo sem DDD) e
+# 15 digitos (maximo do E.164).
+_CARACTERES_DE_TELEFONE = re.compile(r"^[0-9+() .-]+$")
+
+
+def _telefone(valor: object) -> object:
+    valor = aparar_opcional(valor)
+    if not isinstance(valor, str):
+        return valor
+    digitos = sum(c.isdigit() for c in valor)
+    if not _CARACTERES_DE_TELEFONE.match(valor) or not 8 <= digitos <= 15:
+        raise ValueError("Telefone invalido.")
+    return valor
+
+
+# ------------------------------------------------------------------ familia
+class FamiliaNaLista(ModeloDaApi):
+    id: int
+    nome_referencia: str
+    endereco: str | None
+    criado_em: datetime
+
+
+class CriacaoDeFamilia(EntradaDaApi):
+    """US-12. Endereco opcional e em texto livre — pergunta em aberto #2."""
+
+    nome_referencia: str = Field(min_length=1, max_length=200)
+    endereco: str | None = Field(default=None, max_length=300)
+
+    _nome = field_validator("nome_referencia", mode="before")(aparar)
+    _endereco = field_validator("endereco", mode="before")(aparar_opcional)
+
+
+class AtualizacaoDeFamilia(EntradaDaApi):
+    nome_referencia: str | None = Field(default=None, min_length=1, max_length=200)
+    endereco: str | None = Field(default=None, max_length=300)
+
+    _nome = field_validator("nome_referencia", mode="before")(aparar)
+    _endereco = field_validator("endereco", mode="before")(aparar_opcional)
+
+    @model_validator(mode="after")
+    def _parcial(self) -> "AtualizacaoDeFamilia":
+        sem_nulos(self, "nome_referencia")
+        return self
+
+
+# -------------------------------------------------------------- responsavel
+class ResponsavelNaLista(ModeloDaApi):
+    id: int
+    familia_id: int
+    nome: str
+    parentesco: str
+    telefone: str | None
+    email: str | None
+    ativo: bool
+    desativado_em: date | None
+    motivo_desativacao: str | None
+
+
+class CriacaoDeResponsavel(EntradaDaApi):
+    """US-12: nome, parentesco e pelo menos uma forma de contato. O e-mail e
+    normalizado no servico, com a mesma regra de `usuario.email`."""
+
+    nome: str = Field(min_length=1, max_length=200)
+    # Texto livre ate a MDCA responder a pergunta em aberto #3.
+    parentesco: str = Field(min_length=1, max_length=50)
+    telefone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=320)
+
+    _textos = field_validator("nome", "parentesco", mode="before")(aparar)
+    _email = field_validator("email", mode="before")(aparar_opcional)
+    _fone = field_validator("telefone", mode="before")(_telefone)
+
+    @model_validator(mode="after")
+    def _contato(self) -> "CriacaoDeResponsavel":
+        if self.telefone is None and self.email is None:
+            raise ValueError("Informe telefone ou e-mail do responsavel.")
+        return self
+
+
+class _CamposDeSituacao(EntradaDaApi):
+    """US-15/RN07: `ativo: false` exige `desativadoEm` (data do FATO, nao do
+    registro) e `motivoDesativacao`; `ativo: true` reativa e limpa os dois.
+    A coerencia final (com o que ja esta gravado) e conferida no servico."""
+
+    ativo: bool | None = None
+    desativado_em: date | None = None
+    motivo_desativacao: str | None = Field(default=None, max_length=500)
+
+    _motivo = field_validator("motivo_desativacao", mode="before")(aparar_opcional)
+
+
+class AtualizacaoDeResponsavel(_CamposDeSituacao):
+    nome: str | None = Field(default=None, min_length=1, max_length=200)
+    parentesco: str | None = Field(default=None, min_length=1, max_length=50)
+    telefone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=320)
+
+    _textos = field_validator("nome", "parentesco", mode="before")(aparar)
+    _email = field_validator("email", mode="before")(aparar_opcional)
+    _fone = field_validator("telefone", mode="before")(_telefone)
+
+    @model_validator(mode="after")
+    def _parcial(self) -> "AtualizacaoDeResponsavel":
+        sem_nulos(self, "nome", "parentesco", "ativo")
+        return self
+
+
+# ----------------------------------------------------------------- detalhes
+class CriancaDaFamilia(ModeloDaApi):
+    """A crianca das telas (spec 016) vista dentro da familia."""
+
+    id: int
+    nome: str
+    nascimento: date
+    projeto_id: int | None
+    ativo: bool
+
+
+class DetalheDeFamilia(FamiliaNaLista):
+    """Responsaveis ativos e inativos (a tela precisa achar o inativo para
+    reativa-lo) e criancas ativas e inativas — irmaos aparecem juntos."""
+
+    responsaveis: list[ResponsavelNaLista]
+    criancas: list[CriancaDaFamilia]
+
+
+class DetalheDeCrianca(ModeloDaApi):
+    """US-13: dados da crianca, da familia e dos responsaveis ATIVOS e as
+    matriculas atuais e passadas em todos os projetos (spec 005)."""
+
+    id: int
+    nome: str
+    nascimento: date
+    responsavel: str
+    projeto_id: int | None
+    familia_id: int | None
+    ativo: bool
+    desativada_em: datetime | None
+    motivo_desativacao: str | None
+    familia: FamiliaNaLista | None
+    responsaveis: list[ResponsavelNaLista]
+    matriculas: list[MatriculaComContexto] = []

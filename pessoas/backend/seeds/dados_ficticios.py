@@ -33,14 +33,16 @@ Decisoes que valem a leitura:
   seria barulho no ambiente dos dois times. As duas travas valem para quem
   escreve: `--conferir` so faz `SELECT count(*)` e roda em qualquer banco.
 
-Quando as tabelas de crianca, familia, matricula e presenca existirem, os
-dados delas entram aqui tambem — mesmo arquivo, mesmas regras.
+Familias, responsaveis e criancas (spec 004), fila de espera (003),
+matriculas (005) e educadores, sessoes e chamadas (006) entram aqui, todos
+pelo servico — mesmas regras e mesma auditoria da tela. `--desativar` nao mexe em crianca: desativar exige
+data e motivo do fato (RN07), e "limpar o ambiente" nao e um fato.
 """
 
 import argparse
 import secrets
 import sys
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -267,6 +269,284 @@ def _semear_dias(
         )
 
 
+def _situacao(ativo: bool, data: str | None, motivo: str | None) -> dict:
+    if ativo:
+        return {"ativo": True}
+    return {
+        "ativo": False,
+        "desativado_em": date.fromisoformat(data),
+        "motivo_desativacao": motivo,
+    }
+
+
+def _semear_criancas(db: Session, autor_id: int | None, relato: dict[str, int]) -> None:
+    """Familias, responsaveis e criancas (spec 004). Tudo pelo servico, e nao
+    por INSERT direto: as regras (contato obrigatorio, situacao coerente,
+    duplicidade) e a auditoria valem para o seed como para a tela.
+
+    Procura antes de inserir — familia pelo nome de referencia, responsavel
+    pelo nome dentro da familia, crianca por nome + nascimento dentro da
+    familia — e declara a situacao: se o catalogo diz inativo e o banco diz
+    ativo (ou o contrario), corrige pelo servico, que audita.
+
+    A crianca e a das telas (spec 016), ligada a familia pela `familia_id`
+    (spec 004, migration 0011)."""
+    from app.services import familias as criancas
+    from app.services.auditoria import registrar_mudanca
+
+    familias: dict[str, int] = {}
+    for nome_referencia, endereco in dados.FAMILIAS:
+        existente = db.scalar(
+            select(_Familia.id).where(_Familia.nome_referencia == nome_referencia)
+        )
+        if existente is None:
+            existente = criancas.criar_familia(
+                db, autor_id=autor_id, nome_referencia=nome_referencia, endereco=endereco
+            ).id
+            relato["familias_criadas"] += 1
+        familias[nome_referencia] = existente
+
+    for familia, nome, parentesco, telefone, conta, ativo, data, motivo in dados.RESPONSAVEIS:
+        familia_id = familias[familia]
+        responsavel = db.scalar(
+            select(_Responsavel).where(
+                _Responsavel.familia_id == familia_id, _Responsavel.nome == nome
+            )
+        )
+        if responsavel is None:
+            responsavel = criancas.criar_responsavel(
+                db,
+                autor_id=autor_id,
+                familia_id=familia_id,
+                nome=nome,
+                parentesco=parentesco,
+                telefone=telefone,
+                email=f"{conta}@{dados.DOMINIO}" if conta else None,
+            )
+            relato["responsaveis_criados"] += 1
+        if responsavel.ativo != ativo:
+            criancas.atualizar_responsavel(
+                db,
+                autor_id=autor_id,
+                responsavel_id=responsavel.id,
+                mudancas=_situacao(ativo, data, motivo),
+            )
+            relato["responsaveis_desativados" if not ativo else "responsaveis_reativados"] += 1
+
+    for familia, nome, nascimento, ativo, data, motivo in dados.CRIANCAS:
+        familia_id = familias[familia]
+        data_nascimento = date.fromisoformat(nascimento)
+        crianca = db.scalar(
+            select(_Crianca).where(
+                _Crianca.familia_id == familia_id,
+                _Crianca.nome == nome,
+                _Crianca.nascimento == data_nascimento,
+            )
+        )
+        if crianca is None:
+            # Confirmado de proposito: o par de possiveis duplicados do
+            # catalogo e intencional, e a auditoria registra que foi visto.
+            crianca = criancas.criar_crianca_da_familia(
+                db,
+                autor_id=autor_id,
+                familia_id=familia_id,
+                nome=nome,
+                nascimento=data_nascimento,
+                confirmar_duplicidade=True,
+            )
+            relato["criancas_criadas"] += 1
+        if crianca.ativo != ativo:
+            # Mesmo efeito do PATCH das telas (services/criancas.py::editar),
+            # com a data do fato do catalogo. O seed roda antes das
+            # matriculas: crianca desativada aqui nao tem matricula a encerrar.
+            antes = {"ativo": crianca.ativo, "motivo_desativacao": crianca.motivo_desativacao}
+            crianca.ativo = ativo
+            crianca.desativada_em = (
+                None if ativo else datetime.combine(date.fromisoformat(data), time(), tzinfo=UTC)
+            )
+            crianca.motivo_desativacao = None if ativo else motivo
+            db.flush()
+            registrar_mudanca(
+                db,
+                autor_id,
+                "reativar" if ativo else "desativar",
+                "crianca",
+                crianca.id,
+                antes=antes,
+                depois={"ativo": ativo, "motivo_desativacao": crianca.motivo_desativacao},
+            )
+            relato["criancas_desativadas" if not ativo else "criancas_reativadas"] += 1
+
+
+def _semear_fila(db: Session, autor_id: int | None, relato: dict[str, int]) -> None:
+    """Fila de espera (spec 003), pelo servico. Procura pelo nome; a
+    situacao final (encerrado/admitido) so e aplicada a quem ainda aguarda."""
+    from app.services import fila
+
+    projetos = {nome: ident for ident, nome in db.execute(select(_Projeto.id, _Projeto.nome))}
+    familias = {
+        nome: ident
+        for ident, nome in db.execute(select(_Familia.id, _Familia.nome_referencia))
+    }
+    for nome, contato, projeto, entrou_em, aprovacao, situacao in dados.FILA:
+        candidato = db.scalar(select(_FilaEspera).where(_FilaEspera.nome == nome))
+        if candidato is None:
+            candidato = fila.criar_candidato(
+                db,
+                autor_id=autor_id,
+                nome=nome,
+                contato_responsavel=contato,
+                projeto_interesse_id=projetos.get(projeto) if projeto else None,
+                entrou_em=date.fromisoformat(entrou_em),
+                aprovacao_externa=aprovacao,
+            )
+            relato["candidatos_criados"] += 1
+        if candidato.status != "aguardando" or situacao == "aguardando":
+            continue
+        tipo, *partes = situacao.split(":", 2)
+        if tipo == "encerrado":
+            fila.encerrar(
+                db,
+                autor_id=autor_id,
+                candidato_id=candidato.id,
+                encerrado_em=date.fromisoformat(partes[0]),
+                motivo=partes[1],
+            )
+        else:
+            fila.promover(
+                db,
+                autor_id=autor_id,
+                candidato_id=candidato.id,
+                familia_id=familias[partes[0]],
+                data_nascimento=date.fromisoformat(partes[1]),
+                confirmar_duplicidade=True,
+            )
+        relato["candidatos_movidos"] += 1
+
+
+def _ciclo_por_nome(db: Session) -> dict[tuple[str, int], int]:
+    return {
+        (nome, ano): ident
+        for ident, nome, ano in db.execute(
+            select(_Ciclo.id, _Projeto.nome, _Ciclo.ano).join(
+                _Projeto, _Projeto.id == _Ciclo.projeto_id
+            )
+        )
+    }
+
+
+def _semear_matriculas(db: Session, autor_id: int | None, relato: dict[str, int]) -> None:
+    """Matriculas e a transferencia do catalogo (spec 005), pelo servico —
+    vagas, pendencia externa e auditoria valem aqui tambem. Uma crianca que
+    ja teve matricula naquele ciclo (ativa ou nao) nao ganha outra."""
+    from app.services import matriculas
+
+    ciclos = _ciclo_por_nome(db)
+    criancas = {nome: ident for ident, nome in db.execute(select(_Crianca.id, _Crianca.nome))}
+
+    def _existente(crianca_id: int, ciclo_id: int):
+        return db.scalar(
+            select(_Matricula).where(
+                _Matricula.crianca_id == crianca_id, _Matricula.ciclo_id == ciclo_id
+            )
+        )
+
+    for crianca, projeto, ano, entrada in dados.MATRICULAS:
+        crianca_id, ciclo_id = criancas[crianca], ciclos[(projeto, ano)]
+        if _existente(crianca_id, ciclo_id) is not None:
+            continue
+        matriculas.matricular(
+            db,
+            autor_id=autor_id,
+            crianca_id=crianca_id,
+            ciclo_id=ciclo_id,
+            data_entrada=date.fromisoformat(entrada),
+            confirmar_sem_vaga=True,
+        )
+        relato["matriculas_criadas"] += 1
+
+    for crianca, origem, ano_o, destino, ano_d, data, motivo in dados.TRANSFERENCIAS:
+        crianca_id = criancas[crianca]
+        atual = _existente(crianca_id, ciclos[(origem, ano_o)])
+        if atual is None or atual.status != "ativa":
+            continue
+        matriculas.transferir(
+            db,
+            autor_id=autor_id,
+            matricula_id=atual.id,
+            ciclo_destino_id=ciclos[(destino, ano_d)],
+            data=date.fromisoformat(data),
+            motivo=motivo,
+            confirmar_sem_vaga=True,
+        )
+        relato["transferencias"] += 1
+
+
+def _status_ficticio(sessao_n: int, matricula_n: int, faltoso: bool, finais: bool) -> str:
+    """Padrao fixo, sem sorteio: ~10% de falta e ~5% de justificada. Os
+    faltosos do catalogo faltam nas ultimas sessoes (destaque da US-24)."""
+    if faltoso and finais:
+        return "falta"
+    marca = (sessao_n * 7 + matricula_n * 3) % 20
+    if marca in (0, 1):
+        return "falta"
+    if marca == 2:
+        return "falta_justificada"
+    return "presente"
+
+
+def _semear_frequencia(db: Session, autor_id: int | None, relato: dict[str, int]) -> None:
+    """Educadores, sessoes e chamadas (spec 006), pelo servico. So lanca
+    chamada em sessao passada e ainda sem chamada — rodar de novo nao mexe
+    no que ja existe."""
+    from app.services import frequencia
+
+    ciclos = _ciclo_por_nome(db)
+    contas: dict[str, int] = {}
+    por_ciclo: dict[int, list[int]] = {}
+    for projeto, ano, conta in dados.EDUCADORES_DOS_CICLOS:
+        usuario_id = db.scalar(
+            select(_Usuario.id).where(_Usuario.email == f"{conta}@{dados.DOMINIO}")
+        )
+        contas[conta] = usuario_id
+        por_ciclo.setdefault(ciclos[(projeto, ano)], []).append(usuario_id)
+    for ciclo_id, usuario_ids in por_ciclo.items():
+        _, mudou = frequencia.definir_educadores(
+            db, autor_id=autor_id, ciclo_id=ciclo_id, usuario_ids=usuario_ids
+        )
+        relato["ciclos_com_educador"] += int(mudou)
+
+    hoje = date.today()
+    for projeto, ano in dados.CICLOS_COM_CHAMADA:
+        ciclo_id = ciclos[(projeto, ano)]
+        relato["sessoes_criadas"] += frequencia.gerar_sessoes(
+            db, autor_id=autor_id, ciclo_id=ciclo_id
+        )
+        sessoes = [
+            s for s in frequencia.listar_sessoes(db, ciclo_id, ate=hoje, status="prevista")
+        ]
+        feitas = frequencia.sessoes_com_chamada(db, [s.id for s in sessoes])
+        lancador = (por_ciclo.get(ciclo_id) or [autor_id])[0]
+        for n, sessao in enumerate(sessoes):
+            if sessao.id in feitas:
+                continue
+            _, linhas = frequencia.chamada(db, sessao.id)
+            if not linhas:
+                continue
+            finais = n >= len(sessoes) - 3
+            registros = [
+                (
+                    linha.matricula_id,
+                    _status_ficticio(n, j, linha.nome in dados.FALTOSOS, finais),
+                )
+                for j, linha in enumerate(linhas)
+            ]
+            frequencia.registrar_chamada(
+                db, autor_id=lancador, sessao_id=sessao.id, registros=registros, hoje=hoje
+            )
+            relato["chamadas_lancadas"] += 1
+
+
 # ------------------------------------------------------------------ modos
 def _conferir(db: Session) -> None:
     from app.models.log_auditoria import LogAuditoria
@@ -283,6 +563,17 @@ def _conferir(db: Session) -> None:
         ("  ...em execucao", select(func.count()).select_from(_Ciclo).where(
             _Ciclo.status == "em_execucao")),
         ("dias de atividade", select(func.count()).select_from(_DiaAtividade)),
+        ("familias", select(func.count()).select_from(_Familia)),
+        ("responsaveis", select(func.count()).select_from(_Responsavel)),
+        ("criancas", select(func.count()).select_from(_Crianca)),
+        ("  ...ativas", select(func.count()).select_from(_Crianca).where(
+            _Crianca.ativo.is_(True))),
+        ("candidatos na fila", select(func.count()).select_from(_FilaEspera)),
+        ("matriculas", select(func.count()).select_from(_Matricula)),
+        ("  ...ativas", select(func.count()).select_from(_Matricula).where(
+            _Matricula.status == "ativa")),
+        ("sessoes", select(func.count()).select_from(_Sessao)),
+        ("presencas lancadas", select(func.count()).select_from(_Presenca)),
         ("entradas de auditoria", select(func.count()).select_from(LogAuditoria)),
     )
     for rotulo, consulta in linhas:
@@ -371,7 +662,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.core.db import SessionLocal
     from app.core.security import EmailInvalido, SenhaInvalida
-    from app.services import usuarios
+    from app.services import familias as criancas
+    from app.services import fila, frequencia, matriculas, usuarios
 
     print(f"Banco: {_hosp(settings.database_url)}  (ENVIRONMENT={settings.environment})")
 
@@ -387,6 +679,11 @@ def main(argv: list[str] | None = None) -> int:
                 "projetos_criados", "projetos_existentes", "projetos_desativados",
                 "projetos_reativados", "ciclos_criados", "ciclos_existentes",
                 "dias_criados", "dias_existentes", "admin_mantido",
+                "familias_criadas", "responsaveis_criados", "responsaveis_desativados",
+                "responsaveis_reativados", "criancas_criadas", "criancas_desativadas",
+                "criancas_reativadas", "candidatos_criados", "candidatos_movidos",
+                "matriculas_criadas", "transferencias", "ciclos_com_educador",
+                "sessoes_criadas", "chamadas_lancadas",
             ),
             0,
         )
@@ -404,12 +701,20 @@ def main(argv: list[str] | None = None) -> int:
                 projetos = _semear_projetos(db, admin_id, relato)
                 ciclos = _semear_ciclos(db, projetos, admin_id, relato)
                 _semear_dias(db, ciclos, admin_id, relato)
+                _semear_criancas(db, admin_id, relato)
+                _semear_fila(db, admin_id, relato)
+                _semear_matriculas(db, admin_id, relato)
+                _semear_frequencia(db, admin_id, relato)
             db.commit()
         except (
             SenhaInvalida,
             EmailInvalido,
             usuarios.ErroUsuario,
             usuarios.OperacaoConcorrente,
+            criancas.ErroDeCadastro,
+            fila.ErroDaFila,
+            matriculas.ErroDeMatricula,
+            frequencia.ErroDeFrequencia,
         ) as erro:
             db.rollback()
             print(f"Nada foi gravado: {erro}", file=sys.stderr)
@@ -444,15 +749,24 @@ def _carregar_modelos() -> None:
     """Importa os models depois das checagens de ambiente — importar
     `app.core.db` abre o pool de conexoes."""
     global _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao
+    global _Familia, _Responsavel, _Crianca, _FilaEspera, _Matricula, _Sessao, _Presenca
     from app.models.ciclo import Ciclo
+    from app.models.telas import Crianca
     from app.models.dia_atividade import DiaAtividade
     from app.models.eixo_atuacao import EixoAtuacao
+    from app.models.familia import Familia
+    from app.models.fila_espera import FilaEspera
+    from app.models.frequencia import Presenca, Sessao
+    from app.models.matricula import Matricula
     from app.models.projeto import Projeto
+    from app.models.responsavel import Responsavel
     from app.models.usuario import Usuario
 
     _Usuario, _Projeto, _Ciclo, _DiaAtividade, _EixoAtuacao = (
         Usuario, Projeto, Ciclo, DiaAtividade, EixoAtuacao,
     )
+    _Familia, _Responsavel, _Crianca = Familia, Responsavel, Crianca
+    _FilaEspera, _Matricula, _Sessao, _Presenca = FilaEspera, Matricula, Sessao, Presenca
 
 
 if __name__ == "__main__":

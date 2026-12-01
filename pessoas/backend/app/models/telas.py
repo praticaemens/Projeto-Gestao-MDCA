@@ -58,12 +58,21 @@ def _atualizado_em() -> Mapped[datetime]:
 class Crianca(Base):
     """O minimo que a tela pede (minimizacao, constituicao secao 1): nome,
     nascimento, responsavel e o projeto em que esta. Cada crianca fica em um
-    projeto por vez — e o que a tela "Adicionar crianca ao projeto" diz."""
+    projeto por vez — e o que a tela "Adicionar crianca ao projeto" diz.
+
+    Spec 004 (migration 0011): a crianca pode pertencer a uma `familia`, que
+    guarda os responsaveis legais e o endereco de todos os irmaos. Opcional
+    para as criancas ja cadastradas pelas telas sem familia; `responsavel`
+    continua sendo o nome que a tela mostra. A participacao por periodo (varios
+    projetos ao mesmo tempo, historico) fica na `matricula` (spec 005)."""
 
     __tablename__ = "crianca"
     __table_args__ = (
         CheckConstraint("ativo OR desativada_em IS NOT NULL", name="desativacao"),
         Index("ix_crianca_projeto_id", "projeto_id"),
+        Index("ix_crianca_familia_id", "familia_id"),
+        # Serve a deteccao de possivel duplicidade (spec 004, US-13).
+        Index("ix_crianca_nascimento", "nascimento"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -71,6 +80,7 @@ class Crianca(Base):
     nascimento: Mapped[date] = mapped_column(Date, nullable=False)
     responsavel: Mapped[str] = mapped_column(String(200), nullable=False)
     projeto_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("projeto.id"), nullable=True)
+    familia_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("familia.id"), nullable=True)
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
     desativada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     motivo_desativacao: Mapped[str | None] = mapped_column(Text, nullable=True)
