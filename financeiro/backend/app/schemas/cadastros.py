@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.models.dominio import PapelFinanceiro, TipoLancamento
+from app.models.dominio import PapelFinanceiro, TipoCategoria
 from app.schemas.comum import Dinheiro, ModeloDaApi
 
 
@@ -58,13 +58,13 @@ class ContasPadraoPedido(ModeloDaApi):
 class CategoriaSaida(ModeloDaApi):
     id: int
     nome: str
-    tipo: TipoLancamento
+    tipo: TipoCategoria
     ativa: bool
 
 
 class CategoriaCriacao(ModeloDaApi):
     nome: str = Field(min_length=1, max_length=80)
-    tipo: TipoLancamento
+    tipo: TipoCategoria
 
 
 class CategoriaEdicao(ModeloDaApi):

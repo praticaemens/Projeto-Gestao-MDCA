@@ -239,7 +239,7 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
     # schema, hoje ou daqui a tres specs, reprova sozinha.
     # `log_auditoria` entrou na 0008: a trilha e uma so, e a politica de RLS
     # deixa a financeiro_app ver apenas as linhas `modulo = 'financeiro'`.
-    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel", "log_auditoria"}
+    legiveis = {"projeto", "ciclo", "usuario", "usuario_papel", "papel", "log_auditoria", "projeto_membro"}
     excesso = conn.execute(
         text(
             """
@@ -258,6 +258,22 @@ def _confere_role_do_financeiro(placar: Placar, conn: Connection) -> None:
         excesso is None,
         f"financeiro_app NAO le nada alem da superficie do contrato ({excesso or 'nada a mais'})",
     )
+    for coluna in ("projeto_id", "usuario_id", "papel"):
+        placar.marca(
+            bool(conn.execute(
+                text("SELECT has_column_privilege('financeiro_app','public.projeto_membro',:c,'SELECT')"),
+                {"c": coluna},
+            ).scalar()),
+            f"financeiro_app le projeto_membro.{coluna}",
+        )
+    for coluna in ("adicionado_em", "adicionado_por"):
+        placar.marca(
+            not conn.execute(
+                text("SELECT has_column_privilege('financeiro_app','public.projeto_membro',:c,'SELECT')"),
+                {"c": coluna},
+            ).scalar(),
+            f"financeiro_app NAO le projeto_membro.{coluna}",
+        )
 
     # Somente leitura, em tudo. Mesma barreira de otimizacao (OFFSET 0) do
     # teste da role de backup — sem ela a consulta estoura em outros relkinds.

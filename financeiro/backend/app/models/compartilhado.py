@@ -61,6 +61,16 @@ ciclo = Table(
     Column("status", String),
 )
 
+# Fonte de autoridade de vínculos mantida por Pessoas. A role do Financeiro
+# recebe SELECT somente em projeto_id, usuario_id e papel (migration 0010).
+projeto_membro = Table(
+    "projeto_membro",
+    metadata,
+    Column("projeto_id", BigInteger, primary_key=True),
+    Column("usuario_id", BigInteger, primary_key=True),
+    Column("papel", String),
+)
+
 log_auditoria = Table(
     "log_auditoria",
     metadata,

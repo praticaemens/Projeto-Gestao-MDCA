@@ -8,6 +8,7 @@ export const LANCAMENTO_CONCLUIDO = new Set(["Pago", "Recebido"]);
 export const dataFinanceira = (l) => l.dataISO || isoDeDM(l.data);
 export const filtrarLancamentosPorCampos = (registros, filtros) => {
   const [inicio, fim] = intervaloPeriodo(filtros.periodo);
+  const filtroComprovante = filtros.comprovante ?? "todos";
   return registros
     .filter((l) => filtros.projeto === "todos" || String(l.projetoId ?? "geral") === filtros.projeto)
     .filter((l) => filtros.conta === "todas" || String(l.contaFinanceiraId) === filtros.conta)
@@ -16,6 +17,7 @@ export const filtrarLancamentosPorCampos = (registros, filtros) => {
     .filter((l) => filtros.categoria === "todas" || l.rubrica === filtros.categoria)
     .filter((l) => filtros.fonte === "todas" || l.fonteRecurso === filtros.fonte)
     .filter((l) => filtros.pagamento === "todas" || l.formaPagamento === filtros.pagamento)
+    .filter((l) => filtroComprovante === "todos" || (filtroComprovante === "anexado" ? Boolean(l.comprovante) : !l.comprovante))
     .filter((l) => !inicio || dataFinanceira(l) >= inicio)
     .filter((l) => !fim || dataFinanceira(l) <= fim);
 };

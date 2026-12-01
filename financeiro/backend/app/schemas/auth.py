@@ -19,4 +19,8 @@ class UsuarioAutenticado(ModeloDaApi):
     papeis: list[str]
     # Os que sao deste modulo (`tesouraria`, `diretoria`).
     papeis_financeiro: list[str]
+    # Projetos do papel de coordenação, resolvidos em projeto_membro em cada
+    # requisição. O cliente pode usar a lista para montar seletores; o servidor
+    # sempre revalida o escopo antes de consultar ou gravar.
+    projetos_ids: list[int] = []
     permissoes: Permissoes

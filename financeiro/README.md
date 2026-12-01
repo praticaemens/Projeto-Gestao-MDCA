@@ -128,3 +128,66 @@ curl -s localhost:8001/saude
 ```
 
 Porta **8001** de propósito: o backend de pessoas usa a 8000, e os dois rodam ao mesmo tempo.
+
+### Regressão de acesso da L1 01
+
+Use um PostgreSQL local descartável, com volume separado do ambiente `mdca-fin-l1` do portal. A inicialização do Compose marca o banco como descartável. Em cada backend, configure `DATABASE_URL` com a role de execução do módulo e `DATABASE_URL_MIGRATIONS` com a role dona, ambas apontando para esse mesmo banco de testes. Instale as dependências de `requirements-dev.txt` dos dois módulos e aplique `alembic upgrade head` em `pessoas/backend` e depois em `financeiro/backend`.
+
+Em `financeiro/backend`, com as variáveis do Financeiro exportadas:
+
+```bash
+.venv/bin/python -m pytest -q \
+  tests/test_cadastros.py::test_admin_de_pessoas_concede_o_primeiro_acesso \
+  tests/test_infra.py::test_diretoria_le_mas_nao_lanca
+```
+
+Em `pessoas/backend`, com as variáveis de Pessoas exportadas:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_auth.py::test_login_devolve_token_e_papeis
+```
+
+### Ambiente de aceite do portal para a L1 02
+
+Reaproveite `mdca-fin-l1` com o banco na porta `54329`, Pessoas na `18000` e Financeiro na `18001`. Se os contêineres deste ambiente estiverem parados, inicie `mdca-fin-l1-postgres` e, assim que o banco estiver pronto, `mdca-fin-l1-pessoas-portal` e `mdca-fin-l1-financeiro-portal` com `docker start`.
+
+Se estiver usando o serviço compatível do Podman, aponte o cliente Docker para ele com `export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"`.
+
+```bash
+curl -fsS http://127.0.0.1:18000/saude
+curl -fsS http://127.0.0.1:18001/saude/banco
+```
+
+As duas rotas devem responder `200`. A segunda retorna `banco: ok` e `usuario: financeiro_app`.
+
+Com as [dependências do portal](../mdca-telas/README.md#como-rodar) instaladas, execute a partir da raiz:
+
+```bash
+cd mdca-telas
+VITE_API_PESSOAS_URL=http://127.0.0.1:18000/api/v1 \
+VITE_API_FINANCEIRO_URL=http://127.0.0.1:18001/api/v1 \
+  npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Com as dependências já instaladas, se o terminal tiver Node.js e estiver sem `npm`, use `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort` com as mesmas variáveis.
+
+No início da L1 02, abra `http://127.0.0.1:5173` e confirme o login real com as contas fictícias. No ambiente reaproveitado, os identificadores de login seguem `mdca-fin-l1-01-<perfil>@example.org`, com `admin`, `tesouraria`, `diretoria` e `controle`. As senhas estão na configuração privada `financeiro/backend/.env.mdca-fin-l1`. Use a tesouraria para os gastos da L1 02 e preserve esse arquivo e o volume até concluir o aceite.
+
+#### Montar o ambiente se ele ainda não existir
+
+1. Na raiz do repositório, use o Compose para criar um volume dedicado e publicar o banco apenas na interface local:
+
+   ```bash
+   docker compose -p mdca-fin-l1 run -d --no-deps --name mdca-fin-l1-postgres \
+     --publish 127.0.0.1:54329:5432 postgres
+   docker exec mdca-fin-l1-postgres pg_isready -h 127.0.0.1 -U mdca -d mdca
+   ```
+
+   Prossiga quando o `pg_isready` indicar que o banco aceita conexões.
+
+2. Configure os dois backends para o banco da porta `54329`. Use `pessoas_app` e `financeiro_app` nas respectivas `DATABASE_URL` e a role dona em `DATABASE_URL_MIGRATIONS`. Defina `ENVIRONMENT=local`, o mesmo `JWT_SECRET` privado e `CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173` nos dois módulos. Com as dependências de cada backend instaladas, execute `.venv/bin/alembic upgrade head` em `pessoas/backend`, depois em `financeiro/backend`. Em cada um, compare `.venv/bin/alembic current` com `.venv/bin/alembic heads`.
+3. Em cada diretório de backend, suba a API com `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18000` em Pessoas e `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18001` no Financeiro. Confira as duas rotas de saúde acima.
+4. Em `pessoas/backend`, crie o primeiro admin fictício com `.venv/bin/python -m scripts.criar_admin --nome 'L1 01 Fictício - Admin' --email mdca-fin-l1-01-admin@example.org`. Suba o portal com o comando acima e crie os outros três usuários em **Administrativo → Pessoas e acessos**, mantendo o controle sem papel. Use o admin para conceder `tesouraria` e `diretoria` em `PUT /api/v1/acessos/{id}` do Financeiro. Guarde as senhas fictícias na configuração privada.
+5. Crie um projeto fictício em **Administrativo → Projetos** e vincule uma conta com `POST /api/v1/contas-financeiras` do Financeiro, informando `nome` e `projetoId`. Confira que o projeto está sem lançamentos, a conta está ativa e com saldo zero e as categorias iniciais da migração estão ativas.
+
+Consulte o [registro de aceite da L1-01 e da L1-02](docs/ACEITE_L1_01_A_02.md) para repetir os cenários e comparar os resultados.

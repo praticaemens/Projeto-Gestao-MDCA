@@ -11,6 +11,11 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, categorias =
   const [error, setError] = useState(false);
   useEffect(() => { if (podeEditar) onProjetoEscolhido?.(f.projetoId); }, [f.projetoId, podeEditar, onProjetoEscolhido]);
   const [erroArquivo, setErroArquivo] = useState("");
+  const [rubricaOriginal, setRubricaOriginal] = useState(record.rubrica);
+  if (rubricaOriginal !== record.rubrica) {
+    setRubricaOriginal(record.rubrica);
+    if (f.rubrica === rubricaOriginal) setF({ ...f, rubrica: record.rubrica });
+  }
   const precisaVencimento = ["A pagar", "A receber"].includes(f.status);
   const contasDisponiveis = contasDoProjeto(contasFinanceiras, f.projetoId);
   const contaValida = contasDisponiveis.some((conta) => String(conta.id) === String(f.contaFinanceiraId));
@@ -23,12 +28,12 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, categorias =
     // registro e o vencimento continuam separados: editar um não muda o outro.
     const dataVisivel = precisaVencimento ? f.vencimentoISO : f.dataISO;
     const dataISO = f.dataISO || dataVisivel;
-    if (!Number.isFinite(n) || n <= 0 || !dataVisivel || !f.rubrica || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setError(true); return; }
+    if (!Number.isFinite(n) || n <= 0 || !dataVisivel || !f.rubrica || !f.projetoId || (record.valor > 0 && !f.fonteRecurso) || !f.formaPagamento || !contaValida) { setError(true); return; }
     setError(false);
     onSave({ ...record, descricao: f.descricao.trim() || `${record.valor < 0 ? "Despesa" : "Entrada"} — ${f.rubrica}`,
       dataISO, data: `${dataISO.slice(8, 10)}/${dataISO.slice(5, 7)}`, rubrica: f.rubrica, status: f.status,
-      projetoId: f.projetoId ? Number(f.projetoId) : null, vencimentoISO: f.vencimentoISO || undefined,
-      fonteRecurso: f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato?.trim() || "", formaPagamento: f.formaPagamento,
+      projetoId: Number(f.projetoId), vencimentoISO: f.vencimentoISO || undefined,
+      fonteRecurso: record.valor < 0 ? undefined : f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato?.trim() || "", formaPagamento: f.formaPagamento,
       observacoes: f.observacoes?.trim() || "", comprovante: f.comprovante || null,
       valor: record.valor < 0 ? -Math.abs(n) : Math.abs(n) });
   }
@@ -44,9 +49,9 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, categorias =
         <Field label={precisaVencimento ? "Data prevista" : "Data efetiva"} error={error && !(precisaVencimento ? f.vencimentoISO : f.dataISO) ? "Informe a data." : undefined}>
           <input className="mdca-focus" aria-label="Data do lançamento" type="date" disabled={!podeEditar} style={{ ...inputStyle(error && !(precisaVencimento ? f.vencimentoISO : f.dataISO)), background: podeEditar ? col.n0 : col.n50 }} value={(precisaVencimento ? f.vencimentoISO : f.dataISO) || ""} onChange={atualizarData} onInput={atualizarData} />
         </Field>
-        <Field label="Projeto" optional>
-          <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(false), background: podeEditar ? col.n0 : col.n50 }} value={f.projetoId ?? ""} onChange={(e) => setF({ ...f, projetoId: e.target.value, contaFinanceiraId: "" })}>
-            <option value="">Financeiro geral (sem projeto)</option>
+        <Field label="Projeto" error={error && !f.projetoId ? "Selecione um projeto." : undefined}>
+          <select className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(error && !f.projetoId), background: podeEditar ? col.n0 : col.n50 }} value={f.projetoId ?? ""} onChange={(e) => setF({ ...f, projetoId: e.target.value, contaFinanceiraId: "" })}>
+            <option value="">Selecione um projeto</option>
             {projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
         </Field>
@@ -66,12 +71,12 @@ function SidePanelLancamento({ record, projetos, contasFinanceiras, categorias =
         <Field label="Valor (R$)" error={error && !(Number(String(f.valorTexto).replace(",", ".")) > 0) ? "Informe um valor maior que zero." : undefined}>
           <input className="mdca-focus" disabled={!podeEditar} style={{ ...inputStyle(error && !(Number(String(f.valorTexto).replace(",", ".")) > 0)), ...type.numerico, textAlign: "right", background: podeEditar ? col.n0 : col.n50 }} value={f.valorTexto} onChange={(e) => setF({ ...f, valorTexto: e.target.value.replace(/[^0-9,]/g, "") })} />
         </Field>
-        <Field label="Fonte de recursos" error={error && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
+        {record.valor > 0 && <Field label="Fonte de recursos" error={error && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
           <select className="mdca-focus" aria-label="Fonte de recursos" disabled={!podeEditar} style={{ ...inputStyle(error && !f.fonteRecurso), background: podeEditar ? col.n0 : col.n50 }} value={f.fonteRecurso || ""} onChange={(e) => setF({ ...f, fonteRecurso: e.target.value })}>
             <option value="">Selecione a fonte</option>
             {FONTES_RECURSO.map((fonte) => <option key={fonte}>{fonte}</option>)}
           </select>
-        </Field>
+        </Field>}
         <Field label={record.valor < 0 ? "Conta de saída" : "Conta de entrada"} error={error && !contaValida ? "Selecione uma conta vinculada ao projeto." : undefined}>
           <select className="mdca-focus" aria-label="Conta financeira do lançamento" disabled={!podeEditar} style={{ ...inputStyle(error && !contaValida), background: podeEditar ? col.n0 : col.n50 }} value={f.contaFinanceiraId || ""} onChange={(e) => setF({ ...f, contaFinanceiraId: e.target.value })}>
             <option value="">Selecione a conta</option>

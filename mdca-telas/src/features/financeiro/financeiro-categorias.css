@@ -1,0 +1,22 @@
+.financeiro-categorias {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.financeiro-categorias-filtro,
+.financeiro-categorias-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.financeiro-categorias-filtro {
+  color: var(--c-n700);
+}
+
+.financeiro-categorias > [role="status"] {
+  margin: 0;
+  color: var(--c-n600);
+}

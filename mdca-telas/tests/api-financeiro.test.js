@@ -25,13 +25,17 @@ test("carga do financeiro usa o token do login de pessoas", async () => {
     [`GET ${FIN}/contas-financeiras`]: json([{ id: 3, projetoId: 1, nome: "Caixa", ativa: true }]),
     [`GET ${FIN}/lancamentos`]: json({ itens: [{ id: 9 }], total: 1, pagina: 1, tamanho: 500 }),
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: ["Alimentação"], entrada: ["Doação PF"] } }),
+    [`GET ${FIN}/projetos`]: json([{ id: 1, nome: "Projeto A" }]),
   });
   const carga = await api.carregar();
 
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer abc");
+  expect(fetch.mock.calls.some(([url]) => url === `${FIN}/projetos?apenas_ativos=false`)).toBe(true);
   expect(carga.permissoes.lancar).toBe(true);
   expect(carga.lancamentos).toEqual([{ id: 9 }]);
   expect(carga.categorias.saida).toEqual(["Alimentação"]);
+  expect(carga.projetos).toEqual([{ id: 1, nome: "Projeto A" }]);
+  expect(carga.categoriasDetalhe).toBeUndefined();
 });
 
 test("busca todas as páginas de lançamentos", async () => {
@@ -46,6 +50,7 @@ test("busca todas as páginas de lançamentos", async () => {
       return json({ itens: pagina === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }], total: 3, pagina, tamanho: 2 });
     },
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: [], entrada: [] } }),
+    [`GET ${FIN}/projetos`]: json([]),
   });
   const carga = await api.carregar();
   expect(paginas).toEqual([1, 2]);
@@ -69,6 +74,12 @@ test("erro do servidor chega com o motivo do campo", async () => {
   expect(erro).toBeInstanceOf(ErroDaApi);
   expect(erro.codigo).toBe("dados_invalidos");
   expect(mensagemDeErro(erro)).toBe("Selecione uma conta vinculada ao projeto.");
+});
+
+test("criação confirmada envia a confirmação explícita de excedente", async () => {
+  rotas({ [`POST ${FIN}/lancamentos`]: json({ id: 10 }, 201) });
+  await api.criarLancamento({ ...NOVO, confirmarExcesso: true });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ confirmarExcesso: true });
 });
 
 test("401 derruba a sessão", async () => {
@@ -164,3 +175,75 @@ test("financeiro geral sem conta ganha as duas contas padrão", async () => {
   expect(contas).toHaveLength(2);
   expect(nomes[0]).toContain("Financeiro geral");
 });
+
+test("prestação mensal envia o mês completo e preserva o filtro legado sem parâmetro", async () => {
+  rotas({ [`GET ${FIN}/prestacao-contas`]: json({ itens: [], totalEntradas: 0, pendenciasNF: [] }) });
+  await api.buscarPrestacaoContas("2026-02");
+  expect(fetch.mock.calls[0][0]).toBe(`${FIN}/prestacao-contas?modo=mensal&inicio=2026-02-01&fim=2026-02-28&projeto=todos`);
+  await api.buscarPrestacaoContas();
+  expect(fetch.mock.calls[1][0]).toBe(`${FIN}/prestacao-contas`);
+});
+
+test("the pending NF indicator follows whether a proof is attached", async () => {
+  const arquivo = new File(["pdf"], "recibo.pdf", { type: "application/pdf" });
+  rotas({
+    [`POST ${FIN}/lancamentos`]: (_, options) => {
+      expect(JSON.parse(options.body)).not.toHaveProperty("nfPendente");
+      return json({ id: 9, nfPendente: true }, 201);
+    },
+    [`PUT ${FIN}/lancamentos/9/comprovante`]: (_, options) => {
+      expect(options.body).toBeInstanceOf(FormData);
+      return json({ id: 9, nfPendente: false });
+    },
+  });
+  const result = await api.criarLancamento({ ...NOVO, nfPendente: true, comprovante: arquivo });
+  expect(result.lancamento.nfPendente).toBe(false);
+  expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "PUT"]);
+});
+
+test("carregarResumoPatrimonio consulta GET /patrimonio/resumo com projeto e referencia e degrada em erro/403", async () => {
+  const resumoEsperado = {
+    saldoContas: 5000,
+    valorItensConsumo: 300,
+    valorItensPermanentesAquisicao: 2000,
+    valorItensPermanentesContabil: 1800,
+    valorInventarioAtivo: 2100,
+    patrimonioTotal: 7100,
+    itensAtivos: 12,
+    itensBaixados: 1,
+  };
+  rotas({
+    [`GET ${FIN}/patrimonio/resumo`]: json(resumoEsperado),
+  });
+  const resultado = await api.carregarResumoPatrimonio({ projeto: "todos", referencia: "2026-11-29" });
+  expect(fetch.mock.calls[0][0]).toBe(`${FIN}/patrimonio/resumo?projeto=todos&referencia=2026-11-29`);
+  expect(resultado).toEqual(resumoEsperado);
+
+  rotas({
+    [`GET ${FIN}/patrimonio/resumo`]: json({ erro: { codigo: "sem_permissao", mensagem: "Acesso negado" } }, 403),
+  });
+  expect(await api.carregarResumoPatrimonio({ projeto: 2 })).toBeNull();
+  expect(fetch.mock.calls[0][0]).toBe(`${FIN}/patrimonio/resumo?projeto=2`);
+});
+
+test("listarTodaAuditoria percorre todas as páginas com tamanho=200", async () => {
+  const paginas = [];
+  rotas({
+    [`GET ${FIN}/auditoria`]: (url) => {
+      const params = new URL(url).searchParams;
+      expect(params.get("tamanho")).toBe("200");
+      const pagina = Number(params.get("pagina"));
+      paginas.push(pagina);
+      return json({
+        itens: pagina === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }],
+        total: 3,
+        pagina,
+        tamanho: 200,
+      });
+    },
+  });
+  const todos = await api.listarTodaAuditoria();
+  expect(paginas).toEqual([1, 2]);
+  expect(todos.map((e) => e.id)).toEqual([1, 2, 3]);
+});
+

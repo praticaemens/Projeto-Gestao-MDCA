@@ -84,76 +84,266 @@
 .financeiro-legend-entry { background: var(--c-g500); }
 .financeiro-legend-expense { background: #bc7442; }
 .financeiro-legend-previous { background: var(--c-n200); border: 1px solid var(--c-n400); }
+.financeiro-legend-line {
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  display: inline-block;
+}
+.financeiro-legend-balance { background: var(--c-info); }
 
-.financeiro-monthly-scroll { overflow-x: auto; padding-bottom: 4px; }
-.financeiro-monthly-chart { display: flex; min-width: 740px; }
-.financeiro-monthly-chart.daily { min-width: 1240px; }
-.financeiro-monthly-axis {
-  color: var(--c-n500);
+.financeiro-recharts-box {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.financeiro-chart-tooltip {
+  background: var(--c-sec);
+  border: 1px solid var(--c-n200);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(20, 23, 21, .12);
+  color: var(--c-n900);
+  font-size: 12px;
+  min-width: 180px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  font-family: 'IBM Plex Mono', monospace;
+  gap: 4px;
+}
+
+.financeiro-chart-tooltip strong {
+  color: var(--c-n900);
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.financeiro-chart-tooltip small {
+  color: var(--c-n500);
   font-size: 11px;
-  height: 222px;
-  justify-content: space-between;
-  padding: 0 9px 0 0;
-  text-align: right;
-  width: 74px;
-  flex: none;
 }
 
-.financeiro-monthly-main { flex: 1; min-width: 0; }
-.financeiro-monthly-plot {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  height: 222px;
-  align-items: end;
-  background: repeating-linear-gradient(to bottom, var(--c-n100) 0, var(--c-n100) 1px, transparent 1px, transparent 50%);
-  border-bottom: 1px solid var(--c-n200);
-}
-
-.financeiro-month-group {
+.financeiro-chart-tooltip-row {
   display: flex;
-  align-items: end;
-  justify-content: center;
-  gap: 3px;
-  height: 100%;
-  padding: 0 5px;
-}
-.financeiro-month-group.selected { background: rgba(46, 125, 50, .07); }
-
-.financeiro-month-bar {
-  border-radius: 4px 4px 0 0;
-  flex: 1;
-  max-width: 16px;
-  min-width: 4px;
-  transition: filter 140ms ease;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--c-n600);
 }
 
-.financeiro-month-bar.entry { background: var(--c-g500); }
-.financeiro-month-bar.expense { background: #bc7442; }
-.financeiro-month-bar.entry.previous { background: var(--c-g200); }
-.financeiro-month-bar.expense.previous { background: #e6bc9f; }
-.financeiro-month-bar:hover,
-.financeiro-month-bar:focus-visible { filter: brightness(.82); outline: 2px solid var(--c-n900); outline-offset: 2px; }
-.financeiro-monthly-labels { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); padding-top: 10px; }
-.financeiro-monthly-labels span { color: var(--c-n500); font-size: 12px; text-align: center; }
-.financeiro-monthly-labels span.selected { color: var(--c-g700); font-weight: 700; }
+.financeiro-chart-tooltip-row span:last-child {
+  color: var(--c-n900);
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.financeiro-chart-tooltip-sep {
+  height: 1px;
+  background: var(--c-n100);
+  margin: 4px 0;
+}
+
+.financeiro-patrimonio-card {
+  background: var(--c-sec);
+  border: 1px solid var(--c-n100);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(20, 23, 21, .06);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.financeiro-patrimonio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.financeiro-patrimonio-rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-n500);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.financeiro-patrimonio-badge {
+  background: var(--c-g50);
+  color: var(--c-g700);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+}
+
+.financeiro-patrimonio-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.financeiro-patrimonio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.financeiro-patrimonio-item small {
+  color: var(--c-n500);
+  font-size: 12px;
+}
+
+.financeiro-patrimonio-item strong {
+  color: var(--c-n900);
+  font-family: 'Instrument Sans', sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.financeiro-patrimonio-item.destaque strong {
+  color: var(--c-g700);
+}
+
+.financeiro-patrimonio-detalhe {
+  color: var(--c-n500);
+  font-size: 12px;
+  line-height: 16px;
+}
 
 .financeiro-home-lower {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 16px;
 }
 
-.financeiro-category-list { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
-.financeiro-category-line { display: flex; justify-content: space-between; gap: 12px; color: var(--c-n700); font-size: 13px; }
-.financeiro-category-line strong { color: var(--c-n800); font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; white-space: nowrap; }
-.financeiro-category-line small { color: var(--c-n500); font-family: 'IBM Plex Sans', sans-serif; font-size: 12px; }
-.financeiro-category-track { background: var(--c-n100); border-radius: 999px; height: 9px; margin-top: 7px; overflow: hidden; }
-.financeiro-category-track > div { background: var(--c-g500); border-radius: inherit; height: 100%; }
-.financeiro-category-total { border-top: 1px solid var(--c-n200); display: flex; justify-content: space-between; gap: 12px; padding-top: 14px; font-size: 13px; }
-.financeiro-category-total strong { font-family: 'IBM Plex Mono', monospace; }
+.financeiro-donut-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.financeiro-donut-wrap {
+  position: relative;
+  width: 100%;
+  height: 220px;
+}
+
+.financeiro-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 0 18px;
+}
+
+.financeiro-donut-center small {
+  color: var(--c-n500);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.financeiro-donut-center strong {
+  color: var(--c-n900);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.financeiro-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.financeiro-donut-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--c-n700);
+}
+
+.financeiro-donut-legend-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.financeiro-donut-legend-name i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.financeiro-donut-legend-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.financeiro-donut-legend-row strong {
+  color: var(--c-n800);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.financeiro-donut-legend-row small {
+  color: var(--c-n500);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 12px;
+}
+
+.financeiro-home-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--c-n50);
+  border: 1px solid var(--c-n100);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.financeiro-home-tab {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--c-n600) !important;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+
+.financeiro-home-tab.active {
+  background: var(--c-sec);
+  color: var(--c-g700) !important;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 23, 21, .08);
+}
 
 .financeiro-home-empty { color: var(--c-n500); font-size: 14px; padding: 32px 0; }
 .financeiro-due-list { display: flex; flex-direction: column; margin-top: 14px; }
@@ -171,8 +361,9 @@
   width: 100%;
 }
 .financeiro-due-row:hover { background: var(--c-secSoft); }
-.financeiro-due-date { background: var(--c-g50); border-radius: 8px; color: var(--c-g700); display: flex; flex: none; flex-direction: column; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; line-height: 18px; padding: 7px 4px; text-align: center; width: 42px; }
+.financeiro-due-date { background: var(--c-g50); border-radius: 8px; color: var(--c-g700); display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; line-height: 18px; padding: 7px 4px; text-align: center; width: 42px; min-height: 44px; }
 .financeiro-due-date.overdue { background: var(--c-dangerBg); color: var(--c-danger); }
+.financeiro-due-date.nf-pending { background: var(--c-warningBg); color: var(--c-warning); }
 .financeiro-due-date small { font-family: 'IBM Plex Sans', sans-serif; font-size: 11px; font-weight: 400; }
 .financeiro-due-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .financeiro-due-copy strong { color: var(--c-n800); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -185,11 +376,14 @@
 @media (max-width: 1050px) {
   .financeiro-home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .financeiro-home-lower { grid-template-columns: 1fr; }
+  .financeiro-patrimonio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 600px) {
   .financeiro-home { padding: 16px !important; }
   .financeiro-home-cards { grid-template-columns: 1fr; }
+  .financeiro-patrimonio-grid { grid-template-columns: 1fr; }
+  .financeiro-donut-layout { grid-template-columns: 1fr; }
   .financeiro-home-controls { width: 100%; }
   .financeiro-home-section-head { align-items: flex-start; }
 }
