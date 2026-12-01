@@ -30,6 +30,7 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 | Patrimônio total e depreciação (US 11–12) | `GET /patrimonio/resumo?projeto&referencia` |
 | Acessos ao portal | `GET /acessos`, `PUT /acessos/{usuarioId}` `{"papeis": ["tesouraria"]}` (substitui os do financeiro), `DELETE /acessos/{usuarioId}` |
 | Trilha de auditoria | `GET /auditoria?entidade&entidade_id&usuario_id` |
+| Pedidos de verba (quem trabalha no projeto pede, o financeiro decide) | `GET/POST /pedidos-verba`, `GET /pedidos-verba/{id}`, `POST /pedidos-verba/{id}/aprovar`, `/rejeitar`, `/cancelar` — ver `PEDIDOS_DE_VERBA.md` |
 
 ### Prestação mensal e pendência de NF (L1)
 
@@ -106,6 +107,8 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 | `diretoria` | ✓ | | ✓ | |
 | `coordenacao` | ✓* | ✓* | ✓* | |
 | `admin` | ✓ | ✓ | ✓ | ✓ |
+
+Pedido de verba: `coordenacao`, `educador` e `psicologo` pedem (nos projetos de que são membros); `tesouraria`, `diretoria` e `admin` aprovam ou rejeitam — ninguém decide o próprio pedido. `/auth/eu` devolve `permissoes.pedirVerba`, `permissoes.aprovarVerba` e `projetosMembroIds`. Detalhes em `PEDIDOS_DE_VERBA.md`.
 
 `*` Para coordenação, o acesso existe somente nos projetos em que `public.projeto_membro` tem vínculo com papel `coordenador`. A lista ampla e os totais retornam apenas esses projetos; um pedido explícito para outro projeto ou para o Financeiro Geral responde `403`. A criação, edição e consulta seguem o mesmo limite. O Financeiro consulta os vínculos novamente em cada requisição, então uma revogação passa a valer no pedido seguinte. `GET /auth/eu` devolve `projetosIds` para compor os seletores; a lista do cliente não substitui a autorização do servidor.
 

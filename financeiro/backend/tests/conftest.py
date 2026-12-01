@@ -86,7 +86,7 @@ def limpar_financeiro(c) -> None:
     FK real, lancamento e conta prendem os dois."""
     for tabela in (
         "snapshot_transparencia", "mapeamento_categoria_publica", "comprovante", "item",
-        "orcamento", "lancamento", "conta_financeira",
+        "orcamento", "pedido_verba", "lancamento", "conta_financeira",
     ):
         c.execute(text(f"DELETE FROM public.{tabela}"))
     apagar_trilha(c, "modulo = 'financeiro'", {})

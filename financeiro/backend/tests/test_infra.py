@@ -90,20 +90,23 @@ def test_eu_devolve_papeis_e_permissoes(cliente, usuario_de_teste):
     corpo = cliente.get("/api/v1/auth/eu", headers=cabecalhos(usuario_id)).json()
     assert corpo["papeis"] == ["educador", "tesouraria"]
     assert corpo["papeisFinanceiro"] == ["tesouraria"]
-    assert corpo["permissoes"] == {"ver": True, "lancar": True, "prestacaoContas": True, "administrar": False}
+    assert corpo["permissoes"] == {
+        "ver": True, "lancar": True, "prestacaoContas": True, "administrar": False,
+        "pedirVerba": True, "aprovarVerba": True,
+    }
 
 
 # ------------------------------------------------------------------ permissoes
 @pytest.mark.parametrize(
     ("papeis", "esperado"),
     [
-        ([], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
-        (["educador"], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False)),
-        (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
-        (["diretoria"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
-        (["tesouraria", "diretoria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
-        (["coordenacao"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
-        (["admin"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=True)),
+        ([], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False, pedir_verba=False, aprovar_verba=False)),
+        (["educador"], dict(ver=False, lancar=False, prestacao_contas=False, administrar=False, pedir_verba=True, aprovar_verba=False)),
+        (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False, pedir_verba=False, aprovar_verba=True)),
+        (["diretoria"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False, pedir_verba=False, aprovar_verba=True)),
+        (["tesouraria", "diretoria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False, pedir_verba=False, aprovar_verba=True)),
+        (["coordenacao"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False, pedir_verba=True, aprovar_verba=False)),
+        (["admin"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=True, pedir_verba=True, aprovar_verba=True)),
     ],
 )
 def test_regra_de_permissoes(papeis, esperado):

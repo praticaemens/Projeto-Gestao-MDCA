@@ -7,6 +7,7 @@ from app.models.financeiro import (
     Lancamento,
     MapeamentoCategoriaPublica,
     Orcamento,
+    PedidoVerba,
     SnapshotTransparencia,
 )
 
@@ -18,6 +19,7 @@ __all__ = [
     "Lancamento",
     "MapeamentoCategoriaPublica",
     "Orcamento",
+    "PedidoVerba",
     "SnapshotTransparencia",
     "compartilhado",
 ]

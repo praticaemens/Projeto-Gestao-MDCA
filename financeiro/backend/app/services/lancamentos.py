@@ -222,14 +222,25 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
         raise invalido(erros)
 
 
-def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
+def criar(
+    db: Session,
+    dados: dict,
+    usuario: UsuarioAutenticado,
+    *,
+    aprovado_por: int | None = None,
+    commitar: bool = True,
+) -> Lancamento:
+    """`commitar=False`: quem chama fecha a transacao (aprovar pedido de verba
+    grava o pedido e o lancamento juntos, ou nenhum dos dois)."""
     confirmar_excesso = dados.pop("confirmar_excesso", False)
     # Import local para manter o serviço de orçamento dependente apenas do
     # contrato público do lançamento e evitar ciclo de importação.
     from app.services.orcamentos import validar_excesso_lancamento
 
     validar_excesso_lancamento(db, dados, confirmar_excesso=confirmar_excesso)
-    lanc = Lancamento(criado_por=usuario.id, contato_nome="", observacoes="", doador_anonimo=False)
+    lanc = Lancamento(
+        criado_por=usuario.id, aprovado_por=aprovado_por, contato_nome="", observacoes="", doador_anonimo=False
+    )
     _aplicar(db, lanc, dados, criando=True)
     db.add(lanc)
     db.flush()
@@ -237,6 +248,8 @@ def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
         db, usuario_id=usuario.id, acao="criar", entidade="lancamento",
         entidade_id=lanc.id, depois=auditoria.foto_lancamento(lanc),
     )
+    if not commitar:
+        return lanc
     db.commit()
     return obter(db, lanc.id)
 

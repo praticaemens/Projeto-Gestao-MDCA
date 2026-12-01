@@ -16,7 +16,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import get_settings
-from app.routers import administracao, cadastros, doacoes, itens, lancamentos, orcamentos, relatorios, transparencia
+from app.routers import (
+    administracao,
+    cadastros,
+    doacoes,
+    itens,
+    lancamentos,
+    orcamentos,
+    pedidos_verba,
+    relatorios,
+    transparencia,
+)
 
 settings = get_settings()
 logger = logging.getLogger("mdca.financeiro")
@@ -65,7 +75,9 @@ def criar_app() -> FastAPI:
 
     registrar_tratadores_de_erro(app)
 
-    for modulo in (cadastros, lancamentos, itens, orcamentos, relatorios, doacoes, transparencia, administracao):
+    for modulo in (
+        cadastros, lancamentos, itens, orcamentos, relatorios, doacoes, transparencia, administracao, pedidos_verba,
+    ):
         app.include_router(modulo.router, prefix="/api/v1")
 
     @app.get("/saude", tags=["infra"])
