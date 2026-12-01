@@ -129,6 +129,9 @@ const ENDERECO_CADASTROS_FINANCEIROS = "#/administrativo/cadastros-e-padroes/fin
 export default function App() {
   const [contas, setContas] = useState([]); // pessoas que a conta pode ver
   const [usuario, setUsuario] = useState(null);
+  // `true` so quando ha token guardado: sem isso a tela de login piscaria um
+  // "Retomando sessao" para quem nunca entrou.
+  const [retomandoSessao, setRetomandoSessao] = useState(() => apiPessoas.temTokenGuardado());
   const [collapsed, setCollapsed] = useState(false);
   const [portalInterno, setPortal] = useState(null);
   const [secaoInterna, setSection] = useState(null);
@@ -288,9 +291,10 @@ export default function App() {
     });
   }
 
-  async function entrarPelaApi(email, senha) {
-    const id = ++sessaoRef.current;
-    const eu = await apiPessoas.entrar(email, senha);
+  /** Monta a sessao a partir do usuario autenticado. Mesmo caminho para quem
+      acabou de digitar a senha e para quem so recarregou a pagina — se os dois
+      divergissem, um deles ficaria sem carregar algo e ninguem notaria. */
+  async function abrirSessao(eu, id) {
     try {
       let portaisDaConta = eu.permissoes?.portais || [];
       if (!portaisDaConta.length) throw new ErroDaApi(403, "sem_portal", SEM_PORTAL);
@@ -328,6 +332,34 @@ export default function App() {
       throw erro;
     }
   }
+
+  async function entrarPelaApi(email, senha) {
+    const id = ++sessaoRef.current;
+    const eu = await apiPessoas.entrar(email, senha);
+    await abrirSessao(eu, id);
+  }
+
+  /* Recarregar a pagina nao desloga: o token sobrevive em `sessionStorage` e
+     os dados da conta vem de novo do servidor (`GET /auth/eu`), nunca do
+     navegador. Token velho, revogado ou conta inativa dao 401 e caem na tela
+     de login em silencio — nao e erro, e sessao que acabou. */
+  useEffect(() => {
+    if (!apiPessoas.retomarTokenGuardado()) return;
+    let descartado = false;
+    (async () => {
+      const id = ++sessaoRef.current;
+      try {
+        const eu = await apiPessoas.eu();
+        if (!descartado) await abrirSessao(eu, id);
+      } catch {
+        if (!descartado) apiPessoas.sair();
+      } finally {
+        if (!descartado) setRetomandoSessao(false);
+      }
+    })();
+    return () => { descartado = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- so no boot
+  }, []);
 
   function logout() {
     sessaoRef.current += 1;
@@ -783,7 +815,13 @@ export default function App() {
   if (!usuario) return (
     <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", minHeight: "100vh" }}>
       <GlobalStyle />
-      <LoginScreen onLoginApi={entrarPelaApi} aviso={avisoLogin} tema={tema} onAlternarTema={alternarTema} />
+      {retomandoSessao ? (
+        <div role="status" style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: col.n600 }}>
+          Retomando sua sessão…
+        </div>
+      ) : (
+        <LoginScreen onLoginApi={entrarPelaApi} aviso={avisoLogin} tema={tema} onAlternarTema={alternarTema} />
+      )}
     </div>
   );
 

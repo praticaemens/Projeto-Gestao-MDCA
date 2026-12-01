@@ -53,6 +53,15 @@ function apiFalsa() {
     const conta = porToken[(opcoes.headers?.Authorization || "").replace("Bearer ", "")];
     if (!conta) return json({ erro: { codigo: "nao_autenticado", mensagem: "Faça login" } }, 401);
     // ---- pessoas
+    if (caminho === `${PES}/auth/eu`) {
+      // Quem recarrega a pagina volta por aqui: mesmo formato do login, sem senha.
+      const email = Object.keys(CONTAS).find((e) => CONTAS[e].id === conta.id);
+      return json({
+        id: conta.id, nome: conta.nome, email,
+        papeis: conta.papel === "nenhum" ? [] : [conta.papel],
+        permissoes: PERMISSOES[conta.papel],
+      });
+    }
     if (caminho === `${PES}/projetos` && metodo === "POST") {
       if (falhaCriarProjeto) return json({ erro: { codigo: "sem_permissao", mensagem: falhaCriarProjeto } }, 403);
       const corpo = JSON.parse(opcoes.body);
@@ -873,4 +882,71 @@ test("403 de pessoas não apaga os dados do portal financeiro", async () => {
   await user.click(await screen.findByRole("button", { name: "Lançamentos" }));
   expect(await screen.findByText("Lançamento da Ana")).toBeVisible();
   expect(screen.getByRole("row", { name: /Projeto 1 autorizado/ })).toBeTruthy();
+});
+
+/* ----------------------------------------------- sessão sobrevive ao F5 */
+const CHAVE = "mdca-sessao";
+
+test("o token entra no sessionStorage ao entrar e sai ao sair", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  expect(sessionStorage.getItem(CHAVE)).toBeNull();
+  await entrar(user, "ana@seed.test");
+  await screen.findByText(/Olá, Ana/);
+  expect(sessionStorage.getItem(CHAVE)).toBe("tk-ana@seed.test");
+
+  await sair(user);
+  await screen.findByPlaceholderText("voce@mdca.org.br");
+  // Sair tem de limpar: senão o próximo F5 ressuscitaria a conta que saiu.
+  expect(sessionStorage.getItem(CHAVE)).toBeNull();
+});
+
+/* Recarregar a pagina: o App adota o token guardado e reconstroi a sessao pelo
+   servidor. Nao uso `jest.resetModules()` aqui — ele daria ao App uma instancia
+   de React diferente da que o `render` usa, e os hooks quebram. */
+
+test("recarregar a página mantém a sessão, sem pedir senha de novo", async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<App />);
+  await entrar(user, "ana@seed.test");
+  await screen.findByText(/Olá, Ana/);
+  unmount();
+
+  render(<App />);
+  expect(await screen.findByText(/Olá, Ana/)).toBeVisible();
+  expect(screen.queryByPlaceholderText("voce@mdca.org.br")).not.toBeInTheDocument();
+  // Os dados da conta vieram do servidor, nao do navegador.
+  expect(fetch.mock.calls.some(([url]) => url === `${PES}/auth/eu`)).toBe(true);
+});
+
+test("sem token guardado, vai direto para o login sem chamar o servidor", async () => {
+  render(<App />);
+  expect(await screen.findByPlaceholderText("voce@mdca.org.br")).toBeVisible();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("token inválido cai no login em silêncio, sem erro na tela", async () => {
+  sessionStorage.setItem(CHAVE, "tk-que-nao-existe-mais");
+  render(<App />);
+  expect(await screen.findByPlaceholderText("voce@mdca.org.br")).toBeVisible();
+  // Sessao que expirou nao e erro: nada de alarme vermelho para quem so voltou.
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(sessionStorage.getItem(CHAVE)).toBeNull();
+});
+
+test("só o token vai para o armazenamento do navegador", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  await screen.findByText(/Olá, Ana/);
+
+  expect(Object.keys(sessionStorage)).toEqual([CHAVE]);
+  // Nome da conta, dado financeiro e papeis ficam de fora — se um dia alguem
+  // guardar o objeto do usuario "para acelerar o boot", este teste cai.
+  const guardado = JSON.stringify({ ...sessionStorage, ...localStorage });
+  for (const vazamento of ["Ana Real", "Lançamento da Ana", "administrar", "portais"]) {
+    expect(guardado).not.toContain(vazamento);
+  }
+  // O e-mail nao entra nesta lista porque o token FALSO deste arquivo e
+  // `tk-<email>`; o token real e um JWT e nao carrega e-mail em claro.
 });
