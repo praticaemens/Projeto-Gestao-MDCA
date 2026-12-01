@@ -18,9 +18,10 @@ from app.models.dominio import (
     STATUS_POR_TIPO,
     FonteRecurso,
     FormaPagamento,
+    TipoCategoria,
     TipoLancamento,
 )
-from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
+from app.models.financeiro import Categoria, ContaFinanceira, Item, Lancamento
 from app.schemas.auth import UsuarioAutenticado
 from app.schemas.cadastros import (
     CategoriaCriacao,
@@ -36,6 +37,7 @@ from app.schemas.cadastros import (
     RemocaoCategoria,
 )
 from app.services import auditoria, projetos
+from app.services.acesso_projeto import aplicar_escopo, exigir_projeto
 from app.services.filtros import ler_projeto, valor_com_sinal
 
 router = APIRouter()
@@ -74,19 +76,21 @@ def opcoes(_: PodeVer, db: Db) -> Opcoes:
 # ------------------------------------------------------------------ projetos
 @router.get("/projetos", response_model=list[ProjetoResumo], tags=["projetos"])
 def listar_projetos(
-    _: PodeVer,
+    usuario: PodeVer,
     db: Db,
     apenas_ativos: Annotated[bool, Query()] = True,
     busca: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[ProjetoResumo]:
     """Projetos de `pessoas.projeto` com os totais financeiros de cada um.
     Lista inteira, sem pagina: sao dezenas, e a tela usa em todo `<select>`."""
-    return projetos.listar(db, apenas_ativos=apenas_ativos, busca=(busca or "").strip() or None)
+    return projetos.listar(
+        db, usuario, apenas_ativos=apenas_ativos, busca=(busca or "").strip() or None
+    )
 
 
 @router.get("/projetos/{projeto_id}", response_model=ProjetoResumo, tags=["projetos"])
-def obter_projeto(projeto_id: int, _: PodeVer, db: Db) -> ProjetoResumo:
-    projeto = projetos.obter(db, projeto_id)
+def obter_projeto(projeto_id: int, usuario: PodeVer, db: Db) -> ProjetoResumo:
+    projeto = projetos.obter(db, projeto_id, usuario)
     if projeto is None:
         raise nao_encontrado("Projeto")
     return projeto
@@ -123,17 +127,23 @@ def _nome_repetido() -> Exception:
 
 @router.get("/contas-financeiras", response_model=list[ContaFinanceiraSaida], tags=["contas"])
 def listar_contas(
-    _: PodeVer,
+    usuario: PodeVer,
     db: Db,
     projeto: Annotated[str | None, Query(description="id, 'geral' ou 'todos'")] = None,
     incluir_inativas: Annotated[bool, Query()] = False,
 ) -> list[ContaFinanceiraSaida]:
     filtro = ler_projeto(projeto)
+    if filtro.geral:
+        exigir_projeto(usuario, None)
+    elif filtro.projeto_id is not None:
+        exigir_projeto(usuario, filtro.projeto_id)
     consulta = select(ContaFinanceira)
     if filtro.geral:
         consulta = consulta.where(ContaFinanceira.projeto_id.is_(None))
     elif filtro.projeto_id is not None:
         consulta = consulta.where(ContaFinanceira.projeto_id == filtro.projeto_id)
+    elif filtro.todos:
+        consulta = aplicar_escopo(consulta, ContaFinanceira.projeto_id, usuario)
     if not incluir_inativas:
         consulta = consulta.where(ContaFinanceira.ativa)
     contas = list(db.scalars(consulta.order_by(ContaFinanceira.projeto_id.nulls_last(), ContaFinanceira.id)))
@@ -147,6 +157,7 @@ def listar_contas(
     tags=["contas"],
 )
 def criar_conta(dados: ContaFinanceiraCriacao, usuario: PodeLancar, db: Db) -> ContaFinanceiraSaida:
+    exigir_projeto(usuario, dados.projeto_id, escrita=True)
     if dados.projeto_id is not None and not projetos.projeto_existe(db, dados.projeto_id):
         raise invalido([{"campo": "projetoId", "erro": "Projeto nao encontrado."}])
     conta = ContaFinanceira(projeto_id=dados.projeto_id, nome=dados.nome.strip())
@@ -168,6 +179,7 @@ def criar_conta(dados: ContaFinanceiraCriacao, usuario: PodeLancar, db: Db) -> C
 def criar_contas_padrao(dados: ContasPadraoPedido, usuario: PodeLancar, db: Db) -> list[ContaFinanceiraSaida]:
     """Conta corrente, poupanca e caixa de um projeto — o que a tela cria ao
     cadastrar projeto. Idempotente: so cria as que faltam."""
+    exigir_projeto(usuario, dados.projeto_id, escrita=True)
     nome_projeto = projetos.nome_do_projeto(db, dados.projeto_id)
     if nome_projeto is None:
         raise invalido([{"campo": "projetoId", "erro": "Projeto nao encontrado."}])
@@ -206,6 +218,7 @@ def editar_conta(
     conta = db.get(ContaFinanceira, conta_id)
     if conta is None:
         raise nao_encontrado("Conta financeira")
+    exigir_projeto(usuario, conta.projeto_id, escrita=True)
     antes = auditoria.foto_conta(conta)
     if dados.nome is not None:
         conta.nome = dados.nome.strip()
@@ -234,7 +247,7 @@ def _categoria_repetida() -> Exception:
 def listar_categorias(
     _: PodeVer,
     db: Db,
-    tipo: Annotated[TipoLancamento | None, Query()] = None,
+    tipo: Annotated[TipoCategoria | None, Query()] = None,
     incluir_inativas: Annotated[bool, Query()] = False,
 ) -> list[Categoria]:
     consulta = select(Categoria)
@@ -301,6 +314,8 @@ def remover_categoria(categoria_id: int, usuario: PodeAdministrar, db: Db) -> Re
         raise nao_encontrado("Categoria")
     antes = auditoria.foto_categoria(categoria)
     em_uso = db.scalar(select(Lancamento.id).where(Lancamento.categoria_id == categoria_id).limit(1))
+    if em_uso is None:
+        em_uso = db.scalar(select(Item.id).where(Item.categoria_id == categoria_id).limit(1))
     saida_ = CategoriaSaida.model_validate(categoria)
     if em_uso is None:
         db.delete(categoria)

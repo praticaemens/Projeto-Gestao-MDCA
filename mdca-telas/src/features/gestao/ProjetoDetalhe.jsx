@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Settings, ClipboardList, Plus, Baby, Briefcase, Calendar, X } from "lucide-react";
 import { col, type, sp, radius } from "../../design/tokens.js";
-import { fmtBRL } from "../../lib/formatacao.js";
+import { fmtBRL, fmtBRLSinal } from "../../lib/formatacao.js";
 import { brDeIso } from "../../lib/datas.js";
 import { idadeDe } from "../../lib/idade.js";
 import { STATUS_LANCAMENTO } from "../../demo/financeiro.js";
@@ -88,7 +88,7 @@ function ProjetoDetalhe({ aba: abaControlada, onMudarAba, projeto, lancamentos, 
             { key: "conta", label: "Conta financeira" },
             { key: "rubrica", label: "Categoria" },
             { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
-            { key: "valor", label: "Valor", align: "right", mono: true, render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{r.valor < 0 ? "−" : "+"}{fmtBRL(Math.abs(r.valor)).replace("R$", "R$ ")}</span>, csv: (r) => r.valor.toFixed(2) },
+            { key: "valor", label: "Valor", align: "right", mono: true, render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{fmtBRLSinal(r.valor)}</span>, csv: (r) => r.valor.toFixed(2) },
           ]}
         />
       )}

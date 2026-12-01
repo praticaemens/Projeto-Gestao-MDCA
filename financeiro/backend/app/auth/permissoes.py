@@ -17,8 +17,10 @@ from app.models.dominio import PapelFinanceiro
 
 def calcular(papeis: list[str]) -> dict[str, bool]:
     administrar = "admin" in papeis
-    lancar = administrar or PapelFinanceiro.TESOURARIA in papeis
-    prestacao = administrar or PapelFinanceiro.DIRETORIA in papeis or "coordenacao" in papeis
+    # Coordenacao opera somente nos projetos vinculados; o limite de escopo e
+    # imposto pelo servico de autorizacao em cada rota.
+    lancar = administrar or PapelFinanceiro.TESOURARIA in papeis or "coordenacao" in papeis
+    prestacao = administrar or PapelFinanceiro.TESOURARIA in papeis or PapelFinanceiro.DIRETORIA in papeis or "coordenacao" in papeis
     return {
         "ver": lancar or prestacao,
         "lancar": lancar,

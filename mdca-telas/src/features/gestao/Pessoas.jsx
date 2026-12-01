@@ -7,6 +7,7 @@ import { inputStyle } from "../../components/inputStyle.js";
 import { PerfilTag } from "../../components/status.jsx";
 import { Modal } from "../../components/Modal.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
+import { ROTULO_PAPEL } from "../../api/pessoas.js";
 
 // Senha inicial: a mesma política do backend (12 caracteres ou mais).
 const TAMANHO_MINIMO_SENHA = 12;
@@ -74,7 +75,7 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
       </PageHeader>
       <DataTable
         rows={rows} loading={false} onRowClick={onEditar || undefined}
-        searchPlaceholder="Buscar por nome, e-mail ou projeto" searchKeys={["nome", "email", "projetosNomes"]}
+        searchPlaceholder="Buscar por nome, e-mail, papel ou projeto" searchKeys={["nome", "email", "papeis", "projetosNomes"]}
         filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
         emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar pessoa" : undefined} onEmptyAction={onNova}
         exportName="pessoas.csv" onToast={onToast} footerLabel="pessoas"
@@ -82,6 +83,7 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
           { key: "nome", label: "Nome" },
           { key: "email", label: "E-mail" },
           { key: "perfil", label: "Perfil de acesso", render: (r) => <PerfilTag perfil={r.perfil} /> },
+          { key: "papeis", label: "Papéis", render: (r) => (r.papeis || []).map((papel) => ROTULO_PAPEL[papel] || papel).join(", ") || "—" },
           { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,

@@ -7,3 +7,6 @@ export { SidePanelLancamento } from "./SidePanelLancamento.jsx";
 export { PainelFinanceiro } from "./PainelFinanceiro.jsx";
 export { LancamentosScreen } from "./LancamentosScreen.jsx";
 export { PrestacaoContasScreen } from "./PrestacaoContasScreen.jsx";
+export { AuditoriaScreen } from "./AuditoriaScreen.jsx";
+export { CategoriasScreen } from "./CategoriasScreen.jsx";
+export { AcessosFinanceirosScreen } from "./AcessosFinanceirosScreen.jsx";

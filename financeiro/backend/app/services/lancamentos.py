@@ -4,7 +4,7 @@
 - valor maior que zero (o sinal vem do tipo);
 - categoria existente, ativa e do mesmo tipo do lancamento;
 - status valido para o tipo; "A pagar"/"A receber" exigem vencimento;
-- projeto existente (ou nenhum: financeiro geral);
+- projeto existente e obrigatorio;
 - ciclo, quando informado, do MESMO projeto do lancamento;
 - conta ativa e vinculada ao MESMO projeto do lancamento;
 - descricao vazia vira "Despesa — <categoria>" / "Entrada — <categoria>".
@@ -27,8 +27,9 @@ from app.services.projetos import projeto_existe
 # Campos que a edicao parcial nao aceita como `null`.
 NAO_NULOS = {
     "tipo", "valor", "data_iso", "descricao", "rubrica", "status",
-    "conta_financeira_id", "fonte_recurso", "forma_pagamento", "contato", "observacoes",
+    "conta_financeira_id", "forma_pagamento", "contato", "observacoes",
     "doador_anonimo",
+    "tipo_doador",
 }
 
 # Nome na API (o da tela) -> coluna. O SQL do Supabase chama `contato` de
@@ -39,6 +40,7 @@ CAMPOS_SIMPLES = {
     "contato": "contato_nome",
     "contato_documento": "contato_documento",
     "doador_anonimo": "doador_anonimo",
+    "tipo_doador": "tipo_doador",
     "observacoes": "observacoes",
 }
 
@@ -78,15 +80,17 @@ def saida(lanc: Lancamento) -> LancamentoSaida:
         rubrica=lanc.categoria.nome,
         categoria_id=lanc.categoria_id,
         status=lanc.status,
+        nf_pendente=lanc.tipo == TipoLancamento.SAIDA and lanc.comprovante is None,
         projeto_id=lanc.projeto_id,
         ciclo_id=lanc.ciclo_id,
         conta_financeira_id=lanc.conta_financeira_id,
         conta=lanc.conta.nome,
-        fonte_recurso=lanc.fonte_recurso,
+        fonte_recurso=lanc.fonte_recurso if lanc.tipo == TipoLancamento.ENTRADA else None,
         forma_pagamento=lanc.forma_pagamento,
         contato=lanc.contato_nome,
         contato_documento=lanc.contato_documento,
         doador_anonimo=lanc.doador_anonimo,
+        tipo_doador=lanc.tipo_doador,
         observacoes=lanc.observacoes,
         comprovante=comprovante,
         criado_em=lanc.criado_em,
@@ -160,10 +164,14 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
     # projeto e conta
     if "projeto_id" in dados:
         projeto_id = dados["projeto_id"]
-        if projeto_id is not None and not projeto_existe(db, projeto_id):
+        if projeto_id is None:
+            falha("projetoId", "Projeto obrigatorio.")
+        elif not projeto_existe(db, projeto_id):
             falha("projetoId", "Projeto nao encontrado.")
         else:
             lanc.projeto_id = projeto_id
+    elif criando:
+        falha("projetoId", "Projeto obrigatorio.")
     if "conta_financeira_id" in dados:
         conta = db.get(ContaFinanceira, dados["conta_financeira_id"])
         if conta is None:
@@ -193,6 +201,18 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
         if campo in dados:
             setattr(lanc, coluna, dados[campo])
 
+    # Compatibilidade segura com a flag antiga e com o novo tipo explícito:
+    # qualquer uma das duas marcações de anonimato mantém ambas alinhadas.
+    if lanc.doador_anonimo or lanc.tipo_doador == "anonimo":
+        lanc.doador_anonimo = True
+        lanc.tipo_doador = "anonimo"
+
+    fonte = lanc.fonte_recurso
+    if tipo == TipoLancamento.ENTRADA and fonte is None:
+        falha("fonteRecurso", "Informe a fonte de recursos da entrada.")
+    if tipo == TipoLancamento.SAIDA and "fonte_recurso" in dados and fonte is not None:
+        falha("fonteRecurso", "Fonte de recursos so se aplica a entradas.")
+
     if "descricao" in dados:
         lanc.descricao = dados["descricao"]
     if not lanc.descricao and lanc.categoria is not None and tipo:
@@ -203,6 +223,12 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
 
 
 def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
+    confirmar_excesso = dados.pop("confirmar_excesso", False)
+    # Import local para manter o serviço de orçamento dependente apenas do
+    # contrato público do lançamento e evitar ciclo de importação.
+    from app.services.orcamentos import validar_excesso_lancamento
+
+    validar_excesso_lancamento(db, dados, confirmar_excesso=confirmar_excesso)
     lanc = Lancamento(criado_por=usuario.id, contato_nome="", observacoes="", doador_anonimo=False)
     _aplicar(db, lanc, dados, criando=True)
     db.add(lanc)
@@ -232,20 +258,22 @@ def excluir(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> None:
     antes = auditoria.foto_lancamento(lanc)
     lanc.excluido_em = func.now()
     db.flush()
+    depois = auditoria.foto_lancamento(lanc)
     auditoria.registrar(
         db, usuario_id=usuario.id, acao="excluir", entidade="lancamento",
-        entidade_id=lanc.id, antes=antes,
+        entidade_id=lanc.id, antes=antes, depois=depois,
     )
     db.commit()
 
 
 def restaurar(db: Session, lanc: Lancamento, usuario: UsuarioAutenticado) -> Lancamento:
+    antes = auditoria.foto_lancamento(lanc)
     lanc.excluido_em = None
     lanc.atualizado_em = func.now()
     db.flush()
     auditoria.registrar(
         db, usuario_id=usuario.id, acao="restaurar", entidade="lancamento",
-        entidade_id=lanc.id, depois=auditoria.foto_lancamento(lanc),
+        entidade_id=lanc.id, antes=antes, depois=auditoria.foto_lancamento(lanc),
     )
     db.commit()
     return obter(db, lanc.id)
