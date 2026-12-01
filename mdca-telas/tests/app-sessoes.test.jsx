@@ -950,3 +950,36 @@ test("só o token vai para o armazenamento do navegador", async () => {
   // O e-mail nao entra nesta lista porque o token FALSO deste arquivo e
   // `tk-<email>`; o token real e um JWT e nao carrega e-mail em claro.
 });
+
+/* ------------------------------------------------- olho da senha no login */
+const campoSenha = () => screen.getByPlaceholderText("••••••••");
+
+test("o olho mostra e esconde a senha digitada", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(await screen.findByPlaceholderText("voce@mdca.org.br"), "ana@seed.test");
+  await user.type(campoSenha(), "senha-certa-longa");
+
+  // Escondida por padrão: mostrar é escolha de quem digita, a cada vez.
+  expect(campoSenha()).toHaveAttribute("type", "password");
+
+  await user.click(screen.getByRole("button", { name: "Mostrar senha" }));
+  expect(campoSenha()).toHaveAttribute("type", "text");
+  expect(campoSenha()).toHaveValue("senha-certa-longa");
+
+  await user.click(screen.getByRole("button", { name: "Ocultar senha" }));
+  expect(campoSenha()).toHaveAttribute("type", "password");
+});
+
+test("clicar no olho não tenta entrar", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(await screen.findByPlaceholderText("voce@mdca.org.br"), "ana@seed.test");
+  await user.type(campoSenha(), "senha-certa-longa");
+  await user.click(screen.getByRole("button", { name: "Mostrar senha" }));
+
+  // Dentro de um <form>, botão sem `type="button"` é submit por padrão —
+  // o olho mandaria o login. Nenhuma chamada pode ter saído.
+  expect(fetch.mock.calls.some(([url]) => url === `${PES}/auth/login`)).toBe(false);
+  expect(campoSenha()).toBeVisible();
+});

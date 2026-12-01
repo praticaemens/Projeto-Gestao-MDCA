@@ -33,7 +33,7 @@ import { FICHAS } from "./features/psicologia/fichas.js";
 import { NAV, Sidebar, Topbar } from "./components/navigation.jsx";
 import { menuDaConta, SEM_PORTAL } from "./lib/portais.js";
 import {
-  Moon, Sun,
+  Moon, Sun, Eye, EyeOff,
 } from "lucide-react";
 
 /* =================================================================
@@ -60,6 +60,8 @@ function LoginScreen({ onLoginApi, aviso, tema, onAlternarTema }) {
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState(aviso);
   const [enviando, setEnviando] = useState(false);
+  // Comeca escondida, sempre. Mostrar e escolha de quem digita, a cada vez.
+  const [senhaVisivel, setSenhaVisivel] = useState(false);
 
   async function entrar(e) {
     e.preventDefault();
@@ -100,7 +102,37 @@ function LoginScreen({ onLoginApi, aviso, tema, onAlternarTema }) {
                 <input className="mdca-focus" type="email" autoComplete="username" style={inputStyle(!!erro)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@mdca.org.br" />
               </Field>
               <Field label="Senha">
-                <input className="mdca-focus" type="password" autoComplete="current-password" style={inputStyle(!!erro)} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" />
+                {/* O olho fica DENTRO do campo: `position: relative` no entorno e
+                    `paddingRight` no input para o texto nao passar por baixo do botao. */}
+                <div style={{ position: "relative" }}>
+                  <input
+                    className="mdca-focus"
+                    type={senhaVisivel ? "text" : "password"}
+                    autoComplete="current-password"
+                    style={{ ...inputStyle(!!erro), paddingRight: 44 }}
+                    value={senha}
+                    onChange={(e) => setSenha(e.target.value)}
+                    placeholder="••••••••"
+                  />
+                  {/* `type="button"` nao e detalhe: dentro de um <form>, o padrao
+                      e `submit`, e clicar no olho tentaria entrar. */}
+                  <button
+                    type="button"
+                    className="mdca-focus"
+                    onClick={() => setSenhaVisivel((v) => !v)}
+                    aria-label={senhaVisivel ? "Ocultar senha" : "Mostrar senha"}
+                    aria-pressed={senhaVisivel}
+                    title={senhaVisivel ? "Ocultar senha" : "Mostrar senha"}
+                    style={{
+                      position: "absolute", right: 4, top: 0, bottom: 0, width: 36,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      background: "none", border: "none", padding: 0, cursor: "pointer",
+                      borderRadius: radius.r1,
+                    }}
+                  >
+                    {senhaVisivel ? <EyeOff size={18} color={col.n500} /> : <Eye size={18} color={col.n500} />}
+                  </button>
+                </div>
               </Field>
               <Button variant="primario" type="submit" full disabled={enviando}>{enviando ? "Entrando…" : "Entrar"}</Button>
               <button type="button" onClick={() => setMode("recover")} style={{ background: "none", border: "none", color: col.g700, cursor: "pointer", ...type.corpoCompacto, alignSelf: "center" }}>Esqueci minha senha</button>
