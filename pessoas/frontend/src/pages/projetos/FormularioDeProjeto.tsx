@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Field, Input, Modal, Select } from "@/components/ui";
 import { useAviso } from "@/components/layout/avisoContext";
 import { useAtualizarProjeto, useCriarProjeto, useEixos } from "@/api/projetos";
+import { useCriarContasPadrao, useEuNoFinanceiro } from "@/api/financeiro";
 import { ErroDaApi } from "@/types/api";
 import {
   TIPOS_DE_PROJETO,
@@ -33,6 +34,8 @@ export function FormularioDeProjeto({
   const eixos = useEixos();
   const criar = useCriarProjeto();
   const atualizar = useAtualizarProjeto();
+  const euNoFinanceiro = useEuNoFinanceiro(!projeto);
+  const criarContas = useCriarContasPadrao();
   const [nome, setNome] = useState(projeto?.nome ?? "");
   const [tipo, setTipo] = useState<TipoDeProjeto>(projeto?.tipo ?? "a_definir");
   const [eixoId, setEixoId] = useState<number | null>(projeto?.eixoAtuacaoId ?? null);
@@ -46,6 +49,15 @@ export function FormularioDeProjeto({
 
   function aoSalvar(salvo: Projeto) {
     avisar(projeto ? "Projeto atualizado." : "Projeto criado.");
+    // Projeto novo ja nasce com conta corrente, poupanca e caixa no
+    // financeiro (o que o financeiro espera da tela de cadastro). So para
+    // quem lanca la; para os demais, a tesouraria cria ao aprovar o primeiro
+    // pedido de verba. Falha aqui nao desfaz o projeto: so avisa.
+    if (!projeto && euNoFinanceiro.data?.permissoes.lancar) {
+      criarContas.mutate(salvo.id, {
+        onError: () => avisar("Projeto criado, mas as contas financeiras não foram criadas. A tesouraria pode criá-las depois.", "erro"),
+      });
+    }
     onSalvo?.(salvo);
     onFechar();
   }

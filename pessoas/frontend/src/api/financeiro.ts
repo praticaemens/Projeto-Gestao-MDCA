@@ -51,6 +51,43 @@ export function useProjetosFinanceiros() {
   });
 }
 
+/**
+ * Saldo, entradas e saídas de UM projeto, para a página do projeto (lado
+ * administrativo). O financeiro só responde a quem pode ver aquele projeto
+ * lá (tesouraria, diretoria, admin, coordenação vinculada); para os demais
+ * vem 403 e a seção simplesmente não aparece.
+ */
+export function useProjetoFinanceiro(projetoId: number | undefined, habilitado = true) {
+  return useQuery({
+    queryKey: ["financeiro", "projetos", projetoId],
+    queryFn: () => requisitar<ProjetoFinanceiro>(`/projetos/${projetoId}`, { servico: fin }),
+    enabled: habilitado && projetoId !== undefined,
+    retry: false,
+  });
+}
+
+/**
+ * Conta corrente, poupança e caixa do projeto no financeiro — o que o
+ * financeiro espera que a tela faça ao cadastrar projeto (financeiro/docs/
+ * API.md, "Criar projeto → criar 3 contas"). Idempotente: só cria as que
+ * faltam. Sem conta, nenhum pedido de verba do projeto pode ser aprovado.
+ */
+export function useCriarContasPadrao() {
+  const cliente = useQueryClient();
+  return useMutation({
+    mutationFn: (projetoId: number) =>
+      requisitar<ContaFinanceira[]>("/contas-financeiras/padrao", {
+        metodo: "POST",
+        corpo: { projetoId },
+        servico: fin,
+      }),
+    onSuccess: () => {
+      void cliente.invalidateQueries({ queryKey: ["financeiro", "contas"] });
+      void cliente.invalidateQueries({ queryKey: ["financeiro", "projetos"] });
+    },
+  });
+}
+
 export function useContasFinanceiras() {
   return useQuery({
     queryKey: ["financeiro", "contas"],
