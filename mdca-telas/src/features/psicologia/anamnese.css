@@ -1,0 +1,37 @@
+/* Impressão da anamnese.
+
+   Por que `window.print()` e não biblioteca de PDF: jsPDF e companhia custam
+   100-300 KB no bundle — acabamos de cortar o carregamento inicial pela
+   metade e não vale gastar isso de volta. O "Salvar como PDF" do navegador
+   produz PDF de verdade, com texto selecionável e acentuação certa.
+
+   O MESMO bloco (`.anamnese-documento`) é o que se lê na tela e o que sai no
+   papel: um documento só, sem versão escondida para imprimir que pode
+   divergir da visível.
+
+   Não há truque de `position: absolute` + `visibility` aqui. O CSS global de
+   impressão (`src/App.jsx`) já esconde sidebar e topbar e solta o overflow;
+   tirar o documento do fluxo quebraria a paginação de documento longo, e os
+   navegadores divergem nisso. */
+
+@media print {
+  /* Botões, dicas e navegação não vão para o papel. */
+  .anamnese-nao-imprime { display: none !important; }
+
+  .anamnese-documento {
+    color: #000;
+    background: #fff;
+  }
+
+  /* O par rótulo/resposta é a menor unidade que não deve partir. Evitar a
+     quebra na SEÇÃO inteira deixaria meia página em branco antes das longas. */
+  .anamnese-par { break-inside: avoid; page-break-inside: avoid; }
+  .anamnese-documento h2 { break-after: avoid; page-break-after: avoid; }
+
+  .anamnese-documento h1 { font-size: 18pt; }
+  .anamnese-documento h2 { font-size: 12pt; border-bottom: 1px solid #999; }
+  .anamnese-documento dt { font-size: 9pt; color: #444; }
+  .anamnese-documento dd { font-size: 11pt; }
+
+  @page { margin: 18mm 15mm; }
+}

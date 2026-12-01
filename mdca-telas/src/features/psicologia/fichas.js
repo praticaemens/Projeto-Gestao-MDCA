@@ -47,7 +47,111 @@ const FILHOS = [
 
 const DADOS_BANCARIOS = [texto("banco", "Banco", "terco"), texto("conta", "Conta bancária nº", "terco"), texto("agencia", "Agência", "terco")];
 
+
+/* ---------------------------------------------------------------- anamnese
+
+   Roteiro de anamnese infantil (spec 018). A estrutura e a que se repete nos
+   modelos de entrevista inicial com os responsaveis: identificacao, queixa,
+   gestacao e parto, desenvolvimento, saude, rotina, familia e escola.
+
+   DUAS coisas que vieram da pesquisa e nao sao obvias:
+
+   1. O relato dos responsaveis fica SEPARADO da observacao clinica. Misturar
+      os dois e o erro classico — meses depois ninguem sabe o que a mae disse
+      e o que a psicologa concluiu.
+   2. Nenhum campo e obrigatorio, de proposito. Anamnese e conversa: a pessoa
+      responde o que sabe e o que quer, e formulario que trava sem resposta
+      empurra quem preenche a inventar.
+
+   Isto e um PONTO DE PARTIDA montado de modelos publicos, nao um protocolo
+   validado. A psicologa da MDCA deve ajustar os campos ao que ela usa — e o
+   lugar de ajustar e aqui. */
+const ANAMNESE_IDENTIFICACAO = [
+  // Os quatro primeiros chegam preenchidos do cadastro da crianca.
+  texto("nome", "Nome da criança", "inteira"),
+  data("nascimento", "Data de nascimento"), numero("idade", "Idade"),
+  texto("projeto", "Projeto", "terco"),
+  texto("responsavel", "Responsável que presta as informações"),
+  texto("parentesco", "Parentesco com a criança", "terco"),
+  data("dataEntrevista", "Data da entrevista"),
+  texto("comQuemMora", "Com quem a criança mora", "inteira"),
+];
+
+const ANAMNESE_QUEIXA = [
+  area("queixa", "Queixa principal — nas palavras de quem procurou", 4),
+  area("inicio", "Quando começou e como evoluiu", 3),
+  area("tentativas", "O que já foi tentado (atendimentos, encaminhamentos, medicação)", 3),
+  texto("encaminhadoPor", "Encaminhado por", "metade"),
+];
+
+const ANAMNESE_GESTACAO = [
+  opcao("gestacaoPlanejada", "A gestação foi planejada", ["Sim", "Não", "Não informado"]),
+  area("gestacaoIntercorrencias", "Como foi a gestação (pré-natal, intercorrências, uso de medicação)", 3),
+  opcao("tipoParto", "Tipo de parto", ["Normal", "Cesárea", "Não informado"]),
+  numero("semanas", "Semanas de gestação"), numero("pesoNascer", "Peso ao nascer (g)"),
+  area("pos", "Primeiros dias e amamentação", 3),
+];
+
+const ANAMNESE_DESENVOLVIMENTO = [
+  numero("idadeSentou", "Sentou com (meses)"), numero("idadeAndou", "Andou com (meses)"),
+  numero("idadeFalou", "Primeiras palavras (meses)"),
+  area("linguagem", "Linguagem hoje — como se comunica e se faz entender", 3),
+  area("motor", "Coordenação e movimento", 3),
+  opcao("controleEsfincter", "Controle de esfíncteres", ["Completo", "Parcial", "Ainda não", "Não informado"]),
+];
+
+const ANAMNESE_SAUDE = [
+  area("doencas", "Doenças, internações e cirurgias", 3),
+  area("medicacao", "Medicação em uso", 2),
+  area("alergias", "Alergias", 2),
+  opcao("visaoAudicao", "Já avaliou visão e audição", ["Sim", "Não", "Não informado"]),
+  area("acompanhamentos", "Acompanhamentos em curso (neuro, fono, TO, psiquiatria)", 3),
+];
+
+const ANAMNESE_ROTINA = [
+  area("sono", "Sono — horário, qualidade, onde dorme", 3),
+  area("alimentacao", "Alimentação — apetite, seletividade, autonomia", 3),
+  area("brincar", "Como brinca e do que gosta", 3),
+  area("telas", "Uso de telas", 2),
+  area("autonomia", "Autonomia no dia a dia (vestir, higiene)", 2),
+];
+
+const ANAMNESE_FAMILIA = [
+  area("composicao", "Quem mora na casa e o que cada um faz", 3),
+  area("relacoes", "Como são as relações em casa", 3),
+  area("mudancas", "Mudanças importantes (perdas, separações, mudanças de casa ou cidade)", 3),
+  area("limites", "Como são colocados os limites", 3),
+];
+
+const ANAMNESE_ESCOLA = [
+  texto("escola", "Escola"), texto("serie", "Ano/série", "terco"),
+  area("adaptacao", "Adaptação e relação com colegas e professores", 3),
+  area("aprendizagem", "Como vai a aprendizagem", 3),
+  area("escolaRelato", "O que a escola relata", 3),
+];
+
+const ANAMNESE_OBSERVACAO = [
+  area("observacao", "Observação clínica — o que a psicóloga observou, separado do relato acima", 6),
+  area("hipoteses", "Hipóteses e encaminhamentos", 4),
+  texto("profissional", "Profissional responsável", "metade"),
+];
+
 export const FICHAS = [
+  {
+    key: "anamnese", titulo: "Anamnese infantil", alvo: "crianca",
+    descricao: "Entrevista inicial com os responsáveis: história de vida, desenvolvimento, saúde, rotina, família e escola.",
+    secoes: [
+      { titulo: "Identificação", campos: ANAMNESE_IDENTIFICACAO },
+      { titulo: "Queixa e encaminhamento", campos: ANAMNESE_QUEIXA },
+      { titulo: "Gestação, parto e primeiros meses", campos: ANAMNESE_GESTACAO },
+      { titulo: "Desenvolvimento", campos: ANAMNESE_DESENVOLVIMENTO },
+      { titulo: "Saúde", campos: ANAMNESE_SAUDE },
+      { titulo: "Rotina", campos: ANAMNESE_ROTINA },
+      { titulo: "Família e convivência", campos: ANAMNESE_FAMILIA },
+      { titulo: "Escola e aprendizagem", campos: ANAMNESE_ESCOLA },
+      { titulo: "Observação clínica", campos: ANAMNESE_OBSERVACAO },
+    ],
+  },
   {
     key: "evolucao", titulo: "Ficha de Evolução", alvo: "crianca",
     descricao: "Registro de atendimento e encaminhamentos de um educando.",

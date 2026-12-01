@@ -41,6 +41,7 @@ const NAV = {
     label: "Psicologia", icon: HeartHandshake,
     items: [
       { key: "atendimentos", label: "Atendimentos", icon: ClipboardList },
+      { key: "anamnese", label: "Anamnese", icon: FileText },
       { key: "meusprojetos", label: "Meus projetos", icon: FolderKanban },
       { key: "calendario", label: "Calendário", icon: Calendar },
       { key: "fichas", label: "Fichas", icon: FileText },

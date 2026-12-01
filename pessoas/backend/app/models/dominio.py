@@ -63,6 +63,8 @@ class AlvoFicha(StrEnum):
 # escreveu e `psicologo` leem — nem `admin`.
 MODELOS_DE_FICHA = {
     "evolucao": AlvoFicha.PROJETO,
+    # Anamnese infantil (spec 018): entrevista inicial sobre UMA crianca.
+    "anamnese": AlvoFicha.CRIANCA,
     "educando": AlvoFicha.CRIANCA,
     "ingresso": AlvoFicha.PESSOA,
     "autonomo": AlvoFicha.PESSOA,
@@ -70,7 +72,10 @@ MODELOS_DE_FICHA = {
     "admissao": AlvoFicha.PESSOA,
     "voluntario": AlvoFicha.PESSOA,
 }
-MODELOS_PSICOSSOCIAIS = frozenset({"evolucao"})
+# Conteudo psicossocial: so a psicologia escreve, e so autor e psicologia leem
+# (RN08). A anamnese entra aqui por isso — e historia de vida, gestacao,
+# saude e familia de uma crianca, o dado mais sensivel que o sistema guarda.
+MODELOS_PSICOSSOCIAIS = frozenset({"evolucao", "anamnese"})
 
 
 def check_em(coluna: str, valores) -> str:

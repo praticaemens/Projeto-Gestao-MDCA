@@ -20,7 +20,7 @@ import { PatrimonioScreen } from "./features/financeiro/PatrimonioScreen.jsx";
 import { DoacoesScreen } from "./features/financeiro/DoacoesScreen.jsx";
 import { TransparenciaPublica } from "./features/financeiro/TransparenciaPublica.jsx";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, ROTULO_DAS_ABAS, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
-import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
+import { NovoAtendimentoModal, AtendimentosScreen, AnamneseScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 
 /* Sob demanda: o painel e a unica tela que usa `recharts`, que com o `d3`
    junto pesa 466 KB — quase metade do que o site baixava. Quem entra no
@@ -481,8 +481,11 @@ export default function App() {
       showToast("Ficha de evolução salva.");
     });
   }
+  /** Devolve `true` se gravou. A tela PRECISA disso: sem o retorno, ela
+      fechava o formulario e descartava o texto antes de saber se o servidor
+      aceitou — e uma sessao expirada apagava a entrevista inteira. */
   function salvarFichaPreenchida(f) {
-    executar(() => apiPessoas.salvarFicha(f), (ficha) => {
+    return executar(() => apiPessoas.salvarFicha(f), (ficha) => {
       setFichasPreenchidas((l) => [ficha, ...l]); // fichas salvas não são editáveis
       showToast("Ficha salva e associada.");
     });
@@ -1168,6 +1171,15 @@ export default function App() {
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "atendimentos" && (
               <AtendimentosScreen atendimentos={atendimentos} projetos={projetosComCapa} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
             )}
+            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "anamnese" && (
+              <AnamneseScreen
+                criancas={criancas}
+                projetos={projetosComCapa}
+                fichas={fichasPreenchidas}
+                onSalvar={salvarFichaPreenchida}
+                onToast={showToast}
+              />
+            )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "meusprojetos" && (
               <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
             )}
@@ -1183,7 +1195,7 @@ export default function App() {
               </>
             )}
             {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && section === "fichas" && (
-              <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
+              <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao" && f.modelo !== "anamnese")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
             )}
 
             {/* ---------------- FICHA DE EVOLUÇÃO ---------------- */}
@@ -1339,7 +1351,7 @@ function GlobalStyle() {
       .mdca-root * { box-sizing: border-box; }
       .mdca-root button { color: inherit; font-family: inherit; }
       .mdca-focus:focus-visible { outline: 2px solid ${col.g400}; outline-offset: 2px; }
-      input:focus, select:focus { outline: none; border-color: ${col.g400} !important; box-shadow: 0 0 0 2px ${col.g100}; }
+      input:focus, select:focus, textarea:focus { outline: none; border-color: ${col.g400} !important; box-shadow: 0 0 0 2px ${col.g100}; }
       .mdca-root input:-webkit-autofill,
       .mdca-root input:-webkit-autofill:hover,
       .mdca-root input:-webkit-autofill:focus {

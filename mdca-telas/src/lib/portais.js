@@ -11,6 +11,10 @@ const ITEM_PERMITIDO = {
   solicitacoes: (p) => p.administrar,
   fichas: (p) => p.preencherFichas,
   atendimentos: (p) => p.atender,
+  // Anamnese e conteudo psicossocial (RN08): so a psicologia escreve e le.
+  // Esconder aqui nao e controle — o backend recusa a escrita e nao devolve
+  // a ficha na leitura —, mas nao se oferece porta que vai dar 403.
+  anamnese: (p) => p.atender,
 };
 
 export const SEM_PORTAL = "Sua conta ainda não tem acesso a nenhum portal. Fale com quem administra o sistema.";

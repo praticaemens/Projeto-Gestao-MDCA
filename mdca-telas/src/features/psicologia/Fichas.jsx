@@ -1,5 +1,12 @@
 import { useState } from "react";
 import { FICHAS } from "./fichas.js";
+
+/* Fichas com tela propria nao aparecem no catalogo generico: abrir a mesma
+   ficha por dois caminhos diferentes, com fluxos diferentes, confunde mais do
+   que ajuda. `FICHAS` continua inteira para resolver o modelo de um registro
+   ja salvo. */
+const COM_TELA_PROPRIA = new Set(["anamnese"]);
+const CATALOGO = FICHAS.filter((m) => !COM_TELA_PROPRIA.has(m.key));
 import { col, type, sp, radius } from "../../design/tokens.js";
 import { idadeDe } from "../../lib/idade.js";
 import { Button, Field, PageHeader, Card } from "../../components/ui.jsx";
@@ -14,19 +21,24 @@ const LARGURA_CAMPO = {
   terco: "1 1 calc(33% - 11px)",
 };
 
-function CampoFicha({ campo, valor, onChange }) {
+export function CampoFicha({ campo, valor, onChange }) {
   const flex = LARGURA_CAMPO[campo.w] || LARGURA_CAMPO.metade;
+  /* `aria-label` repetindo o rotulo visivel nao e redundancia a toa: o
+     `Field` desenha o `<label>` como IRMAO do controle, sem `htmlFor`, entao
+     nao ha associacao nenhuma — leitor de tela anuncia "campo de texto, em
+     branco" em formulario de sessenta campos. O conserto de raiz e no
+     `Field`, que e compartilhado; aqui resolve onde mais pesa. */
   const envolver = (conteudo) => (
     <div style={{ flex, minWidth: 180, display: "flex" }}>
       <Field label={campo.label}>{conteudo}</Field>
     </div>
   );
   if (campo.tipo === "area") {
-    return envolver(<textarea className="mdca-focus" rows={campo.linhas} style={{ ...inputStyle(false), height: "auto", padding: "10px 12px", resize: "vertical", fontFamily: "inherit" }} value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />);
+    return envolver(<textarea className="mdca-focus" aria-label={campo.label} rows={campo.linhas} style={{ ...inputStyle(false), height: "auto", padding: "10px 12px", resize: "vertical", fontFamily: "inherit" }} value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />);
   }
   if (campo.tipo === "selecao") {
     return envolver(
-      <select className="mdca-focus" style={inputStyle(false)} value={valor ?? ""} onChange={(e) => onChange(e.target.value)}>
+      <select className="mdca-focus" aria-label={campo.label} style={inputStyle(false)} value={valor ?? ""} onChange={(e) => onChange(e.target.value)}>
         <option value="">Selecione</option>
         {campo.opcoes.map((o) => <option key={o}>{o}</option>)}
       </select>
@@ -84,7 +96,7 @@ function CampoFicha({ campo, valor, onChange }) {
     );
   }
   const tipoInput = campo.tipo === "data" ? "date" : campo.tipo === "numero" ? "number" : "text";
-  return envolver(<input className="mdca-focus" type={tipoInput} style={inputStyle(false)} value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />);
+  return envolver(<input className="mdca-focus" aria-label={campo.label} type={tipoInput} style={inputStyle(false)} value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />);
 }
 
 function FichaFormulario({ modelo, inicial, alvos, onVoltar, onSalvar }) {
@@ -193,7 +205,7 @@ export function FichasScreen({ fichas, criancas, pessoas, onSalvar, onToast }) {
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s5 }}>
       <PageHeader title="Fichas" />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: sp.s4 }}>
-        {FICHAS.map((m) => (
+        {CATALOGO.map((m) => (
           <div key={m.key} style={{ background: col.sec, border: `1px solid ${col.n100}`, borderRadius: radius.r3, padding: sp.s4, display: "flex", flexDirection: "column", gap: sp.s3 }}>
             <div style={{ display: "flex", alignItems: "center", gap: sp.s2 }}>
               <FileText size={18} color={col.g600} />
@@ -210,7 +222,7 @@ export function FichasScreen({ fichas, criancas, pessoas, onSalvar, onToast }) {
       <DataTable
         rows={rows} loading={false} onRowClick={(r) => setAberta({ modelo: FICHAS.find((m) => m.key === r.modelo), registro: fichas.find((f) => f.id === r.id) })}
         searchPlaceholder="Buscar por ficha ou alvo" searchKeys={["ficha", "alvosNomes"]}
-        filtro={{ label: "Ficha", opcoes: FICHAS.map((m) => m.titulo), valor: (r) => r.ficha }}
+        filtro={{ label: "Ficha", opcoes: CATALOGO.map((m) => m.titulo), valor: (r) => r.ficha }}
         emptyPrimeiro="Nenhuma ficha preenchida ainda."
         exportName="fichas.csv" onToast={onToast} footerLabel="fichas"
         columns={[
