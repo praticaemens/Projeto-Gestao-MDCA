@@ -475,13 +475,13 @@ test("admin concede, substitui e revoga papéis financeiros pela tela", async ()
   await user.selectOptions(editor.getByRole("combobox", { name: "Conta ativa" }), "102");
   await user.click(editor.getByRole("checkbox", { name: "Diretoria" }));
   await user.click(editor.getByRole("button", { name: "Salvar acesso" }));
-  const linhaBia = await screen.findByRole("row", { name: /Bia Real.*Tesouraria, Diretoria/ });
+  const linhaBia = await screen.findByRole("row", { name: /Bia Real.*Financeiro, Diretoria/ });
   expect(linhaBia).toBeVisible();
   expect(fetch.mock.calls.some(([, opcoes]) => opcoes.method === "PUT" && JSON.parse(opcoes.body).papeis.join(",") === "tesouraria,diretoria")).toBe(true);
 
   await user.click(within(linhaBia).getByRole("button", { name: "Alterar acesso de Bia Real" }));
   const editar = within(screen.getByRole("dialog", { name: "Acesso financeiro — Bia Real" }));
-  await user.click(editar.getByRole("checkbox", { name: "Tesouraria" }));
+  await user.click(editar.getByRole("checkbox", { name: "Financeiro" }));
   await user.click(editar.getByRole("button", { name: "Salvar acesso" }));
   expect(await screen.findByRole("row", { name: /Bia Real.*Diretoria/ })).toBeVisible();
   expect(fetch.mock.calls.some(([, opcoes]) => opcoes.method === "PUT" && JSON.parse(opcoes.body).papeis.join(",") === "diretoria")).toBe(true);
@@ -508,7 +508,7 @@ test("a própria concessão fica desativada para impedir alteração do próprio
   render(<App />);
   await entrar(user, "ana@seed.test");
   await user.click(await screen.findByRole("button", { name: "Acessos financeiros" }));
-  const linhaAna = await screen.findByRole("row", { name: /Ana Real.*Tesouraria/ });
+  const linhaAna = await screen.findByRole("row", { name: /Ana Real.*Financeiro/ });
   expect(within(linhaAna).getByRole("button", { name: "Alterar acesso de Ana Real" })).toBeDisabled();
   expect(within(linhaAna).getByRole("button", { name: "Revogar acesso de Ana Real" })).toBeDisabled();
   expect(within(linhaAna).getByText("Seu próprio acesso não pode ser alterado.")).toBeVisible();
@@ -521,7 +521,7 @@ test("falhas de PUT e DELETE mantêm a concessão e exibem o erro", async () => 
   render(<App />);
   await entrar(user, "ana@seed.test");
   await user.click(await screen.findByRole("button", { name: "Acessos financeiros" }));
-  const linhaBia = await screen.findByRole("row", { name: /Bia Real.*Tesouraria/ });
+  const linhaBia = await screen.findByRole("row", { name: /Bia Real.*Financeiro/ });
 
   falhaPutAcesso = { status: 409, mensagem: "Conflito ao alterar o acesso." };
   await user.click(within(linhaBia).getByRole("button", { name: "Alterar acesso de Bia Real" }));
@@ -529,7 +529,7 @@ test("falhas de PUT e DELETE mantêm a concessão e exibem o erro", async () => 
   await user.click(editor.getByRole("checkbox", { name: "Diretoria" }));
   await user.click(editor.getByRole("button", { name: "Salvar acesso" }));
   expect(await editor.findByRole("alert")).toHaveTextContent("Conflito ao alterar o acesso.");
-  expect(screen.getByRole("row", { name: /Bia Real.*Tesouraria/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Bia Real.*Financeiro/ })).toBeVisible();
   expect(screen.queryByRole("row", { name: /Bia Real.*Diretoria/ })).not.toBeInTheDocument();
   falhaPutAcesso = null;
   await user.click(editor.getByRole("button", { name: "Cancelar" }));
@@ -539,7 +539,7 @@ test("falhas de PUT e DELETE mantêm a concessão e exibem o erro", async () => 
   const confirmacao = within(screen.getByRole("dialog", { name: "Revogar acesso de Bia Real?" }));
   await user.click(confirmacao.getByRole("button", { name: "Revogar acesso" }));
   expect(await confirmacao.findByRole("alert")).toHaveTextContent("Acesso negado para revogar o papel.");
-  expect(screen.getByRole("row", { name: /Bia Real.*Tesouraria/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Bia Real.*Financeiro/ })).toBeVisible();
 });
 
 test("403 da prestação orienta a conta e retorna à Home financeira", async () => {

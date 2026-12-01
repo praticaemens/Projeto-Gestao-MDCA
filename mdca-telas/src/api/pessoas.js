@@ -13,12 +13,18 @@ const TAMANHO = 200;
 const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
 const ddmmaaaa = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 
+/* Rotulo e codigo sao coisas diferentes, de proposito.
+   A CHAVE (`tesouraria`) e o `papel.codigo` do banco, referenciado por
+   `usuario_papel` e semeado em tres migrations dos dois modulos — renomear
+   isso exige migration de dados coordenada entre as equipes.
+   O VALOR e so o que a pessoa le. O time pediu "Financeiro" na tela em
+   2026-12-01, e isso custa esta linha. */
 export const ROTULO_PAPEL = {
   admin: "Administração",
   coordenacao: "Coordenação",
   educador: "Educador",
   psicologo: "Psicólogo",
-  tesouraria: "Tesouraria",
+  tesouraria: "Financeiro",
   diretoria: "Diretoria",
 };
 export const PAPEIS = Object.keys(ROTULO_PAPEL);

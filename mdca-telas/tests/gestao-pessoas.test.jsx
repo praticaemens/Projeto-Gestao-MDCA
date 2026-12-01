@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { NovaPessoaModal, EquipeScreen } from "../src/features/gestao/Pessoas.jsx";
 
 const PAPEIS = ["admin", "coordenacao", "educador", "psicologo", "tesouraria", "diretoria"];
-const ROTULOS = { admin: "Administração", coordenacao: "Coordenação", educador: "Educador", psicologo: "Psicólogo", tesouraria: "Tesouraria", diretoria: "Diretoria" };
+const ROTULOS = { admin: "Administração", coordenacao: "Coordenação", educador: "Educador", psicologo: "Psicólogo", tesouraria: "Financeiro", diretoria: "Diretoria" };
 
 test("cadastro de pessoa exige nome, e-mail e senha inicial e manda o papel escolhido", async () => {
   const user = userEvent.setup();
