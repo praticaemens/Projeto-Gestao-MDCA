@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Plus, Save } from "lucide-react";
 import { cancelada, mensagemDeErro } from "../../api/cliente.js";
 import { listarCategorias } from "../../api/financeiro.js";
-import { baixarArquivoComprovanteItem, comprovanteDeItemValido, criarItem, editarItem, enviarComprovanteItem, listarItens, obterItem } from "../../api/itens.js";
+import { baixarArquivoComprovanteItem, baixarItem, comprovanteDeItemValido, criarItem, editarItem, enviarComprovanteItem, listarItens, obterItem } from "../../api/itens.js";
 import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
 import { ErrorBanner, RestrictedState } from "../../components/feedback.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
@@ -75,9 +75,36 @@ function FormItem({ item, projetos, categorias, gravando, erro, onCancel, onSave
   </Modal>;
 }
 
+function FormBaixa({ item, gravando, erro, onCancel, onSave }) {
+  const [tipoBaixa, setTipoBaixa] = useState("descartado");
+  const [motivoBaixa, setMotivoBaixa] = useState("");
+  const [observacaoBaixa, setObservacaoBaixa] = useState("");
+  const [validar, setValidar] = useState(false);
+  const motivoLimpo = motivoBaixa.trim();
+  const enviar = () => {
+    setValidar(true);
+    if (!motivoLimpo) return;
+    onSave({ tipoBaixa, motivoBaixa: motivoLimpo, observacaoBaixa: observacaoBaixa.trim() || null });
+  };
+  return <Modal title={`Registrar baixa · ${item.nome}`} message="A baixa é permanente e mantém o item disponível no histórico." onCancel={onCancel} onConfirm={enviar} confirmLabel={gravando ? "Registrando…" : "Confirmar baixa"} confirmDisabled={gravando} variant="primario" width={560}>
+    <Field label="Tipo da baixa">
+      <select aria-label="Tipo da baixa" className="mdca-focus" style={inputStyle(false)} value={tipoBaixa} onChange={(e) => setTipoBaixa(e.target.value)}>
+        <option value="descartado">Descartado</option><option value="doado">Doado</option><option value="perdido">Perdido</option><option value="quebrado">Quebrado</option><option value="outro">Outro</option>
+      </select>
+    </Field>
+    <Field label="Motivo da baixa" error={validar && !motivoLimpo ? "Informe o motivo da baixa." : undefined}>
+      <textarea aria-label="Motivo da baixa" className="mdca-focus" style={{ ...inputStyle(false), minHeight: 88, resize: "vertical" }} value={motivoBaixa} onChange={(e) => setMotivoBaixa(e.target.value)} maxLength={1000} />
+    </Field>
+    <Field label="Observação" optional>
+      <textarea aria-label="Observação da baixa" className="mdca-focus" style={{ ...inputStyle(false), minHeight: 72, resize: "vertical" }} value={observacaoBaixa} onChange={(e) => setObservacaoBaixa(e.target.value)} maxLength={2000} />
+    </Field>
+    {erro && <p role="alert" style={{ ...type.corpoCompacto, color: col.danger, margin: 0 }}>{erro.status === 403 ? "Você não tem permissão para baixar este item." : mensagemDeErro(erro)}</p>}
+  </Modal>;
+}
+
 /** Inventário de projeto, separado da lista de lançamentos. A API aplica o
  * escopo de autorização antes da paginação e do total filtrado. */
-export function InventarioScreen({ projetos = [], podeLancar = false, onToast = () => {} }) {
+export function InventarioScreen({ projetos = [], podeLancar = false, podeAdministrar = false, onToast = () => {} }) {
   const [filtros, setFiltros] = useState({ categoriaId: "", projeto: "todos", status: "", busca: "" });
   const [categorias, setCategorias] = useState([]);
   const [pagina, setPagina] = useState(1);
@@ -86,7 +113,9 @@ export function InventarioScreen({ projetos = [], podeLancar = false, onToast = 
   const [erro, setErro] = useState(null);
   const [restrito, setRestrito] = useState(false);
   const [form, setForm] = useState(null);
+  const [itemBaixa, setItemBaixa] = useState(null);
   const [gravando, setGravando] = useState(false);
+  const [gravandoBaixa, setGravandoBaixa] = useState(false);
   const consultaRef = useRef(0);
 
   const consultar = useCallback(async () => {
@@ -122,6 +151,19 @@ export function InventarioScreen({ projetos = [], podeLancar = false, onToast = 
     } finally { setGravando(false); }
   }
 
+  async function salvarBaixa(corpo) {
+    setGravandoBaixa(true);
+    try {
+      await baixarItem(itemBaixa.id, corpo);
+      setItemBaixa(null);
+      onToast("Baixa registrada.");
+      await consultar();
+    } catch (e) {
+      if (e.status === 403) setErro(e);
+      else setErro(e);
+    } finally { setGravandoBaixa(false); }
+  }
+
   async function abrirComprovante(item) {
     try {
       // Busca novamente os metadados antes do arquivo: o comprovante continua
@@ -155,7 +197,7 @@ export function InventarioScreen({ projetos = [], podeLancar = false, onToast = 
     {erro && <ErrorBanner message={`Não foi possível carregar ou salvar o inventário: ${mensagemDeErro(erro)}`} onRetry={consultar} />}
     {dados && <Card>
       <div style={{ overflowX: "auto" }}><table aria-label="Itens do inventário" style={{ width: "100%", borderCollapse: "collapse", minWidth: 750 }}>
-        <thead><tr>{["Item", "Categoria", "Projeto", "Situação", "Qtd.", "Valor de aquisição", "Comprovante", "Ações"].map((h) => <th key={h} style={{ padding: "10px 12px", textAlign: "left", ...type.rotulo, color: col.n500 }}>{h}</th>)}</tr></thead>
+        <thead><tr>{["Item", "Categoria", "Projeto", "Situação", "Qtd.", "Valor de aquisição", "Histórico da baixa", "Comprovante", "Ações"].map((h) => <th key={h} style={{ padding: "10px 12px", textAlign: "left", ...type.rotulo, color: col.n500 }}>{h}</th>)}</tr></thead>
         <tbody>{dados.itens.map((item) => <tr key={item.id}>
           <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{item.nome}</td>
           <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{item.categoria}</td>
@@ -163,8 +205,15 @@ export function InventarioScreen({ projetos = [], podeLancar = false, onToast = 
           <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{rotuloStatus(item.status)}</td>
           <td style={{ padding: "10px 12px", ...type.numerico }}>{item.quantidade}</td>
           <td style={{ padding: "10px 12px", ...type.numerico }}>{moeda(item.valorTotal)}</td>
+          <td style={{ padding: "10px 12px", ...type.corpoCompacto, minWidth: 220 }}>
+            {item.status === "baixado" ? <div>
+              <div><strong>{item.tipoBaixa || "Baixa"}</strong>{item.dataBaixa ? ` · ${item.dataBaixa.split("-").reverse().join("/")}` : ""}</div>
+              <div>Motivo: {item.motivoBaixa || "—"}</div>
+              <div>Observação: {item.observacaoBaixa || "—"}</div>
+            </div> : "—"}
+          </td>
           <td style={{ padding: "10px 12px" }}>{item.comprovante && <Button small variant="secundario" icon={Download} onClick={() => abrirComprovante(item)}>Abrir</Button>}</td>
-          <td style={{ padding: "10px 12px" }}>{podeLancar && <Button small variant="secundario" icon={Save} onClick={() => setForm({ item })}>Editar</Button>}</td>
+          <td style={{ padding: "10px 12px", display: "flex", gap: 6 }}>{podeLancar && <Button small variant="secundario" icon={Save} onClick={() => setForm({ item })}>Editar</Button>}{podeAdministrar && item.status !== "baixado" && <Button small variant="secundario" onClick={() => { setErro(null); setItemBaixa(item); }}>Baixar</Button>}</td>
         </tr>)}</tbody>
       </table></div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: sp.s3, padding: `${sp.s3}px ${sp.s4}px`, borderTop: `1px solid ${col.n100}` }}>
@@ -173,6 +222,7 @@ export function InventarioScreen({ projetos = [], podeLancar = false, onToast = 
       </div>
     </Card>}
     {form && <FormItem item={form.item} projetos={projetos} categorias={categorias} gravando={gravando} erro={erro} onCancel={() => !gravando && setForm(null)} onSave={salvarItem} />}
+    {itemBaixa && <FormBaixa item={itemBaixa} gravando={gravandoBaixa} erro={erro} onCancel={() => !gravandoBaixa && setItemBaixa(null)} onSave={salvarBaixa} />}
   </section>;
 }
 

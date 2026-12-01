@@ -17,7 +17,6 @@ from app.core.erros import conflito, invalido, nao_encontrado
 from app.models.compartilhado import ciclo as ciclo_pessoas
 from app.models.compartilhado import usuario as usuario_pessoas
 from app.models.dominio import (
-    STATUS_CONCLUIDOS,
     STATUS_ITEM_ATIVOS,
     StatusItem,
     TipoCategoria,
@@ -28,7 +27,7 @@ from app.schemas.auth import UsuarioAutenticado
 from app.schemas.item import ItemSaida, ResumoPatrimonio
 from app.schemas.lancamento import ComprovanteSaida
 from app.services import auditoria
-from app.services.filtros import FiltroProjeto, escapar_like, valor_com_sinal
+from app.services.filtros import FiltroProjeto, escapar_like
 from app.services.projetos import projeto_existe
 
 NAO_NULOS = {"tipo", "nome", "descricao", "categoria_id", "quantidade", "valor_unitario", "data_aquisicao", "status"}
@@ -116,6 +115,7 @@ def saida(item: Item, *, referencia: date | None = None) -> ItemSaida:
         data_baixa=item.data_baixa,
         tipo_baixa=item.tipo_baixa,
         motivo_baixa=item.motivo_baixa,
+        observacao_baixa=item.observacao_baixa,
         baixado_por=item.baixado_por,
         comprovante=comprovante,
         criado_em=item.criado_em,
@@ -298,6 +298,7 @@ def baixar(db: Session, item: Item, dados: dict, usuario: UsuarioAutenticado) ->
     item.status = StatusItem.BAIXADO
     item.tipo_baixa = dados["tipo_baixa"]
     item.motivo_baixa = dados["motivo_baixa"]
+    item.observacao_baixa = dados.get("observacao_baixa")
     item.data_baixa = dados.get("data_baixa") or datetime.now(UTC).date()
     item.baixado_por = usuario.id
     item.atualizado_em = func.now()
@@ -313,44 +314,42 @@ def baixar(db: Session, item: Item, dados: dict, usuario: UsuarioAutenticado) ->
 def resumo_patrimonio(
     db: Session, filtro_projeto: FiltroProjeto, *, referencia: date | None = None
 ) -> ResumoPatrimonio:
-    lanc_q = select(func.coalesce(func.sum(valor_com_sinal()), 0)).where(
-        Lancamento.excluido_em.is_(None),
-        Lancamento.status.in_(STATUS_CONCLUIDOS),
-    )
-    if filtro_projeto.geral:
-        lanc_q = lanc_q.where(Lancamento.projeto_id.is_(None))
-    elif filtro_projeto.projeto_id is not None:
-        lanc_q = lanc_q.where(Lancamento.projeto_id == filtro_projeto.projeto_id)
-    elif filtro_projeto.projetos_permitidos is not None:
-        lanc_q = lanc_q.where(Lancamento.projeto_id.in_(filtro_projeto.projetos_permitidos))
-    saldo_contas = Decimal(db.scalar(lanc_q) or 0).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    from app.services import relatorios
 
+    referencia = referencia or datetime.now(UTC).date()
+    composicao = relatorios.composicao_patrimonial(db, filtro_projeto, referencia)
+    saldo_contas = Decimal(composicao["saldoContas"])
+    perm_aquisicao = Decimal(composicao["valorItensPermanentesAquisicao"])
     itens = list(db.scalars(aplicar_filtros(base(), filtro_projeto=filtro_projeto)))
     consumo = Decimal("0.00")
-    perm_aquisicao = Decimal("0.00")
-    perm_contabil = Decimal("0.00")
     ativos = 0
     baixados = 0
 
     for item in itens:
-        if item.status in STATUS_ITEM_ATIVOS:
+        adquirido = item.data_aquisicao <= referencia
+        ativo_na_referencia = item.status in STATUS_ITEM_ATIVOS or (
+            item.status in (StatusItem.BAIXADO, StatusItem.EXTRAVIADO)
+            and item.data_baixa is not None
+            and item.data_baixa > referencia
+        )
+        if not adquirido:
+            continue
+        if ativo_na_referencia:
             ativos += 1
             if item.tipo == TipoItem.CONSUMO:
                 consumo += valor_total(item)
-            else:
-                perm_aquisicao += valor_total(item)
-                perm_contabil += valor_contabil_atual(item, referencia=referencia)
         else:
             baixados += 1
 
-    inventario_ativo = (consumo + perm_contabil).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    inventario_ativo = (consumo + perm_aquisicao).quantize(CENTAVO, rounding=ROUND_HALF_UP)
     return ResumoPatrimonio(
         saldo_contas=saldo_contas,
         valor_itens_consumo=consumo.quantize(CENTAVO, rounding=ROUND_HALF_UP),
-        valor_itens_permanentes_aquisicao=perm_aquisicao.quantize(CENTAVO, rounding=ROUND_HALF_UP),
-        valor_itens_permanentes_contabil=perm_contabil.quantize(CENTAVO, rounding=ROUND_HALF_UP),
+        valor_itens_permanentes_aquisicao=perm_aquisicao,
+        # Campo legado mantido por compatibilidade; a composição não deprecia.
+        valor_itens_permanentes_contabil=perm_aquisicao,
         valor_inventario_ativo=inventario_ativo,
-        patrimonio_total=(saldo_contas + inventario_ativo).quantize(CENTAVO, rounding=ROUND_HALF_UP),
+        patrimonio_total=(saldo_contas + perm_aquisicao).quantize(CENTAVO, rounding=ROUND_HALF_UP),
         itens_ativos=ativos,
         itens_baixados=baixados,
     )

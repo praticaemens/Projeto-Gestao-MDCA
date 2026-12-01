@@ -43,11 +43,24 @@ Sem `modo=mensal`, a resposta e a semântica legadas permanecem inalteradas, inc
 |---|---|
 | Listar itens | `GET /itens?tipo&categoria_id&projeto&status&busca&referencia&pagina&tamanho`; `projeto` aceita ID, `geral` ou `todos`. Responde `itens`, `total`, `pagina`, `tamanho` e `valorTotalFiltrado`. |
 | Criar / consultar / editar item | `POST /itens` (201), `GET /itens/{id}`, `PATCH /itens/{id}`. A criação recebe `tipo`, `nome`, `categoriaId`, `dataAquisicao`, `quantidade` e `valorUnitario`; projeto e demais atributos são opcionais. Quantidade deve ser positiva, valor não negativo e a categoria deve ser ativa e do tipo `item`. |
-| Dar baixa | `POST /itens/{id}/baixa` com `tipoBaixa`, `motivoBaixa` obrigatório e `dataBaixa` opcional. Exige a permissão `lancar`; o item permanece consultável no histórico. |
+| Dar baixa | `POST /itens/{id}/baixa` com `tipoBaixa` e `motivoBaixa` obrigatórios, `observacaoBaixa` opcional e `dataBaixa` opcional. Exige `administrar` (Admin); Tesouraria e coordenação recebem `403`. O item e a trilha de auditoria permanecem consultáveis no histórico. |
 | Comprovante do item | `PUT`, `GET` e `DELETE /itens/{id}/comprovante`; upload multipart no campo `arquivo`, PDF/JPEG/PNG até 10 MB. |
-| Consultar patrimônio | `GET /patrimonio/resumo?projeto&referencia`; `referencia` é uma data ISO (`AAAA-MM-DD`). A resposta traz `composicao`, `saldoContas`, `valorItensPermanentesAquisicao`, `valorInventarioAtivo` e `patrimonioTotal`, além dos campos de compatibilidade existentes. Cada linha de `composicao` tem `tipo`, `itemId`, `nome`, `quantidade`, `valorUnitario` e `valorTotal`. |
+| Consultar patrimônio | `GET /patrimonio/resumo?projeto&referencia` e `GET /patrimonio/relatorio?projeto&referencia`; `referencia` é uma data ISO (`AAAA-MM-DD`). O relatório contém `referencia`, `geradoEm`, `saldos`, `saldoContas`, `itens`, `valorItensPermanentesAquisicao` e `patrimonioTotal`. |
+| Exportar patrimônio | `GET /patrimonio/exportacao?formato=pdf|xlsx&projeto&referencia`; exige autenticação e aplica o mesmo escopo e consulta do relatório. |
 
-O resumo inclui somente lançamentos realizados e não excluídos com data até a referência, e bens permanentes adquiridos até essa data e sem baixa nessa data ou antes. Os bens usam quantidade × valor unitário de aquisição; não há depreciação no resumo. A soma das linhas de `composicao` reconcilia com `patrimonioTotal`. Todas as leituras, gravações, agregados e arquivos respeitam o escopo de projeto descrito abaixo. A migration de Pessoas `0010_leitura_equipe_financeiro` concede à role `financeiro_app` somente leitura das colunas `projeto_id`, `usuario_id` e `papel` em `public.projeto_membro`, com RLS. Pessoas continua como autoridade para os vínculos e alterações da equipe.
+O cálculo usa lançamentos realizados (`Pago`/`Recebido`), não excluídos e com data até a referência, mais quantidade × valor de aquisição dos bens permanentes adquiridos até a referência e ainda ativos nela. Baixa na data de referência já remove o bem; aquisição na data já o inclui. Não há depreciação no resumo nem nos arquivos. PDF e XLSX informam referência e geração, detalham bens e saldos e conciliam com a consulta da tela. Todas as leituras, agregados e arquivos respeitam o escopo de projeto descrito abaixo. A migration de Pessoas `0010_leitura_equipe_financeiro` concede à role `financeiro_app` somente leitura das colunas `projeto_id`, `usuario_id` e `papel` em `public.projeto_membro`, com RLS. Pessoas continua como autoridade para os vínculos e alterações da equipe.
+
+## Doações e privacidade
+
+`GET /api/v1/doacoes` aceita filtros combináveis `inicio`, `fim`, `doador` (`pessoa`, `instituicao`, `anonimo`, `nao_informado`), `valor_minimo`, `valor_maximo`, `pagamento`, `projeto`, `pagina` e `tamanho`. A resposta inclui `itens`, `total` e `totais` (`valorTotal`, `quantidade`) calculados sobre toda a seleção filtrada, antes da paginação. Somente entradas cuja fonte de recurso é `Doações` são listadas. Registros antigos passam a `nao_informado`, exceto os explicitamente marcados anônimos; não se infere pessoa ou instituição pelo nome/documento.
+
+`GET /api/v1/doacoes/exportar` aceita os mesmos filtros e produz CSV. Diretoria pode consultar, mas o servidor omite nome/documento; Tesouraria/Admin recebem identificação somente quando o registro não é anônimo. O anonimato prevalece para todos os papéis. O escopo por projeto é aplicado no servidor antes dos totais, da paginação e do CSV.
+
+## Transparência pública agregada
+
+`GET /api/v1/transparencia/publica` é anônimo e retorna snapshots mensais com totais de entradas recebidas e saídas pagas por rótulo público. A resposta contém somente mês, rótulo e valores agregados; não inclui nomes, documentos, observações, comprovantes ou IDs internos.
+
+Somente Admin gerencia rótulos em `GET /api/v1/transparencia/categorias`, `PUT /api/v1/transparencia/categorias/{categoria_id}` (`{rotuloPublico}`) e `DELETE` da mesma rota. `POST /api/v1/transparencia/publicar` permite reprocessamento administrativo. O job diário usa `python -m app.scripts.publicar_transparencia`, no diretório `financeiro/backend`; configure o agendador do ambiente para executar `0 9 * * *` UTC, equivalente a 06:00 em `America/Sao_Paulo`. O job reconstrói e substitui os snapshots mensais, sem duplicar movimentos. Se algum movimento elegível não tiver rótulo, a operação retorna falha e mantém todos os snapshots anteriores. Para ativar em produção, cadastre o comando no serviço de agendamento com a variável `DATABASE_URL` da role `financeiro_app`.
 
 ## Orçamento anual
 
@@ -98,13 +111,13 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 
 Tesouraria e Admin mantêm acesso financeiro amplo; Diretoria tem leitura geral e não pode gravar. Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py` e escopo em `backend/app/services/acesso_projeto.py`.
 
-Campos novos do lançamento, todos opcionais e sem tela ainda: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento` e `doadorAnonimo` (o nome do doador anônimo não sai no CSV).
+Campos opcionais do lançamento: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento`, `doadorAnonimo` e `tipoDoador` (`pessoa`, `instituicao`, `anonimo` ou `nao_informado`). A classificação padrão e segura é `nao_informado`; o nome/documento de um registro anônimo nunca sai na consulta ou no CSV de doações.
 
 ## Inventário: comprovante e campos adiados
 
 O comprovante do item continua sendo um **arquivo**, enviado em `PUT /itens/{id}/comprovante` (multipart, campo `arquivo`), consultado em `GET /itens/{id}/comprovante` e removido em `DELETE /itens/{id}/comprovante`. São aceitos PDF, JPEG ou PNG de até 10 MB. O detalhe devolve metadados do arquivo e a URL de download.
 
-O número da nota fiscal/recibo e a observação opcional da baixa **não fazem parte deste contrato** e permanecem como trabalho futuro. A baixa atual recebe `tipoBaixa`, `motivoBaixa` obrigatório e `dataBaixa` opcional; não recebe nem devolve observação.
+O número da nota fiscal/recibo permanece fora deste contrato. A observação da baixa é devolvida como `observacaoBaixa` no item e registrada no evento de auditoria separada do motivo.
 
 ## Semântica dos números (a mesma da tela)
 

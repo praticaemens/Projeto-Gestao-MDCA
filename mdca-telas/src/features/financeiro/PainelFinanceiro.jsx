@@ -282,7 +282,7 @@ function PainelFinanceiro({ nome, lancamentos, projetos, contasFinanceiras = [],
               <small>Inventário ativo</small>
               <strong>{fmtBRL(resumoPatrimonio.valorInventarioAtivo)}</strong>
               <span className="financeiro-patrimonio-detalhe">
-                Consumo {fmtBRL(resumoPatrimonio.valorItensConsumo)} · Permanente contábil {fmtBRL(resumoPatrimonio.valorItensPermanentesContabil)}
+                Consumo {fmtBRL(resumoPatrimonio.valorItensConsumo)} · Permanente (valor de aquisição) {fmtBRL(resumoPatrimonio.valorItensPermanentesAquisicao)}
               </span>
             </div>
           </div>

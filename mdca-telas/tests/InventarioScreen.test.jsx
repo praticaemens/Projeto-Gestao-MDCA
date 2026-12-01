@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InventarioScreen } from "../src/features/financeiro/InventarioScreen.jsx";
 import { listarCategorias } from "../src/api/financeiro.js";
-import { baixarArquivoComprovanteItem, comprovanteDeItemValido, criarItem, editarItem, enviarComprovanteItem, listarItens, obterItem } from "../src/api/itens.js";
+import { baixarArquivoComprovanteItem, baixarItem, comprovanteDeItemValido, criarItem, editarItem, enviarComprovanteItem, listarItens, obterItem } from "../src/api/itens.js";
 
 jest.mock("../src/api/financeiro.js", () => ({ listarCategorias: jest.fn() }));
 jest.mock("../src/api/itens.js", () => ({
   listarItens: jest.fn(), obterItem: jest.fn(), criarItem: jest.fn(), editarItem: jest.fn(),
   enviarComprovanteItem: jest.fn(), comprovanteDeItemValido: jest.fn(() => true), baixarArquivoComprovanteItem: jest.fn(),
+  baixarItem: jest.fn(),
 }));
 
 const pagina = (itens = [], total = itens.length, numero = 1) => ({ itens, total, pagina: numero, tamanho: 20, valorTotalFiltrado: itens.reduce((s, i) => s + i.valorTotal, 0) });
@@ -20,7 +21,54 @@ beforeEach(() => {
   criarItem.mockResolvedValue(item(9));
   editarItem.mockResolvedValue(item(1));
   enviarComprovanteItem.mockResolvedValue(item(9, { comprovante: { nome: "nota.pdf" } }));
+  baixarItem.mockResolvedValue(item(1, { status: "baixado", tipoBaixa: "doado", motivoBaixa: "Doação", observacaoBaixa: "Entregue à escola" }));
   comprovanteDeItemValido.mockReturnValue(true);
+});
+
+test("Admin registra baixa com motivo obrigatório, observação opcional e vê os dados após recarga", async () => {
+  const atualizado = item(1, { status: "baixado", tipoBaixa: "doado", dataBaixa: "2026-11-29", motivoBaixa: "Doação para escola", observacaoBaixa: "Entregue à coordenação" });
+  listarItens.mockResolvedValueOnce(pagina([item(1)])).mockResolvedValue(pagina([atualizado]));
+  const user = userEvent.setup();
+  render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
+  await screen.findByText("Item 1");
+  await user.click(screen.getByRole("button", { name: "Baixar" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
+  expect(screen.getByText("Informe o motivo da baixa.")).toBeInTheDocument();
+  expect(baixarItem).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText("Motivo da baixa"), "Doação para escola");
+  await user.type(screen.getByLabelText("Observação da baixa"), "Entregue à coordenação");
+  await user.selectOptions(screen.getByLabelText("Tipo da baixa"), "doado");
+  await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
+  await waitFor(() => expect(baixarItem).toHaveBeenCalledWith(1, {
+    tipoBaixa: "doado", motivoBaixa: "Doação para escola", observacaoBaixa: "Entregue à coordenação",
+  }));
+  expect(await screen.findByText("Motivo: Doação para escola")).toBeInTheDocument();
+  expect(screen.getByText("Observação: Entregue à coordenação")).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /Item 1/ })).toHaveTextContent("doado · 29/11/2026");
+});
+
+test("omitir observação envia nulo e perfil sem administração não recebe ação de baixa", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeLancar />);
+  await screen.findByText("Item 1");
+  expect(screen.queryByRole("button", { name: "Baixar" })).not.toBeInTheDocument();
+  rerender(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
+  await user.click(await screen.findByRole("button", { name: "Baixar" }));
+  await user.type(screen.getByLabelText("Motivo da baixa"), "Descarte");
+  await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
+  await waitFor(() => expect(baixarItem).toHaveBeenCalledWith(1, { tipoBaixa: "descartado", motivoBaixa: "Descarte", observacaoBaixa: null }));
+});
+
+test("baixa negada com 403 informa a recusa sem registrar sucesso", async () => {
+  baixarItem.mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403 }));
+  const user = userEvent.setup();
+  render(<InventarioScreen projetos={[{ id: 12, nome: "Projeto A" }]} podeAdministrar />);
+  await screen.findByText("Item 1");
+  await user.click(screen.getByRole("button", { name: "Baixar" }));
+  await user.type(screen.getByLabelText("Motivo da baixa"), "Baixa de teste");
+  await user.click(screen.getByRole("button", { name: "Confirmar baixa" }));
+  expect(await screen.findByText("Você não tem permissão para baixar este item.")).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Registrar baixa · Item 1" })).toBeInTheDocument();
 });
 
 test("combina categoria/projeto/status/busca e mantém paginação do servidor", async () => {

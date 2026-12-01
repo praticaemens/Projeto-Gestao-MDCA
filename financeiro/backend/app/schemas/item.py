@@ -49,6 +49,7 @@ class ItemSaida(ModeloDaApi):
     data_baixa: date | None
     tipo_baixa: TipoBaixa | None
     motivo_baixa: str | None
+    observacao_baixa: str | None
     baixado_por: int | None
     comprovante: ComprovanteSaida | None
     criado_em: datetime
@@ -104,9 +105,12 @@ class ItemEdicao(ModeloDaApi):
 class ItemBaixa(ModeloDaApi):
     tipo_baixa: TipoBaixa
     motivo_baixa: str = Field(min_length=1, max_length=1000)
+    observacao_baixa: str | None = Field(default=None, max_length=2000)
     data_baixa: date | None = None
 
     _aparar_motivo = field_validator("motivo_baixa", mode="before")(_aparar)
+
+    _aparar_observacao = field_validator("observacao_baixa", mode="before")(_aparar_ou_nulo)
 
 
 class PaginaItens(Pagina[ItemSaida]):

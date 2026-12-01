@@ -33,6 +33,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.db import Base
 from app.models import compartilhado  # noqa: F401  (registra as tabelas referenciadas pelas FKs)
@@ -161,6 +162,8 @@ class Lancamento(Base):
     contato_nome: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
     contato_documento: Mapped[str | None] = mapped_column(String(30), nullable=True)
     doador_anonimo: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    # Classificação explícita adicionada sem inferência de registros antigos.
+    tipo_doador: Mapped[str] = mapped_column(String(20), server_default=text("'nao_informado'"), nullable=False)
     observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
 
     criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
@@ -259,6 +262,7 @@ class Item(Base):
     data_baixa: Mapped[date | None] = mapped_column(Date, nullable=True)
     tipo_baixa: Mapped[str | None] = mapped_column(String(20), nullable=True)
     motivo_baixa: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observacao_baixa: Mapped[str | None] = mapped_column(Text, nullable=True)
     baixado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
     criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
     criado_em: Mapped[datetime] = _carimbo()
@@ -273,6 +277,30 @@ class Item(Base):
     comprovante: Mapped["Comprovante | None"] = relationship(
         "Comprovante", lazy="joined", uselist=False, cascade="all, delete-orphan"
     )
+
+
+class MapeamentoCategoriaPublica(Base):
+    """Rótulo revisado para uso na transparência pública agregada."""
+
+    __tablename__ = "mapeamento_categoria_publica"
+
+    categoria_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("categoria.id", ondelete="CASCADE"), primary_key=True
+    )
+    rotulo_publico: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    criado_em: Mapped[datetime] = _carimbo()
+    atualizado_em: Mapped[datetime] = _carimbo()
+    categoria: Mapped[Categoria] = relationship(Categoria, lazy="joined")
+
+
+class SnapshotTransparencia(Base):
+    """Snapshot mensal público, guardado apenas como rótulos e totais aprovados."""
+
+    __tablename__ = "snapshot_transparencia"
+
+    mes: Mapped[date] = mapped_column(Date, primary_key=True)
+    gerado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    dados: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
 class Comprovante(Base):

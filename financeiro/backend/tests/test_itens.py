@@ -136,14 +136,14 @@ def test_edicao_e_baixa_de_item_com_auditoria(cliente, cenario, administracao):
     sem_motivo = cliente.post(
         f"{URL}/{criado['id']}/baixa",
         json={"tipoBaixa": "descartado", "motivoBaixa": "   "},
-        headers=cenario["h"],
+        headers=administracao,
     )
     assert sem_motivo.status_code == 422
 
     baixado = cliente.post(
         f"{URL}/{criado['id']}/baixa",
         json={"tipoBaixa": "doado", "motivoBaixa": "Repassado a escola parceira", "dataBaixa": "2026-08-15"},
-        headers=cenario["h"],
+        headers=administracao,
     )
     assert baixado.status_code == 200, baixado.text
     corpo = baixado.json()
@@ -158,11 +158,11 @@ def test_edicao_e_baixa_de_item_com_auditoria(cliente, cenario, administracao):
         cliente.post(
             f"{URL}/{criado['id']}/baixa",
             json={"tipoBaixa": "perdido", "motivoBaixa": "Outro"},
-            headers=cenario["h"],
+            headers=administracao,
         ).status_code
         == 409
     )
-    assert cliente.patch(f"{URL}/{criado['id']}", json={"localizacao": "Deposito"}, headers=cenario["h"]).status_code == 409
+    assert cliente.patch(f"{URL}/{criado['id']}", json={"localizacao": "Deposito"}, headers=administracao).status_code == 409
 
     trilha = cliente.get(
         "/api/v1/auditoria", params={"entidade": "item", "entidade_id": criado["id"]}, headers=administracao
@@ -271,10 +271,11 @@ def test_patrimonio_total_e_depreciacao(cliente, cenario, administracao):
     cliente.post(
         f"{URL}/{baixar_id}/baixa",
         json={"tipoBaixa": "quebrado", "motivoBaixa": "Sem conserto"},
-        headers=cenario["h"],
+        headers=administracao,
     )
 
-    # Apos exatamente 365 dias (2027-01-01): depreciacao de 20% -> 1000 - 200 = 800
+    # O patrimônio usa valor de aquisição e ignora o consumo; o detalhe legado
+    # do item ainda calcula depreciação para compatibilidade.
     res_1_ano = cliente.get(
         "/api/v1/patrimonio/resumo",
         params={"referencia": "2027-01-01"},
@@ -283,9 +284,9 @@ def test_patrimonio_total_e_depreciacao(cliente, cenario, administracao):
     assert res_1_ano["saldoContas"] == 800.0
     assert res_1_ano["valorItensConsumo"] == 100.0
     assert res_1_ano["valorItensPermanentesAquisicao"] == 1000.0
-    assert res_1_ano["valorItensPermanentesContabil"] == 800.0
-    assert res_1_ano["valorInventarioAtivo"] == 900.0
-    assert res_1_ano["patrimonioTotal"] == 1700.0
+    assert res_1_ano["valorItensPermanentesContabil"] == 1000.0
+    assert res_1_ano["valorInventarioAtivo"] == 1100.0
+    assert res_1_ano["patrimonioTotal"] == 1800.0
     assert res_1_ano["itensAtivos"] == 2
     assert res_1_ano["itensBaixados"] == 1
 

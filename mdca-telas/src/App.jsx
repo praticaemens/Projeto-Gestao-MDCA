@@ -16,6 +16,9 @@ import { Modal } from "./components/Modal.jsx";
 import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen, CategoriasScreen, AcessosFinanceirosScreen } from "./features/financeiro/index.js";
 import { InventarioScreen } from "./features/financeiro/InventarioScreen.jsx";
 import { OrcamentoScreen, AlertaExcessoOrcamento } from "./features/financeiro/OrcamentoScreen.jsx";
+import { PatrimonioScreen } from "./features/financeiro/PatrimonioScreen.jsx";
+import { DoacoesScreen } from "./features/financeiro/DoacoesScreen.jsx";
+import { TransparenciaPublica } from "./features/financeiro/TransparenciaPublica.jsx";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
@@ -105,6 +108,7 @@ function LoginScreen({ onLoginApi, aviso, tema, onAlternarTema }) {
             </div>
           )}
         </div>
+        <a href="#/transparencia" className="mdca-focus" style={{ ...type.corpoCompacto, color: col.g700 }}>Consultar transparência pública</a>
       </div>
     </div>
   );
@@ -123,6 +127,7 @@ export default function App() {
   const [portalInterno, setPortal] = useState(null);
   const [secaoInterna, setSection] = useState(null);
   const [cadastrosFinanceiros, setCadastrosFinanceiros] = useState(() => window.location.hash === ENDERECO_CADASTROS_FINANCEIROS);
+  const [transparenciaPublica, setTransparenciaPublica] = useState(() => window.location.hash === "#/transparencia");
   const portal = cadastrosFinanceiros ? "administrativo" : portalInterno;
   const section = cadastrosFinanceiros ? "cadastros-padroes" : secaoInterna;
 
@@ -173,6 +178,7 @@ export default function App() {
     function acompanharEndereco() {
       const abrirCadastrosFinanceiros = window.location.hash === ENDERECO_CADASTROS_FINANCEIROS;
       setCadastrosFinanceiros(abrirCadastrosFinanceiros);
+      setTransparenciaPublica(window.location.hash === "#/transparencia");
       if (abrirCadastrosFinanceiros) {
         setProjetoAberto(null);
         setFichaProjeto(null);
@@ -706,6 +712,13 @@ export default function App() {
     setDesfazer(null); setToast(null);
   }
 
+  if (transparenciaPublica) return (
+    <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", minHeight: "100vh" }}>
+      <GlobalStyle />
+      <TransparenciaPublica />
+    </div>
+  );
+
   if (!usuario) return (
     <div className="mdca-root" style={{ fontFamily: "'IBM Plex Sans', sans-serif", minHeight: "100vh" }}>
       <GlobalStyle />
@@ -806,7 +819,16 @@ export default function App() {
               <ProjetosScreen projetos={projetosFinanceirosComCapa} lancamentos={lancamentos} pessoas={contas} onAbrir={setProjetoAberto} onNovo={() => setModal({ tipo: "projeto" })} onToast={showToast} podeCriar={gestao} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "inventario" && (
-              <InventarioScreen projetos={projetosFinanceirosComCapa} podeLancar={podeLancar} onToast={showToast} />
+              <InventarioScreen projetos={projetosFinanceirosComCapa} podeLancar={podeLancar} podeAdministrar={podeAdministrarCategorias} onToast={showToast} />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "patrimonio" && (
+              <PatrimonioScreen projetos={projetosFinanceirosComCapa} />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "doacoes" && (
+              <DoacoesScreen projetos={projetosFinanceirosComCapa} />
+            )}
+            {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "transparencia" && (
+              <TransparenciaPublica podeAdministrar={podeAdministrarCategorias} />
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && section === "orcamento" && (
               <OrcamentoScreen projetos={projetosFinanceirosComCapa} podeEditar={podeLancar} onToast={showToast} />

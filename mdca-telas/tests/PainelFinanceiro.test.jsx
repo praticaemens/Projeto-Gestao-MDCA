@@ -126,10 +126,10 @@ test("exibe card compacto de Patrimônio quando disponível e degrada graciosame
   const cardPatrimonio = await screen.findByRole("region", { name: "Resumo patrimonial" });
   expect(within(cardPatrimonio).getByText(/R\$\s*7\.500,00/)).toBeInTheDocument();
   expect(within(cardPatrimonio).getByText(/R\$\s*5\.000,00/)).toBeInTheDocument();
-  expect(within(cardPatrimonio).getByText(/R\$\s*2\.500,00/)).toBeInTheDocument();
+  expect(within(cardPatrimonio).getAllByText(/R\$\s*2\.500,00/)).toHaveLength(2);
   expect(within(cardPatrimonio).getByText(/8 itens ativos/)).toBeInTheDocument();
   expect(within(cardPatrimonio).getByText(/Consumo R\$\s*400,00/)).toBeInTheDocument();
-  expect(within(cardPatrimonio).getByText(/Permanente contábil R\$\s*2\.100,00/)).toBeInTheDocument();
+  expect(within(cardPatrimonio).getByText(/Permanente \(valor de aquisição\) R\$\s*2\.500,00/)).toBeInTheDocument();
 
   const carregarErro = jest.fn().mockResolvedValue(null);
   rerender(
