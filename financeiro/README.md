@@ -87,9 +87,17 @@ eval "$(./infra/postgres-local-sem-docker.sh --somente-env)"
 Para o banco local, a role `financeiro_app` já é criada pelo `infra/postgres-init/01-schemas.sql`:
 
 ```
-DATABASE_URL=postgresql+psycopg://financeiro_app:financeiro_app_dev@127.0.0.1:54329/mdca
-DATABASE_URL_MIGRATIONS=postgresql+psycopg://dono:dono_dev@127.0.0.1:54329/mdca
+DATABASE_URL=<postgresql+psycopg://USUARIO:SENHA@127.0.0.1:54329/mdca>
+DATABASE_URL_MIGRATIONS=<postgresql+psycopg://USUARIO:SENHA@127.0.0.1:54329/mdca>
 ```
+
+O host e a porta acima são os do `docker-compose.yml` da raiz (`127.0.0.1:54329`,
+banco `mdca`). `USUARIO` e `SENHA` são os da role `financeiro_app` criada pelo
+`01-schemas.sql` — leia lá, ou copie de `backend/.env.example`.
+
+Nenhuma senha é escrita neste arquivo: a trava de `.githooks/pre-commit` recusa
+commit com variável de segredo preenchida, e ela está certa mesmo quando a senha
+é a do banco local.
 
 Use a `financeiro_app` mesmo em desenvolvimento, não o superusuário local: é o que faz um erro de privilégio aparecer na sua máquina em vez de só em produção.
 

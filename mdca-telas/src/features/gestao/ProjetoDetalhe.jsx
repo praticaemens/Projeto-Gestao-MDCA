@@ -11,8 +11,20 @@ import { DataTable } from "../../components/DataTable.jsx";
 import { MenuAdicionar } from "../../components/MenuAdicionar.jsx";
 import { IndicatorCard } from "../../components/IndicatorCard.jsx";
 
-function ProjetoDetalhe({ projeto, lancamentos, contasFinanceiras, pessoas, atendimentos, criancas, eventos = [], onVoltar, onAbrirLancamento, onNovoLancamento, onNovaFicha, onConfigurar, onAdicionarCrianca, onAdicionarFuncionario, onAdicionarEvento, onRemoverCrianca, onRemoverFuncionario, onRemoverEvento, onToast, podeLancar }) {
-  const [aba, setAba] = useState("lancamentos");
+// Nome de cada aba sem a contagem: é o que aparece no caminho do topo (Home > Projeto > Aba).
+const ROTULO_DAS_ABAS = {
+  lancamentos: "Lançamentos",
+  pessoas: "Pessoas envolvidas",
+  criancas: "Crianças",
+  eventos: "Eventos",
+  atendimentos: "Atendimentos",
+};
+
+// `aba` e `onMudarAba` são opcionais: com eles, quem usa o componente (o App) enxerga a aba aberta e a mostra no caminho do topo.
+function ProjetoDetalhe({ aba: abaControlada, onMudarAba, projeto, lancamentos, contasFinanceiras, pessoas, atendimentos, criancas, eventos = [], onVoltar, onAbrirLancamento, onNovoLancamento, onNovaFicha, onConfigurar, onAdicionarCrianca, onAdicionarFuncionario, onAdicionarEvento, onRemoverCrianca, onRemoverFuncionario, onRemoverEvento, onToast, podeLancar }) {
+  const [abaLocal, setAbaLocal] = useState("lancamentos");
+  const aba = abaControlada ?? abaLocal;
+  const setAba = (k) => { setAbaLocal(k); onMudarAba?.(k); };
   const ls = lancamentos.filter((l) => l.projetoId === projeto.id);
   const equipe = pessoas.filter((p) => p.projetos?.includes(projeto.id));
   const ats = atendimentos.filter((a) => a.projetoId === projeto.id);
@@ -155,4 +167,4 @@ function ProjetoDetalhe({ projeto, lancamentos, contasFinanceiras, pessoas, aten
   );
 }
 
-export { ProjetoDetalhe };
+export { ProjetoDetalhe, ROTULO_DAS_ABAS };
