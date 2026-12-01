@@ -89,6 +89,15 @@ export async function entrar(email, senha) {
 
 export function sair() { definirToken(null); }
 
+/* Quem reabre a página tem o token, mas nao os dados da conta — eles nunca sao
+   guardados no navegador. Esta rota os devolve do servidor, ja com as
+   permissoes do momento: papel trocado ou acesso revogado valem na hora, sem
+   depender do que estava no token. 401 aqui significa token velho ou invalido,
+   e o App cai na tela de login sem alarde. */
+export const eu = () => requisitar(`${API_PESSOAS}/auth/eu`);
+
+export { temTokenGuardado, retomarTokenGuardado } from "./cliente.js";
+
 export const trocarSenha = (senhaAtual, senhaNova) =>
   requisitar(`${API_PESSOAS}/auth/senha`, { metodo: "POST", corpo: { senhaAtual, senhaNova } });
 
