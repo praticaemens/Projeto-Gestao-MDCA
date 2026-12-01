@@ -213,20 +213,49 @@ def test_aprovar_nao_concede_admin(cliente, papeis):  # noqa: F811
 
 
 # ------------------------------------------------------------------ fichas
-def test_ficha_de_evolucao_so_psicologo_e_autor_leem(cliente, db, papeis, projeto_id):  # noqa: F811
+def test_ficha_de_evolucao_so_a_psicologia_escreve(cliente, db, papeis, projeto_id):  # noqa: F811
+    """RN08 na ESCRITA, nao so na leitura.
+
+    Este teste ja afirmou o contrario: `rafael` (educador) criava a ficha de
+    evolucao e esperava 201. A leitura sempre respeitou a regra, mas a escrita
+    nao conferia nada — a rota pede `preencher_fichas`, que educador e quem
+    `gerir` tambem tem. O resultado era um educador gravando conteudo
+    psicossocial de crianca e depois nem conseguindo reler o que escreveu.
+    """
     _membro(cliente, projeto_id, papeis["educador"].id)
-    r = cliente.post(
-        f"{API}/fichas",
-        json={"modelo": "evolucao", "projetoId": projeto_id, "valores": {"registro": "texto sensivel"}},
-        headers=_h(cliente, "rafael"),
-    )
+    # A psicologa tambem precisa ser membra: `ve_projeto` so dispensa quem tem
+    # `ve_tudo` (admin e coordenacao), e psicologo nao tem.
+    _membro(cliente, projeto_id, papeis["psicologo"].id)
+    corpo = {"modelo": "evolucao", "projetoId": projeto_id, "valores": {"registro": "texto sensivel"}}
+
+    recusado = cliente.post(f"{API}/fichas", json=corpo, headers=_h(cliente, "rafael"))
+    assert recusado.status_code == 403, recusado.text
+    assert recusado.json()["erro"]["codigo"] == "sem_permissao"
+    # Coordenacao tem `gerir`, logo tem `preencher_fichas` — e tambem nao escreve esta.
+    assert cliente.post(f"{API}/fichas", json=corpo, headers=_h(cliente, "ana")).status_code == 403
+    # Nada foi gravado pela tentativa recusada.
+    assert cliente.get(f"{API}/fichas", headers=_h(cliente, "marina")).json() == []
+
+    r = cliente.post(f"{API}/fichas", json=corpo, headers=_h(cliente, "marina"))
     assert r.status_code == 201, r.text
-    assert len(cliente.get(f"{API}/fichas", headers=_h(cliente, "rafael")).json()) == 1
     assert len(cliente.get(f"{API}/fichas", headers=_h(cliente, "marina")).json()) == 1
     assert cliente.get(f"{API}/fichas", headers=_h(cliente, "carlos")).json() == []  # nem admin (RN08)
+    assert cliente.get(f"{API}/fichas", headers=_h(cliente, "rafael")).json() == []
 
     (antes, depois, detalhes), = _auditoria(db, "ficha_psicossocial", "preencher")
     assert antes is None and depois is None and detalhes is None
+
+
+def test_ficha_nao_psicossocial_segue_aberta_a_quem_preenche(cliente, papeis, projeto_id):  # noqa: F811
+    """A trava e so do conteudo psicossocial. Educador continua preenchendo as
+    outras fichas — se isto quebrar, a correcao pegou demais."""
+    _membro(cliente, projeto_id, papeis["educador"].id)
+    r = cliente.post(
+        f"{API}/fichas",
+        json={"modelo": "ingresso", "alvos": [papeis["educador"].id], "valores": {"nome": "Rafael"}},
+        headers=_h(cliente, "rafael"),
+    )
+    assert r.status_code == 201, r.text
 
 
 def test_ficha_de_pessoa_e_imutavel_e_gestao_le(cliente, papeis):  # noqa: F811

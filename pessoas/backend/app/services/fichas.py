@@ -23,6 +23,10 @@ class AlvoInvalido(Exception):
     pass
 
 
+class SoPsicologia(Exception):
+    """Tentativa de ESCREVER ficha de conteudo psicossocial sem `atender`."""
+
+
 def listar(db: Session, usuario: UsuarioAutenticado) -> list[FichaPreenchida]:
     psicologo = "psicologo" in usuario.papeis
     gestao = ve_tudo(usuario.papeis)
@@ -38,6 +42,18 @@ def listar(db: Session, usuario: UsuarioAutenticado) -> list[FichaPreenchida]:
 
 
 def criar(db: Session, autor: UsuarioAutenticado, dados: FichaCriacao) -> FichaPreenchida:
+    # RN08, e o que o cabecalho deste arquivo ja dizia: ficha de conteudo
+    # psicossocial e escrita so pela psicologia. A LEITURA sempre respeitou
+    # isso (`listar`, logo acima); a escrita nao conferia nada — a rota pede
+    # `preencher_fichas`, que `educador` e quem `gerir` tambem tem. Na
+    # pratica, qualquer educador podia gravar uma ficha de evolucao de uma
+    # crianca, e depois nao conseguia nem reler o que escreveu.
+    #
+    # `atender` e a permissao da psicologia (`app/auth/permissoes.py`); usar
+    # ela em vez de checar o papel `psicologo` na mao mantem a regra num
+    # lugar so.
+    if dados.modelo in MODELOS_PSICOSSOCIAIS and not autor.permissoes.atender:
+        raise SoPsicologia()
     alvo = MODELOS_DE_FICHA[dados.modelo]
     alvos = list(dict.fromkeys(dados.alvos))
     if alvo == AlvoFicha.PROJETO:
