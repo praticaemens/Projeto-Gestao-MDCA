@@ -7,8 +7,9 @@ import { Button, Field, PageHeader } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { Modal } from "../../components/Modal.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
+import { NomeComFoto } from "../../components/Avatar.jsx";
 
-function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast }) {
+function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast, onAbrir, fotoDe }) {
   const rows = criancas.map((c) => ({ ...c, idade: idadeDe(c.nascimento) ?? c.idade, projetoNome: projetos.find((p) => p.id === c.projetoId)?.nome || "—" }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
@@ -16,12 +17,12 @@ function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast }) {
         {onNova && <Button variant="primario" icon={Plus} onClick={onNova}>Cadastrar criança</Button>}
       </PageHeader>
       <DataTable
-        rows={rows} loading={false} onRowClick={onEditar || undefined}
+        rows={rows} loading={false} onRowClick={onAbrir || onEditar || undefined}
         searchPlaceholder="Buscar por nome, responsável ou projeto" searchKeys={["nome", "responsavel", "projetoNome"]}
         emptyPrimeiro="Nenhuma criança cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar criança" : undefined} onEmptyAction={onNova}
         exportName="criancas.csv" onToast={onToast} footerLabel="crianças"
         columns={[
-          { key: "nome", label: "Nome" },
+          { key: "nome", label: "Nome", render: (r) => <NomeComFoto nome={r.nome} foto={fotoDe?.("crianca", r.id)} />, csv: (r) => r.nome },
           { key: "idade", label: "Idade", align: "right", mono: true },
           { key: "responsavel", label: "Responsável" },
           { key: "projetoNome", label: "Projeto", render: (r) => <span style={{ color: col.n600 }}>{r.projetoNome}</span> },
