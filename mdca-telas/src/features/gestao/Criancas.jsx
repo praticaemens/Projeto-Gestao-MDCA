@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import { col, sp } from "../../design/tokens.js";
+import { col, sp, type } from "../../design/tokens.js";
 import { isoDe } from "../../lib/datas.js";
 import { idadeDe } from "../../lib/idade.js";
 import { Button, Field, PageHeader } from "../../components/ui.jsx";
@@ -33,14 +33,39 @@ function CriancasScreen({ criancas, projetos, onNova, onEditar, onToast, onAbrir
   );
 }
 
-function NovaCriancaModal({ projetos, crianca, projetoInicial, onCancel, onSave }) {
-  const [f, setF] = useState(crianca ? { ...crianca, nascimento: crianca.nascimento || "", projetoId: crianca.projetoId != null ? String(crianca.projetoId) : "" } : { nome: "", nascimento: "", responsavel: "", projetoId: projetoInicial ? String(projetoInicial) : "" });
+/* Mesma regra do servidor: só dígitos e a pontuação usual, de 8 a 15 dígitos. */
+const telefoneValido = (v) => /^[0-9+() .-]+$/.test(v) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15;
+
+/* A criança não escolhe projeto aqui: ela pode estar em vários, e quem diz em
+   quais é a matrícula. O telefone é do responsável da família — vale para
+   todos os irmãos —, por isso vem de outra consulta (`carregarContato`). */
+function NovaCriancaModal({ crianca, projetoInicial, carregarContato, onCancel, onSave }) {
+  const [f, setF] = useState(crianca ? { ...crianca, nascimento: crianca.nascimento || "" } : { nome: "", nascimento: "", responsavel: "" });
+  const [contato, setContato] = useState(null);
+  const [telefone, setTelefone] = useState("");
+  const [mexeuNoTelefone, setMexeuNoTelefone] = useState(false);
   const [erro, setErro] = useState(false);
   const nascimentoOk = !!f.nascimento && f.nascimento <= isoDe(new Date());
+  const telefoneOk = !mexeuNoTelefone || telefoneValido(telefone.trim());
+
+  useEffect(() => {
+    if (!crianca?.id || !carregarContato) return undefined;
+    let viva = true;
+    carregarContato(crianca.id).then((c) => { if (viva && c) { setContato(c); setTelefone(c.telefone); } }).catch(() => {});
+    return () => { viva = false; };
+  }, [crianca?.id, carregarContato]);
+
   function submit() {
-    if (!f.nome.trim() || !f.responsavel.trim() || !nascimentoOk) { setErro(true); return; }
-    onSave({ id: f.id, nome: f.nome.trim(), nascimento: f.nascimento, responsavel: f.responsavel.trim(), projetoId: f.projetoId ? Number(f.projetoId) : null });
+    if (!f.nome.trim() || !f.responsavel.trim() || !nascimentoOk || !telefoneOk) { setErro(true); return; }
+    onSave({
+      id: f.id, nome: f.nome.trim(), nascimento: f.nascimento, responsavel: f.responsavel.trim(),
+      // Só o cadastro feito de dentro de um projeto já nasce vinculado a ele.
+      projetoId: crianca ? undefined : projetoInicial ?? null,
+      telefone: mexeuNoTelefone ? telefone.trim() : undefined, contato,
+    });
   }
+  // A família só chega para quem pode ver; para os outros o campo não aparece.
+  const mostraTelefone = !crianca || contato?.contatoVisivel !== false;
   return (
     <Modal title={crianca ? "Editar criança" : "Cadastrar criança"} onCancel={onCancel} onConfirm={submit} confirmLabel={crianca ? "Salvar criança" : "Cadastrar criança"} variant="primario" width={520}>
       <div style={{ display: "flex", flexDirection: "column", gap: sp.s4 }}>
@@ -55,12 +80,15 @@ function NovaCriancaModal({ projetos, crianca, projetoInicial, onCancel, onSave 
             <input className="mdca-focus" style={inputStyle(erro && !f.responsavel.trim())} value={f.responsavel} onChange={(e) => setF({ ...f, responsavel: e.target.value })} />
           </Field>
         </div>
-        <Field label="Projeto" optional>
-          <select className="mdca-focus" style={inputStyle(false)} value={f.projetoId} onChange={(e) => setF({ ...f, projetoId: e.target.value })}>
-            <option value="">Sem projeto</option>
-            {projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-        </Field>
+        {crianca && mostraTelefone && (
+          <Field label="Telefone do responsável" optional error={erro && !telefoneOk ? "Informe um telefone válido, com DDD." : undefined}>
+            <input className="mdca-focus" aria-label="Telefone do responsável" type="tel" inputMode="tel" placeholder="(11) 91234-5678" style={inputStyle(erro && !telefoneOk)} value={telefone}
+              disabled={!contato} onChange={(e) => { setTelefone(e.target.value); setMexeuNoTelefone(true); }} />
+            <span style={{ ...type.legenda, color: col.n600 }}>
+              {contato && !contato.telefone ? "Ainda não cadastrado. Preencha para aparecer em destaque na ficha." : "Alterar vale para todos os irmãos da família."}
+            </span>
+          </Field>
+        )}
       </div>
     </Modal>
   );

@@ -9,17 +9,17 @@ test("idade considera se o aniversário já ocorreu no ano", () => {
   expect(idadeDe("", new Date(2026, 9, 15))).toBeNull();
 });
 
-test("cadastro de criança exige dados e vincula o projeto selecionado", async () => {
+test("cadastro de criança exige dados e não pede projeto (só herda o de onde foi aberto)", async () => {
   const user = userEvent.setup();
   const onSave = jest.fn();
-  const { container } = render(<NovaCriancaModal projetos={[{ id: 3, nome: "Projeto Aurora" }]} onCancel={() => {}} onSave={onSave} />);
+  const { container } = render(<NovaCriancaModal projetoInicial={3} onCancel={() => {}} onSave={onSave} />);
   await user.click(screen.getByRole("button", { name: "Cadastrar criança" }));
   expect(onSave).not.toHaveBeenCalled();
   const caixas = screen.getAllByRole("textbox");
   await user.type(caixas[0], "Ana");
   await user.type(caixas[1], "Maria");
   fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: "2015-01-01" } });
-  await user.selectOptions(screen.getByRole("combobox"), "3");
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Cadastrar criança" }));
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ nome: "Ana", nascimento: "2015-01-01", responsavel: "Maria", projetoId: 3 }));
 });

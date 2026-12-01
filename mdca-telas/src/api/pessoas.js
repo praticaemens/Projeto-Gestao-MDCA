@@ -61,7 +61,7 @@ export const projetoDaApi = (p) => ({
 });
 
 export const criancaDaApi = (c) => ({
-  id: c.id, nome: c.nome, nascimento: c.nascimento, responsavel: c.responsavel, projetoId: c.projetoId ?? null, ativo: c.ativo,
+  id: c.id, nome: c.nome, nascimento: c.nascimento, responsavel: c.responsavel, projetoId: c.projetoId ?? null, familiaId: c.familiaId ?? null, ativo: c.ativo,
 });
 
 export const eventoDaApi = (e) => ({ id: e.id, data: e.data, titulo: e.titulo, projetoId: e.projetoId, tipo: "evento" });
@@ -233,12 +233,51 @@ export async function salvarProjeto(p, original) {
 }
 
 /* ------------------------------------------------------------------ crianças */
+/* Criança participa de VÁRIOS projetos (matrículas por ciclo). A ficha não
+   escolhe projeto: ao editar, `projetoId` nem vai no corpo — mandar `null`
+   tiraria a criança do projeto em que ela já está. Só o cadastro feito de
+   dentro de um projeto (`c.projetoId`) já nasce vinculado. */
 export async function salvarCrianca(c) {
-  const corpo = { nome: c.nome, nascimento: c.nascimento, responsavel: c.responsavel, projetoId: c.projetoId ?? null };
+  const corpo = { nome: c.nome, nascimento: c.nascimento, responsavel: c.responsavel };
+  if (!c.id && c.projetoId != null) corpo.projetoId = c.projetoId;
   const r = c.id
     ? await requisitar(`${API_PESSOAS}/criancas/${c.id}`, { metodo: "PATCH", corpo })
     : await requisitar(`${API_PESSOAS}/criancas`, { metodo: "POST", corpo });
   return criancaDaApi(r);
+}
+
+/** Contato e participação da criança: telefone do responsável ativo e os
+    projetos em que ela tem matrícula ativa. A família só vem para quem pode
+    ver (administração, coordenação e psicologia); para os demais o telefone
+    chega vazio e `contatoVisivel` é falso. */
+export async function detalheDaCrianca(id) {
+  const d = await requisitar(`${API_PESSOAS}/criancas/${id}`);
+  const responsavel = (d.responsaveis || [])[0] || null;
+  return {
+    familiaId: d.familiaId ?? null,
+    responsavelId: responsavel?.id ?? null,
+    telefone: responsavel?.telefone || "",
+    contatoVisivel: d.familia != null,
+    projetosIds: [...new Set((d.matriculas || []).filter((m) => m.status === "ativa").map((m) => m.projetoId))],
+  };
+}
+
+/** Grava o telefone no responsável da família (vale para todos os irmãos).
+    Sem família ou sem responsável ainda, cria o que falta, na ordem. */
+export async function salvarTelefoneDoResponsavel(crianca, contato, telefone) {
+  const fone = telefone.trim();
+  if (contato.responsavelId) {
+    return requisitar(`${API_PESSOAS}/responsaveis/${contato.responsavelId}`, { metodo: "PATCH", corpo: { telefone: fone } });
+  }
+  let familiaId = contato.familiaId;
+  if (!familiaId) {
+    const familia = await requisitar(`${API_PESSOAS}/familias`, { metodo: "POST", corpo: { nomeReferencia: `Família de ${crianca.nome}` } });
+    familiaId = familia.id;
+    await requisitar(`${API_PESSOAS}/criancas/${crianca.id}`, { metodo: "PATCH", corpo: { familiaId } });
+  }
+  return requisitar(`${API_PESSOAS}/familias/${familiaId}/responsaveis`, {
+    metodo: "POST", corpo: { nome: crianca.responsavel, parentesco: "Responsável", telefone: fone },
+  });
 }
 
 export const moverCrianca = async (id, projetoId) =>
