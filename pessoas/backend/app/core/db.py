@@ -36,6 +36,8 @@ TABELAS_DO_MODULO = frozenset({
     # 003 a 006).
     "familia", "responsavel", "fila_espera", "matricula",
     "ciclo_educador", "sessao", "presenca",
+    # Fotos de perfil e capa (migration 0015).
+    "foto",
 })
 
 

@@ -4,6 +4,7 @@ from app.models.dia_atividade import DiaAtividade
 from app.models.eixo_atuacao import EixoAtuacao
 from app.models.familia import Familia
 from app.models.fila_espera import FilaEspera
+from app.models.foto import Foto
 from app.models.frequencia import Presenca, Sessao, ciclo_educador
 from app.models.limite_login import LimiteLogin
 from app.models.log_auditoria import LogAuditoria
@@ -30,6 +31,7 @@ __all__ = [
     "EixoAtuacao",
     "Familia",
     "FilaEspera",
+    "Foto",
     "LimiteLogin",
     "LogAuditoria",
     "Matricula",

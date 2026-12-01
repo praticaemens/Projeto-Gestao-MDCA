@@ -66,6 +66,10 @@ TABELAS_COM_DELETE = (
     "dia_atividade",  # grade semanal do ciclo e reescrita (spec 002)
     "projeto_membro",  # sair da equipe do projeto apaga o vinculo, nunca a pessoa (spec 016)
     "ciclo_educador",  # educadores do ciclo sao um conjunto reescrito (spec 006)
+    # Foto nao e pessoa: RN01 protege o CADASTRO, e apagar a imagem precisa
+    # funcionar — direito de imagem retirado pela familia e pedido de exclusao
+    # (LGPD) sao casos reais com crianca. A linha some; a crianca fica.
+    "foto",  # spec 017
 )
 
 
