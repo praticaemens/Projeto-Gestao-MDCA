@@ -32,11 +32,12 @@ async function listarLancamentos() {
     (`api/pessoas.js::entrar`). As permissões daqui são as do financeiro. */
 export async function carregar() {
   const eu = await requisitar(`${API_FINANCEIRO}/auth/eu`);
-  if (!eu.permissoes.ver) return { permissoes: eu.permissoes, contasFinanceiras: [], lancamentos: [], categorias: { entrada: [], saida: [] } };
-  const [contasFinanceiras, lancamentos, categorias] = await Promise.all([
+  if (!eu.permissoes.ver) return { permissoes: eu.permissoes, contasFinanceiras: [], lancamentos: [], categorias: { entrada: [], saida: [] }, projetos: [] };
+  const [contasFinanceiras, lancamentos, categorias, projetos] = await Promise.all([
     requisitar(`${API_FINANCEIRO}/contas-financeiras`),
     listarLancamentos(),
     buscarCategoriasAtivas(),
+    requisitar(`${API_FINANCEIRO}/projetos`),
   ]);
   return {
     permissoes: eu.permissoes,
@@ -44,6 +45,8 @@ export async function carregar() {
     lancamentos,
     // Categorias ativas do banco, por tipo — as listas dos formulários e filtros.
     categorias,
+    // A lista financeira vem do servidor, que aplica o vínculo de projeto atual.
+    projetos,
   };
 }
 
@@ -69,7 +72,9 @@ export function sair() { definirToken(null); }
 
 /** Grava o lançamento e depois o arquivo. Se só o arquivo falhar, o lançamento já existe. */
 export async function criarLancamento(novo) {
-  const criado = await requisitar(`${API_FINANCEIRO}/lancamentos`, { metodo: "POST", corpo: corpoDoLancamento(novo) });
+  const corpo = corpoDoLancamento(novo);
+  if (novo.confirmarExcesso === true) corpo.confirmarExcesso = true;
+  const criado = await requisitar(`${API_FINANCEIRO}/lancamentos`, { metodo: "POST", corpo });
   if (!novo.comprovante) return { lancamento: criado };
   try {
     return { lancamento: await enviarComprovante(criado.id, novo.comprovante) };

@@ -214,7 +214,16 @@ def test_excluir_e_desfazer(cliente, cenario):
 # ------------------------------------------------------------------ lista
 def test_filtros_e_totalizador(cliente, cenario):
     criar(cliente, cenario, valor=-100, dataISO="2026-07-01")
-    criar(cliente, cenario, valor=300, rubrica="Doação PJ", status="Recebido", dataISO="2026-07-15", descricao="Doação Aurora")
+    contas_projeto = cliente.get(
+        "/api/v1/contas-financeiras",
+        params={"projeto": cenario["projeto_id"]},
+        headers=cenario["h"],
+    ).json()
+    conta_secundaria = contas_projeto[1]["id"]
+    criar(
+        cliente, cenario, valor=300, rubrica="Doação PJ", status="Recebido",
+        dataISO="2026-07-15", descricao="Doação Aurora", contaFinanceiraId=conta_secundaria,
+    )
     criar(cliente, cenario, valor=-50, rubrica="Logística", dataISO="2026-08-02")
     tudo = cliente.get(URL, headers=cenario["h"]).json()
     assert tudo["total"] == 3
@@ -233,10 +242,10 @@ def test_filtros_e_totalizador(cliente, cenario):
     assert total(busca="aurora") == 1
     assert total(busca="Reforco") == 3  # nome do projeto, que mora em pessoas
     assert total(busca="%") == 0  # curinga escapado
-    assert total(conta=cenario["conta_geral_id"]) == 1
+    assert total(conta=conta_secundaria) == 1
 
     pagina = cliente.get(URL, params={"tamanho": 2, "pagina": 2}, headers=cenario["h"]).json()
-    assert len(pagina["itens"]) == 2 and pagina["total"] == 4
+    assert len(pagina["itens"]) == 1 and pagina["total"] == 3
 
 
 def test_periodo_invertido_e_422(cliente, cenario):

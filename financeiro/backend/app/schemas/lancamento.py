@@ -64,6 +64,9 @@ class LancamentoCriacao(ModeloDaApi):
     valor positivo. Zero nunca."""
 
     tipo: TipoLancamento | None = None
+    # Só altera o lançamento quando a verificação anual apontou excedente e
+    # a pessoa confirmou explicitamente no formulário.
+    confirmar_excesso: bool = False
     valor: Decimal = Field(max_digits=14, decimal_places=2)
     data_iso: date = Field(alias="dataISO")
     vencimento_iso: date | None = Field(default=None, alias="vencimentoISO")

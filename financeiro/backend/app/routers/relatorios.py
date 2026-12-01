@@ -12,6 +12,7 @@ from app.core.db import get_db
 from app.core.erros import invalido
 from app.schemas.relatorios import PrestacaoContas, PrestacaoMensal, ResumoPainel, Serie
 from app.services import relatorios
+from app.services.acesso_projeto import escopar_filtro_projeto
 from app.services.filtros import conferir_periodo, ler_projeto
 
 router = APIRouter()
@@ -21,7 +22,7 @@ Projeto = Annotated[str | None, Query(description="id, 'geral' ou 'todos'")]
 
 @router.get("/painel/resumo", response_model=ResumoPainel, tags=["painel"])
 def resumo(
-    _: PodeVer,
+    usuario: PodeVer,
     db: Db,
     projeto: Projeto = None,
     inicio: Annotated[date | None, Query()] = None,
@@ -32,12 +33,13 @@ def resumo(
     mes corrente."""
     conferir_periodo(inicio, fim)
     inicio, fim = relatorios.periodo_padrao(inicio, fim)
-    return relatorios.resumo(db, ler_projeto(projeto), inicio, fim, limite_vencimentos)
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
+    return relatorios.resumo(db, filtro, inicio, fim, limite_vencimentos)
 
 
 @router.get("/painel/serie", response_model=Serie, tags=["painel"])
 def serie(
-    _: PodeVer,
+    usuario: PodeVer,
     db: Db,
     ano: Annotated[int, Query(ge=2000, le=2100)],
     mes: Annotated[int | None, Query(ge=1, le=12, description="com mes, a serie e diaria")] = None,
@@ -45,17 +47,19 @@ def serie(
 ) -> Serie:
     """Grafico de entradas e saidas. Para "Comparar com", chame de novo com o
     outro ano/mes."""
-    return relatorios.serie(db, ler_projeto(projeto), ano, mes)
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
+    return relatorios.serie(db, filtro, ano, mes)
 
 
 @router.get("/painel/anos", response_model=list[int], tags=["painel"])
-def anos(_: PodeVer, db: Db, projeto: Projeto = None) -> list[int]:
-    return relatorios.anos(db, ler_projeto(projeto))
+def anos(usuario: PodeVer, db: Db, projeto: Projeto = None) -> list[int]:
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
+    return relatorios.anos(db, filtro)
 
 
 @router.get("/prestacao-contas", response_model=PrestacaoContas | PrestacaoMensal, tags=["prestacao de contas"])
 def prestacao_contas(
-    _: PodePrestacao,
+    usuario: PodePrestacao,
     db: Db,
     projeto: Projeto = None,
     inicio: Annotated[date | None, Query()] = None,
@@ -66,6 +70,7 @@ def prestacao_contas(
     """Total por rubrica. Sem filtro, todo o historico e todos os status —
     como a tela soma hoje."""
     conferir_periodo(inicio, fim)
+    filtro = escopar_filtro_projeto(ler_projeto(projeto), usuario)
     if modo == "mensal":
         if inicio is None or fim is None:
             raise invalido([{"campo": "periodo", "erro": "Informe inicio e fim do mes."}])
@@ -73,5 +78,5 @@ def prestacao_contas(
             raise invalido([{"campo": "periodo", "erro": "Use o primeiro e o ultimo dia do mesmo mes."}])
         if fim.day != calendar.monthrange(fim.year, fim.month)[1]:
             raise invalido([{"campo": "fim", "erro": "Informe o ultimo dia do mes."}])
-        return relatorios.prestacao_mensal(db, ler_projeto(projeto), inicio, fim)
-    return relatorios.prestacao(db, ler_projeto(projeto), inicio, fim, apenas_concluidos)
+        return relatorios.prestacao_mensal(db, filtro, inicio, fim)
+    return relatorios.prestacao(db, filtro, inicio, fim, apenas_concluidos)

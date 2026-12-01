@@ -8,7 +8,7 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 
 | Tela / ação | Rota |
 |---|---|
-| Quem está logado, o que pode (`podeFinanceiro`, `ehAdm`) | `GET /auth/eu` → `permissoes.{ver, lancar, prestacaoContas, administrar}` |
+| Quem está logado, o que pode (`podeFinanceiro`, `ehAdm`) | `GET /auth/eu` → `permissoes.{ver, lancar, prestacaoContas, administrar}` e `projetosIds` atuais da coordenação |
 | Listas fixas da tela (`STATUS_*`, `FONTES_RECURSO`, `FORMAS_PAGAMENTO`, `CATEGORIAS_*`) | `GET /opcoes` |
 | `<select>` de projeto, `ProjetosScreen`, cards do `ProjetoDetalhe` | `GET /projetos`, `GET /projetos/{id}` (com `entradas`, `saidas`, `saldo`, `saldoRealizado`) |
 | Contas do projeto (`contasDoProjeto`) | `GET /contas-financeiras?projeto=<id>\|geral` |
@@ -26,6 +26,7 @@ Convenções: prefixo `/api/v1`, `Authorization: Bearer <token emitido pelo mód
 | `PrestacaoContasScreen` | `GET /prestacao-contas?projeto&inicio&fim&apenas_concluidos` |
 | Categorias (administradora) | `GET/POST /categorias`, `PATCH/DELETE /categorias/{id}` (`entrada`, `saida` e `item`) |
 | Inventário e bens patrimoniais (US 7–12) | `GET/POST /itens`, `GET/PATCH /itens/{id}`, `POST /itens/{id}/baixa`, `PUT/GET/DELETE /itens/{id}/comprovante` |
+| Orçamento anual por projeto e categoria | `GET /orcamentos?exercicio&projeto`, `POST /orcamentos`, `PATCH /orcamentos/{id}`, `POST /orcamentos/avaliar-lancamento` |
 | Patrimônio total e depreciação (US 11–12) | `GET /patrimonio/resumo?projeto&referencia` |
 | Acessos ao portal | `GET /acessos`, `PUT /acessos/{usuarioId}` `{"papeis": ["tesouraria"]}` (substitui os do financeiro), `DELETE /acessos/{usuarioId}` |
 | Trilha de auditoria | `GET /auditoria?entidade&entidade_id&usuario_id` |
@@ -46,7 +47,15 @@ Sem `modo=mensal`, a resposta e a semântica legadas permanecem inalteradas, inc
 | Comprovante do item | `PUT`, `GET` e `DELETE /itens/{id}/comprovante`; upload multipart no campo `arquivo`, PDF/JPEG/PNG até 10 MB. |
 | Consultar patrimônio | `GET /patrimonio/resumo?projeto&referencia`; `referencia` é uma data ISO (`AAAA-MM-DD`). A resposta traz `composicao`, `saldoContas`, `valorItensPermanentesAquisicao`, `valorInventarioAtivo` e `patrimonioTotal`, além dos campos de compatibilidade existentes. Cada linha de `composicao` tem `tipo`, `itemId`, `nome`, `quantidade`, `valorUnitario` e `valorTotal`. |
 
-O resumo inclui somente lançamentos realizados e não excluídos com data até a referência, e bens permanentes adquiridos até essa data e sem baixa nessa data ou antes. Os bens usam quantidade × valor unitário de aquisição; não há depreciação no resumo. A soma das linhas de `composicao` reconcilia com `patrimonioTotal`. A consulta usa a permissão `ver`; a baixa usa `lancar`, conforme a matriz de papéis acima. A migration de Pessoas `0010_leitura_equipe_financeiro` concede à role `financeiro_app` somente leitura das colunas `projeto_id`, `usuario_id` e `papel` em `public.projeto_membro`, com RLS. Esta entrega não aplica autorização financeira por projeto; Pessoas continua sendo a autoridade para os vínculos e alterações de equipe.
+O resumo inclui somente lançamentos realizados e não excluídos com data até a referência, e bens permanentes adquiridos até essa data e sem baixa nessa data ou antes. Os bens usam quantidade × valor unitário de aquisição; não há depreciação no resumo. A soma das linhas de `composicao` reconcilia com `patrimonioTotal`. Todas as leituras, gravações, agregados e arquivos respeitam o escopo de projeto descrito abaixo. A migration de Pessoas `0010_leitura_equipe_financeiro` concede à role `financeiro_app` somente leitura das colunas `projeto_id`, `usuario_id` e `papel` em `public.projeto_membro`, com RLS. Pessoas continua como autoridade para os vínculos e alterações da equipe.
+
+## Orçamento anual
+
+`GET /api/v1/orcamentos?exercicio=AAAA[&projeto=<id>]` retorna as linhas comparativas por projeto e categoria. Cada linha inclui `id`, `projetoId`, `projeto`, `exercicio`, `categoriaId`, `categoria`, `legado`, `idsLegados`, `limite`, `consumo`, `saldoDisponivel`, `valorExcedente`, `alertaPercentual` e `estado`. Os estados são `normal`, `excedido`, `sem_orcamento`, `sem_movimento` e `legado`. `projeto` omitido consulta a união de projetos autorizados; projeto fora do escopo ou Financeiro Geral explícito responde `403` para coordenação.
+
+`POST /api/v1/orcamentos` recebe `{projetoId, exercicio, categoriaId, valorPrevisto, alertaPercentual?, observacoes?}`. `PATCH /api/v1/orcamentos/{id}` altera `valorPrevisto`, `alertaPercentual` ou `observacoes`. O limite é único por projeto, exercício civil e categoria ativa de saída. Linhas legadas sem categoria continuam agregadas como limite total do projeto e aparecem com `legado: true` e `categoriaId: null`.
+
+`POST /api/v1/orcamentos/avaliar-lancamento` recebe `{projetoId, categoriaId, exercicio, valor}` e retorna `excede`, `limite`, `consumoAtual`, `consumoProposto`, `saldoDisponivel`, `excedente`, `requerConfirmacao` e `limitesAplicaveis`. Consumo usa saídas em `Pago`, `A pagar` ou `Vencido`; ignora entradas, lançamentos excluídos e `Aguardando NF`. O `POST /lancamentos` aceita `confirmarExcesso: true` para registrar gasto após confirmação explícita quando o cálculo apontar excedente; sem confirmação responde `409` e não grava o lançamento.
 
 ## Formato do lançamento
 
@@ -82,10 +91,12 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 |---|---|---|---|---|
 | `tesouraria` | ✓ | ✓ | | |
 | `diretoria` | ✓ | | ✓ | |
-| `coordenacao` | ✓ | | ✓ | |
+| `coordenacao` | ✓* | ✓* | ✓* | |
 | `admin` | ✓ | ✓ | ✓ | ✓ |
 
-Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Não existe mais "admin só do financeiro": administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py`.
+`*` Para coordenação, o acesso existe somente nos projetos em que `public.projeto_membro` tem vínculo com papel `coordenador`. A lista ampla e os totais retornam apenas esses projetos; um pedido explícito para outro projeto ou para o Financeiro Geral responde `403`. A criação, edição e consulta seguem o mesmo limite. O Financeiro consulta os vínculos novamente em cada requisição, então uma revogação passa a valer no pedido seguinte. `GET /auth/eu` devolve `projetosIds` para compor os seletores; a lista do cliente não substitui a autorização do servidor.
+
+Tesouraria e Admin mantêm acesso financeiro amplo; Diretoria tem leitura geral e não pode gravar. Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py` e escopo em `backend/app/services/acesso_projeto.py`.
 
 Campos novos do lançamento, todos opcionais e sem tela ainda: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento` e `doadorAnonimo` (o nome do doador anônimo não sai no CSV).
 

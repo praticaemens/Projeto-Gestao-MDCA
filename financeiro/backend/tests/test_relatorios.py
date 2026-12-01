@@ -97,7 +97,10 @@ def test_prestacao_mensal_separa_situacoes_e_nf(cliente, cenario, tesouraria):
     ):
         resposta = cliente.post("/api/v1/lancamentos", json=novo_lancamento(cenario, **campos), headers=cenario["h"])
         assert resposta.status_code == 201, resposta.text
-    nf = next(i for i in cliente.get("/api/v1/lancamentos", headers=cenario["h"]).json()["itens"] if i["nfPendente"])
+    nf = next(
+        i for i in cliente.get("/api/v1/lancamentos", headers=cenario["h"]).json()["itens"]
+        if i["nfPendente"] and i["status"] == "Pago"
+    )
     anexar = cliente.put(
         f"/api/v1/lancamentos/{nf['id']}/comprovante",
         files={"arquivo": ("comprovante.pdf", b"%PDF-1.4\n", "application/pdf")},

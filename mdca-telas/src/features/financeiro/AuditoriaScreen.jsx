@@ -72,7 +72,7 @@ function DetalheAuditoria({ evento, onFechar }) {
 
   return (
     <Card padding={sp.s4}>
-      <section aria-labelledby="auditoria-detalhe-titulo">
+      <section aria-label={`Evento #${evento.id}`}>
         <div className="financeiro-auditoria-barra">
           <div className="financeiro-auditoria-detalhe-titulo">
             <span className="financeiro-auditoria-identificador">Evento #{evento.id}</span>
@@ -148,8 +148,7 @@ function ConsultaAuditoria() {
       <div hidden={evento !== null}>
         <Card>
           <div className="financeiro-auditoria-barra financeiro-auditoria-total">
-            <div><strong>{total.toLocaleString("pt-BR")}</strong><span>eventos registrados</span></div>
-            <span className="financeiro-auditoria-pagina-atual">Página {pagina} de {paginas}</span>
+            <div><strong>Total de eventos: {total.toLocaleString("pt-BR")}</strong></div>
           </div>
           {total === 0 ? <EmptyState title="Nenhum evento de auditoria financeira." /> : (
             <div className="financeiro-auditoria-tabela">

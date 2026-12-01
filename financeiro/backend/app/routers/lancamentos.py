@@ -3,6 +3,7 @@ exportacao CSV e comprovante."""
 
 import csv
 import io
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
@@ -22,6 +23,7 @@ from app.schemas.lancamento import (
     Totais,
 )
 from app.services import comprovantes, lancamentos
+from app.services.acesso_projeto import aplicar_escopo, exigir_projeto, escopar_filtro_projeto
 from app.services.filtros import FiltrosLancamento, filtros_lancamento, so_entradas, so_saidas
 
 router = APIRouter(prefix="/lancamentos", tags=["lancamentos"])
@@ -37,14 +39,40 @@ def _ordenados(filtros: FiltrosLancamento):
     return filtros.aplicar(lancamentos.base()).order_by(Lancamento.data.desc(), Lancamento.id.desc())
 
 
+def _obter_autorizado(
+    db: Session, usuario, lancamento_id: int, *, excluido: bool = False, escrita: bool = False
+):
+    condicao = Lancamento.excluido_em.is_not(None) if excluido else Lancamento.excluido_em.is_(None)
+    projeto_id = db.scalar(
+        select(Lancamento.projeto_id).where(Lancamento.id == lancamento_id, condicao)
+    )
+    if projeto_id is not None:
+        exigir_projeto(usuario, projeto_id, escrita=escrita or excluido)
+    lanc = lancamentos.obter(db, lancamento_id, excluido=excluido)
+    if projeto_id is None:
+        exigir_projeto(usuario, lanc.projeto_id, escrita=escrita or excluido)
+    return lanc
+
+
+def _validar_conta_no_escopo(db: Session, usuario, conta_id: int) -> None:
+    linha = db.execute(
+        select(ContaFinanceira.id, ContaFinanceira.projeto_id).where(ContaFinanceira.id == conta_id)
+    ).first()
+    if linha is not None:
+        exigir_projeto(usuario, linha.projeto_id, escrita=True)
+
+
 @router.get("", response_model=PaginaLancamentos)
 def listar(
-    _: PodeVer,
+    usuario: PodeVer,
     db: Db,
     filtros: Filtros,
     pagina: Annotated[int, Query(ge=1)] = 1,
     tamanho: Annotated[int, Query(ge=1, le=TAMANHO_MAXIMO)] = 50,
 ) -> PaginaLancamentos:
+    filtros = replace(
+        filtros, projeto=escopar_filtro_projeto(filtros.projeto, usuario)
+    )
     agregados = filtros.aplicar(
         select(
             func.count(),
@@ -75,10 +103,18 @@ def _celula(valor: object) -> str:
 
 
 @router.get("/exportar", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
-def exportar(_: PodeVer, db: Db, filtros: Filtros) -> Response:
+def exportar(usuario: PodeVer, db: Db, filtros: Filtros) -> Response:
     """CSV com os mesmos filtros da lista e as colunas da tabela da tela.
     Separador `;` e BOM: e o que o Excel em portugues abre sem perguntar."""
-    nomes_projeto = dict(db.execute(select(projeto_pessoas.c.id, projeto_pessoas.c.nome)).all())
+    filtros = replace(
+        filtros, projeto=escopar_filtro_projeto(filtros.projeto, usuario)
+    )
+    projetos_visiveis = aplicar_escopo(
+        select(projeto_pessoas.c.id, projeto_pessoas.c.nome),
+        projeto_pessoas.c.id,
+        usuario,
+    )
+    nomes_projeto = dict(db.execute(projetos_visiveis).all())
     saida = io.StringIO()
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow(
@@ -109,17 +145,24 @@ def exportar(_: PodeVer, db: Db, filtros: Filtros) -> Response:
 
 @router.post("", response_model=LancamentoSaida, status_code=status.HTTP_201_CREATED)
 def criar(dados: LancamentoCriacao, usuario: PodeLancar, db: Db) -> LancamentoSaida:
+    exigir_projeto(usuario, dados.projeto_id, escrita=True)
+    _validar_conta_no_escopo(db, usuario, dados.conta_financeira_id)
     return lancamentos.saida(lancamentos.criar(db, dados.model_dump(exclude_none=True), usuario))
 
 
 @router.get("/{lancamento_id}", response_model=LancamentoSaida)
-def obter(lancamento_id: int, _: PodeVer, db: Db) -> LancamentoSaida:
-    return lancamentos.saida(lancamentos.obter(db, lancamento_id))
+def obter(lancamento_id: int, usuario: PodeVer, db: Db) -> LancamentoSaida:
+    lanc = _obter_autorizado(db, usuario, lancamento_id)
+    return lancamentos.saida(lanc)
 
 
 @router.patch("/{lancamento_id}", response_model=LancamentoSaida)
 def editar(lancamento_id: int, dados: LancamentoEdicao, usuario: PodeLancar, db: Db) -> LancamentoSaida:
-    lanc = lancamentos.obter(db, lancamento_id)
+    lanc = _obter_autorizado(db, usuario, lancamento_id, escrita=True)
+    if dados.projeto_id is not None:
+        exigir_projeto(usuario, dados.projeto_id, escrita=True)
+    if dados.conta_financeira_id is not None:
+        _validar_conta_no_escopo(db, usuario, dados.conta_financeira_id)
     return lancamentos.saida(lancamentos.editar(db, lanc, dados.model_dump(exclude_unset=True), usuario))
 
 
@@ -127,13 +170,14 @@ def editar(lancamento_id: int, dados: LancamentoEdicao, usuario: PodeLancar, db:
 def excluir(lancamento_id: int, usuario: PodeLancar, db: Db) -> Response:
     """Exclusao logica: some das listas e dos totais, e pode ser desfeita com
     `POST /lancamentos/{id}/restaurar` (o "desfazer" do aviso da tela)."""
-    lancamentos.excluir(db, lancamentos.obter(db, lancamento_id), usuario)
+    lanc = _obter_autorizado(db, usuario, lancamento_id, escrita=True)
+    lancamentos.excluir(db, lanc, usuario)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{lancamento_id}/restaurar", response_model=LancamentoSaida)
 def restaurar(lancamento_id: int, usuario: PodeLancar, db: Db) -> LancamentoSaida:
-    lanc = lancamentos.obter(db, lancamento_id, excluido=True)
+    lanc = _obter_autorizado(db, usuario, lancamento_id, excluido=True, escrita=True)
     return lancamentos.saida(lancamentos.restaurar(db, lanc, usuario))
 
 
@@ -146,7 +190,7 @@ async def anexar_comprovante(
     arquivo: Annotated[UploadFile, File(description="PDF, JPG ou PNG, ate 10 MB")],
 ) -> LancamentoSaida:
     """Envia ou substitui o comprovante (multipart, campo `arquivo`)."""
-    lanc = lancamentos.obter(db, lancamento_id)
+    lanc = _obter_autorizado(db, usuario, lancamento_id, escrita=True)
     await comprovantes.anexar(db, alvo=lanc, entidade="lancamento", usuario_id=usuario.id, arquivo=arquivo)
     return lancamentos.saida(lancamentos.obter(db, lancamento_id))
 
@@ -156,14 +200,14 @@ async def anexar_comprovante(
     response_class=Response,
     responses={200: {"content": {"application/pdf": {}, "image/jpeg": {}, "image/png": {}}}},
 )
-def baixar_comprovante(lancamento_id: int, _: PodeVer, db: Db) -> Response:
-    lancamentos.obter(db, lancamento_id)
+def baixar_comprovante(lancamento_id: int, usuario: PodeVer, db: Db) -> Response:
+    lanc = _obter_autorizado(db, usuario, lancamento_id)
     comprovante = db.scalar(select(Comprovante).where(Comprovante.lancamento_id == lancamento_id))
     return comprovantes.resposta_download(comprovante)
 
 
 @router.delete("/{lancamento_id}/comprovante", response_model=LancamentoSaida)
 def remover_comprovante(lancamento_id: int, usuario: PodeLancar, db: Db) -> LancamentoSaida:
-    lanc = lancamentos.obter(db, lancamento_id)
+    lanc = _obter_autorizado(db, usuario, lancamento_id, escrita=True)
     comprovantes.remover(db, alvo=lanc, entidade="lancamento", usuario_id=usuario.id)
     return lancamentos.saida(lancamentos.obter(db, lancamento_id))

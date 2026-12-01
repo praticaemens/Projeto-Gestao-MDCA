@@ -27,6 +27,9 @@ class FiltroProjeto:
     todos: bool = True
     geral: bool = False
     projeto_id: int | None = None
+    # None significa sem restrição de projeto. Tupla vazia é escopo sem
+    # projetos e uma tupla preenchida é o vínculo atual da coordenação.
+    projetos_permitidos: tuple[int, ...] | None = None
 
 
 def ler_projeto(valor: str | None) -> FiltroProjeto:
@@ -47,6 +50,8 @@ def aplicar_projeto(consulta: Select, filtro: FiltroProjeto) -> Select:
         return consulta.where(Lancamento.projeto_id.is_(None))
     if filtro.projeto_id is not None:
         return consulta.where(Lancamento.projeto_id == filtro.projeto_id)
+    if filtro.projetos_permitidos is not None:
+        return consulta.where(Lancamento.projeto_id.in_(filtro.projetos_permitidos))
     return consulta
 
 

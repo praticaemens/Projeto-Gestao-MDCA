@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Home, Receipt, FileText, FolderKanban, ClipboardList, Tags, Users, ShieldCheck, Bell, ChevronRight, PanelLeftClose, PanelLeftOpen, LogOut, User, Settings, KeyRound, HeartHandshake, Calendar, Briefcase, Baby, Moon, Sun } from "lucide-react";
+import { Home, Receipt, FileText, FolderKanban, ClipboardList, Tags, Users, ShieldCheck, Bell, ChevronRight, PanelLeftClose, PanelLeftOpen, LogOut, User, Settings, KeyRound, HeartHandshake, Calendar, Briefcase, Baby, Moon, Sun, Package, Calculator } from "lucide-react";
 import { col, fx, type, sp, radius, shadow } from "../design/tokens.js";
 import { Logo, Avatar } from "./ui.jsx";
 import { PerfilTag } from "./status.jsx";
@@ -12,6 +12,8 @@ const NAV = {
       { key: "painel", label: "Home", icon: Home },
       { key: "lancamentos", label: "Lançamentos", icon: Receipt },
       { key: "projetos", label: "Projetos", icon: FolderKanban },
+      { key: "orcamento", label: "Orçamento anual", icon: Calculator },
+      { key: "inventario", label: "Inventário", icon: Package },
       { key: "prestacao", label: "Prestação de contas", icon: FileText },
       { key: "auditoria", label: "Auditoria", icon: ClipboardList },
       { key: "calendario", label: "Calendário", icon: Calendar },

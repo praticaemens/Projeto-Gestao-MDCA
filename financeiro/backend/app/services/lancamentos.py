@@ -214,6 +214,12 @@ def _aplicar(db: Session, lanc: Lancamento, dados: dict, *, criando: bool) -> No
 
 
 def criar(db: Session, dados: dict, usuario: UsuarioAutenticado) -> Lancamento:
+    confirmar_excesso = dados.pop("confirmar_excesso", False)
+    # Import local para manter o serviço de orçamento dependente apenas do
+    # contrato público do lançamento e evitar ciclo de importação.
+    from app.services.orcamentos import validar_excesso_lancamento
+
+    validar_excesso_lancamento(db, dados, confirmar_excesso=confirmar_excesso)
     lanc = Lancamento(criado_por=usuario.id, contato_nome="", observacoes="", doador_anonimo=False)
     _aplicar(db, lanc, dados, criando=True)
     db.add(lanc)

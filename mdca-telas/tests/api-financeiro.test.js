@@ -25,6 +25,7 @@ test("carga do financeiro usa o token do login de pessoas", async () => {
     [`GET ${FIN}/contas-financeiras`]: json([{ id: 3, projetoId: 1, nome: "Caixa", ativa: true }]),
     [`GET ${FIN}/lancamentos`]: json({ itens: [{ id: 9 }], total: 1, pagina: 1, tamanho: 500 }),
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: ["Alimentação"], entrada: ["Doação PF"] } }),
+    [`GET ${FIN}/projetos`]: json([{ id: 1, nome: "Projeto A" }]),
   });
   const carga = await api.carregar();
 
@@ -32,6 +33,8 @@ test("carga do financeiro usa o token do login de pessoas", async () => {
   expect(carga.permissoes.lancar).toBe(true);
   expect(carga.lancamentos).toEqual([{ id: 9 }]);
   expect(carga.categorias.saida).toEqual(["Alimentação"]);
+  expect(carga.projetos).toEqual([{ id: 1, nome: "Projeto A" }]);
+  expect(carga.categoriasDetalhe).toBeUndefined();
 });
 
 test("busca todas as páginas de lançamentos", async () => {
@@ -46,6 +49,7 @@ test("busca todas as páginas de lançamentos", async () => {
       return json({ itens: pagina === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }], total: 3, pagina, tamanho: 2 });
     },
     [`GET ${FIN}/opcoes`]: json({ categorias: { saida: [], entrada: [] } }),
+    [`GET ${FIN}/projetos`]: json([]),
   });
   const carga = await api.carregar();
   expect(paginas).toEqual([1, 2]);
@@ -69,6 +73,12 @@ test("erro do servidor chega com o motivo do campo", async () => {
   expect(erro).toBeInstanceOf(ErroDaApi);
   expect(erro.codigo).toBe("dados_invalidos");
   expect(mensagemDeErro(erro)).toBe("Selecione uma conta vinculada ao projeto.");
+});
+
+test("criação confirmada envia a confirmação explícita de excedente", async () => {
+  rotas({ [`POST ${FIN}/lancamentos`]: json({ id: 10 }, 201) });
+  await api.criarLancamento({ ...NOVO, confirmarExcesso: true });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ confirmarExcesso: true });
 });
 
 test("401 derruba a sessão", async () => {

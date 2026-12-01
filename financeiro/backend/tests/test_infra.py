@@ -28,7 +28,7 @@ def test_toda_tabela_do_metadata_e_do_modulo_ou_de_pessoas_lida():
     TABELAS_DO_MODULO: o autogenerate so toca o que estiver nela."""
     assert Base.metadata.schema is None
     nomes = set(Base.metadata.tables)
-    de_pessoas = {"usuario", "papel", "usuario_papel", "projeto", "ciclo", "log_auditoria"}
+    de_pessoas = {"usuario", "papel", "usuario_papel", "projeto", "ciclo", "projeto_membro", "log_auditoria"}
     assert nomes == set(TABELAS_DO_MODULO) | de_pessoas
     assert not (set(TABELAS_DO_MODULO) & de_pessoas)
 
@@ -102,7 +102,7 @@ def test_eu_devolve_papeis_e_permissoes(cliente, usuario_de_teste):
         (["tesouraria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
         (["diretoria"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
         (["tesouraria", "diretoria"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
-        (["coordenacao"], dict(ver=True, lancar=False, prestacao_contas=True, administrar=False)),
+        (["coordenacao"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=False)),
         (["admin"], dict(ver=True, lancar=True, prestacao_contas=True, administrar=True)),
     ],
 )
