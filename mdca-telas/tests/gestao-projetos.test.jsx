@@ -61,3 +61,57 @@ test("detalhe do projeto avisa qual aba foi aberta, para o caminho do topo", asy
   await user.click(screen.getByRole("button", { name: "Eventos (0)" }));
   expect(onMudarAba).toHaveBeenCalledWith("eventos");
 });
+
+test("filtra projetos por Em andamento e Encerrado e exporta CSV com Coordenação e Status", async () => {
+  const user = userEvent.setup();
+  let conteudoCsv = "";
+  const originalBlob = global.Blob;
+  global.Blob = class extends originalBlob {
+    constructor(parts, opts) { super(parts, opts); conteudoCsv = parts.join(""); }
+  };
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => "blob:test");
+  URL.revokeObjectURL = jest.fn();
+  const clique = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+  try {
+    const encerrado = { id: 2, nome: "Projeto Encerrado", coordenador: "A definir", status: "Encerrado", inicio: "01/01" };
+    render(
+      <ProjetosScreen
+        projetos={[projeto, encerrado]}
+        lancamentos={[{ ...lancamento, id: 12, projetoId: 2, valor: -45 }]}
+        pessoas={[]}
+        onAbrir={() => {}}
+        onToast={() => {}}
+        podeCriar={false}
+      />,
+    );
+
+    expect(screen.getByText("Projeto Aurora")).toBeInTheDocument();
+    expect(screen.getByText("Projeto Encerrado")).toBeInTheDocument();
+    expect(screen.getByText("R$ -45,00")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Status" })[0]);
+    await user.click(screen.getByRole("checkbox", { name: "Em andamento" }));
+    expect(screen.getByText("Projeto Aurora")).toBeInTheDocument();
+    expect(screen.queryByText("Projeto Encerrado")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "Em andamento" }));
+    await user.click(screen.getByRole("checkbox", { name: "Encerrado" }));
+    expect(screen.queryByText("Projeto Aurora")).not.toBeInTheDocument();
+    expect(screen.getByText("Projeto Encerrado")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "Encerrado" }));
+    await user.click(screen.getByRole("button", { name: /Exportar/i }));
+    expect(conteudoCsv).toContain('"Coordenação";"Status"');
+    expect(conteudoCsv).toContain('"Projeto Aurora";"Camila";"Em andamento"');
+    expect(conteudoCsv).toContain('"Projeto Encerrado";"A definir";"Encerrado"');
+  } finally {
+    clique.mockRestore();
+    global.Blob = originalBlob;
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
+});
+

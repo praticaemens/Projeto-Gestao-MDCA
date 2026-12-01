@@ -26,20 +26,20 @@ function NovoLancamentoModal({ projetos, contasFinanceiras, categorias: categori
   const rotuloForma = f.tipo === "saida" ? (pendente ? "Forma de pagamento prevista" : "Forma de pagamento") : (pendente ? "Forma de recebimento prevista" : "Forma de recebimento");
 
   function submit() {
-    if (!Number.isFinite(valorNum) || valorNum <= 0 || !f.rubrica || !dataLancamento || !f.fonteRecurso || !f.formaPagamento || !contaValida) { setErro(true); return; }
+    if (!Number.isFinite(valorNum) || valorNum <= 0 || !f.rubrica || !dataLancamento || !f.projetoId || (f.tipo === "entrada" && !f.fonteRecurso) || !f.formaPagamento || !contaValida) { setErro(true); return; }
     onCreate({
       id: Date.now(), data: `${dataLancamento.slice(8, 10)}/${dataLancamento.slice(5, 7)}`,
       dataISO: dataLancamento, descricao: f.descricao.trim() || `${f.tipo === "saida" ? "Despesa" : "Entrada"} — ${f.rubrica}`,
       rubrica: f.rubrica, status: f.status, valor: f.tipo === "saida" ? -valorNum : valorNum,
-      projetoId: f.projetoId ? Number(f.projetoId) : null,
+      projetoId: Number(f.projetoId),
       vencimentoISO: pendente ? f.vencimentoISO : undefined,
-      fonteRecurso: f.fonteRecurso, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato.trim(),
+      fonteRecurso: f.tipo === "entrada" ? f.fonteRecurso : null, contaFinanceiraId: Number(f.contaFinanceiraId), contato: f.contato.trim(),
       formaPagamento: f.formaPagamento,
       observacoes: f.observacoes.trim(), comprovante: f.comprovante,
     });
   }
   const set = (k) => (e) => { const value = e.target.value; setF((atual) => ({ ...atual, [k]: value })); };
-  const mudarTipo = (tipo) => setF((atual) => ({ ...atual, tipo, status: tipo === "saida" ? "Pago" : "Recebido", rubrica: "", vencimentoISO: "", formaPagamento: "" }));
+  const mudarTipo = (tipo) => setF((atual) => ({ ...atual, tipo, status: tipo === "saida" ? "Pago" : "Recebido", rubrica: "", vencimentoISO: "", formaPagamento: "", fonteRecurso: "" }));
 
   return (
     <Modal title="Novo lançamento financeiro" onCancel={onCancel} onConfirm={submit} confirmLabel="Registrar lançamento" variant="primario" width={700}>
@@ -65,10 +65,10 @@ function NovoLancamentoModal({ projetos, contasFinanceiras, categorias: categori
                 {categorias.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}
               </select>
             </Field>
-            <Field label="Projeto" optional>
-              <select className="mdca-focus" aria-label="Projeto do lançamento" style={inputStyle(false)} value={f.projetoId} onChange={(e) => { const projetoId = e.target.value; setF((atual) => ({ ...atual, projetoId, contaFinanceiraId: "" })); }}>
-                <option value="">Financeiro geral (sem projeto)</option>
-                {projetos.map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}
+            <Field label="Projeto" error={erro && !f.projetoId ? "Selecione um projeto." : undefined}>
+              <select className="mdca-focus" aria-label="Projeto do lançamento" style={inputStyle(erro && !f.projetoId)} value={f.projetoId} onChange={(e) => { const projetoId = e.target.value; setF((atual) => ({ ...atual, projetoId, contaFinanceiraId: "" })); }}>
+                <option value="">Selecione um projeto</option>
+                {projetos.filter((p) => (p.ativo !== false && p.status !== "Encerrado") || (projetoInicial && p.id === projetoInicial.id)).map((projeto) => <option key={projeto.id} value={projeto.id}>{projeto.nome}</option>)}
               </select>
             </Field>
           </div>
@@ -83,12 +83,12 @@ function NovoLancamentoModal({ projetos, contasFinanceiras, categorias: categori
             <Field label={pendente ? (f.tipo === "saida" ? "Data de vencimento" : "Data prevista de recebimento") : (f.tipo === "saida" ? "Data do pagamento" : "Data do recebimento")} error={erro && !dataLancamento ? "Informe a data." : undefined}>
               <input className="mdca-focus" aria-label={pendente ? "Data prevista do lançamento" : "Data efetiva do lançamento"} type="date" style={inputStyle(erro && !dataLancamento)} value={dataLancamento} onChange={set(pendente ? "vencimentoISO" : "dataISO")} onInput={set(pendente ? "vencimentoISO" : "dataISO")} />
             </Field>
-            <Field label="Fonte de recursos" error={erro && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
+            {f.tipo === "entrada" && <Field label="Fonte de recursos" error={erro && !f.fonteRecurso ? "Selecione a fonte de recursos." : undefined}>
               <select className="mdca-focus" aria-label="Fonte de recursos" style={inputStyle(erro && !f.fonteRecurso)} value={f.fonteRecurso} onChange={set("fonteRecurso")}>
                 <option value="">Selecione a fonte</option>
                 {FONTES_RECURSO.map((fonte) => <option key={fonte} value={fonte}>{fonte}</option>)}
               </select>
-            </Field>
+            </Field>}
             <Field label={f.tipo === "saida" ? "Conta de saída" : "Conta de entrada"} error={erro && !contaValida ? "Selecione uma conta vinculada ao projeto." : undefined}>
               <select className="mdca-focus" aria-label="Conta financeira do lançamento" style={inputStyle(erro && !contaValida)} value={f.contaFinanceiraId} onChange={set("contaFinanceiraId")}>
                 <option value="">Selecione a conta</option>

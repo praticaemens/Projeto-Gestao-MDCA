@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Calendar, Filter } from "lucide-react";
 import { col, sp } from "../../design/tokens.js";
-import { fmtBRL } from "../../lib/formatacao.js";
+import { fmtBRLSinal } from "../../lib/formatacao.js";
 import { periodoInicial, resumoPeriodo } from "../../lib/datas.js";
 import { exportCSV } from "../../lib/csv.js";
 import { CATEGORIAS_DEMO, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
@@ -15,13 +15,13 @@ import { dataFinanceira, filtrarLancamentosPorCampos } from "./modelo.js";
 function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, categorias = CATEGORIAS_DEMO, podeLancar = true, onOpen, onNovo, onToast }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 700); return () => clearTimeout(t); }, []);
-  const filtrosIniciais = () => ({ projeto: "todos", conta: "todas", tipo: "todos", status: "todos", categoria: "todas", fonte: "todas", pagamento: "todas", periodo: periodoInicial("todos") });
+  const filtrosIniciais = () => ({ projeto: "todos", conta: "todas", tipo: "todos", status: "todos", categoria: "todas", fonte: "todas", pagamento: "todas", comprovante: "todos", periodo: periodoInicial("todos") });
   const [filtros, setFiltros] = useState(filtrosIniciais);
   const [rascunho, setRascunho] = useState(filtrosIniciais);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [origemFiltros, setOrigemFiltros] = useState("lista");
   const atualizarRascunho = (campo, valor) => setRascunho((atual) => ({ ...atual, [campo]: valor }));
-  const quantidadeFiltros = [filtros.projeto !== "todos", filtros.conta !== "todas", filtros.tipo !== "todos", filtros.status !== "todos", filtros.categoria !== "todas", filtros.fonte !== "todas", filtros.pagamento !== "todas", filtros.periodo.tipo !== "todos"].filter(Boolean).length;
+  const quantidadeFiltros = [filtros.projeto !== "todos", filtros.conta !== "todas", filtros.tipo !== "todos", filtros.status !== "todos", filtros.categoria !== "todas", filtros.fonte !== "todas", filtros.pagamento !== "todas", filtros.comprovante !== "todos", filtros.periodo.tipo !== "todos"].filter(Boolean).length;
   const contasDisponiveis = contasFinanceiras.filter((conta) => rascunho.projeto === "todos" || String(conta.projetoId ?? "geral") === rascunho.projeto);
   // Categorias ativas mais as históricas que ainda aparecem em algum lançamento.
   const doTipo = (tipo) => [...(categorias[tipo] ?? []), ...lancamentos.filter((l) => (tipo === "entrada" ? l.valor > 0 : l.valor < 0)).map((l) => l.rubrica)];
@@ -51,7 +51,7 @@ function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, categoria
     { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
     {
       key: "valor", label: "Valor", align: "right", mono: true,
-      render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{r.valor < 0 ? "−" : "+"}{fmtBRL(Math.abs(r.valor)).replace("R$", "R$ ")}</span>,
+      render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{fmtBRLSinal(r.valor)}</span>,
       csv: (r) => r.valor.toFixed(2).replace(".", ","),
     },
   ];
@@ -92,6 +92,7 @@ function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, categoria
             <label>Categoria<select value={rascunho.categoria} onChange={(e) => atualizarRascunho("categoria", e.target.value)}><option value="todas">Todas as categorias</option>{categoriasDisponiveis.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}</select></label>
             <label>Fonte do recurso<select value={rascunho.fonte} onChange={(e) => atualizarRascunho("fonte", e.target.value)}><option value="todas">Todas as fontes</option>{FONTES_RECURSO.map((fonte) => <option key={fonte} value={fonte}>{fonte}</option>)}</select></label>
             <label>Forma de pagamento<select value={rascunho.pagamento} onChange={(e) => atualizarRascunho("pagamento", e.target.value)}><option value="todas">Todas as formas</option>{FORMAS_PAGAMENTO.map((forma) => <option key={forma} value={forma}>{forma}</option>)}</select></label>
+            <label>Comprovante<select value={rascunho.comprovante} onChange={(e) => atualizarRascunho("comprovante", e.target.value)}><option value="todos">Todos</option><option value="anexado">Com comprovante</option><option value="ausente">Sem comprovante</option></select></label>
           </div>
           <div className="financeiro-filter-dates"><strong>Data do lançamento</strong><SeletorPeriodo id="lancamentos-periodo" periodo={rascunho.periodo} permitirTodos permitirPersonalizado onChange={(valor) => atualizarRascunho("periodo", valor)} /></div>
           <p className="financeiro-export-count">{rowsExportacao.length} lançamento{rowsExportacao.length === 1 ? "" : "s"} com os filtros escolhidos.</p>

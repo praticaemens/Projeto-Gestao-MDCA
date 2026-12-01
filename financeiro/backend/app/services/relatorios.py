@@ -12,19 +12,23 @@ Semantica da tela, mantida:
 """
 
 import calendar
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from io import BytesIO
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, extract, func, select
+from sqlalchemy import Select, extract, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.dominio import STATUS_CONCLUIDOS, TipoLancamento
-from app.models.financeiro import Categoria, Lancamento
+from app.models.dominio import STATUS_CONCLUIDOS, StatusItem, TipoItem, TipoLancamento
+from app.models.financeiro import Categoria, ContaFinanceira, Item, Lancamento
 from app.schemas.relatorios import (
     GastoCategoria,
     LinhaPrestacao,
     PontoSerie,
     PrestacaoContas,
+    PrestacaoMensal,
+    LinhaPrestacaoMensal,
     ResumoPainel,
     Serie,
     Vencimentos,
@@ -33,6 +37,8 @@ from app.services import lancamentos
 from app.services.filtros import FiltroProjeto, aplicar_projeto, so_entradas, so_saidas, valor_com_sinal
 
 ZERO = Decimal("0")
+CENTAVO = Decimal("0.01")
+FUSO_NEGOCIO = ZoneInfo("America/Sao_Paulo")
 
 
 def _ativos(consulta: Select, filtro: FiltroProjeto) -> Select:
@@ -188,3 +194,230 @@ def prestacao(
         total_saidas=total_saidas,
         resultado=total_entradas - total_saidas,
     )
+
+
+def prestacao_mensal(db: Session, filtro: FiltroProjeto, inicio: date, fim: date) -> PrestacaoMensal:
+    """Apuracao mensal que separa realizado, previsto, vencido e saídas sem
+    comprovante anexado. A pendencia documental vem da relacao no banco, nao
+    de uma marcacao manual ou do status financeiro.
+    """
+    consulta = _ativos(select(Lancamento), filtro).where(Lancamento.data.between(inicio, fim))
+    lancamentos_mes = db.scalars(consulta).all()
+    grupos: dict[tuple[str, str], dict] = {}
+    entradas = saidas = realizado = previsto = vencido = ZERO
+    pendencias = []
+
+    for lanc in lancamentos_mes:
+        if lanc.tipo == TipoLancamento.SAIDA and lanc.comprovante is None:
+            pendencias.append(lancamentos.saida(lanc))
+        if lanc.status == "Aguardando NF":
+            continue
+
+        rubrica = lanc.categoria.nome
+        tipo = lanc.tipo
+        chave = (rubrica, tipo)
+        grupo = grupos.setdefault(chave, {"registros": 0, "realizados": ZERO, "previstos": ZERO, "vencidos": ZERO})
+        grupo["registros"] += 1
+        valor = lanc.valor
+        classe = None
+        if lanc.status in ("Pago", "Recebido"):
+            classe = "realizados"
+        elif lanc.status in ("A pagar", "A receber"):
+            classe = "previstos"
+        elif lanc.status == "Vencido":
+            classe = "vencidos"
+        if classe is None:
+            continue
+        grupo[classe] += valor
+        if tipo == TipoLancamento.ENTRADA:
+            entradas += valor
+        else:
+            saidas += valor
+        if classe == "realizados":
+            realizado += valor
+        elif classe == "previstos":
+            previsto += valor
+        else:
+            vencido += valor
+
+    itens = []
+    for (rubrica, tipo), valores in sorted(grupos.items(), key=lambda x: (x[0][1], x[0][0].casefold())):
+        total = valores["realizados"] + valores["previstos"] + valores["vencidos"]
+        itens.append(LinhaPrestacaoMensal(rubrica=rubrica, tipo=tipo, **valores, total=total))
+    return PrestacaoMensal(
+        inicio=inicio,
+        fim=fim,
+        itens=itens,
+        total_entradas=entradas,
+        total_saidas=saidas,
+        resultado=entradas - saidas,
+        realizados=realizado,
+        previstos=previsto,
+        vencidos=vencido,
+        pendencias_nf=pendencias,
+    )
+
+
+def _filtro_itens_projeto(consulta: Select, filtro: FiltroProjeto) -> Select:
+    """Aplica o mesmo escopo atual de projeto usado em consultas financeiras."""
+    if filtro.geral:
+        return consulta.where(Item.projeto_id.is_(None))
+    if filtro.projeto_id is not None:
+        return consulta.where(Item.projeto_id == filtro.projeto_id)
+    if filtro.projetos_permitidos is not None:
+        return consulta.where(Item.projeto_id.in_(filtro.projetos_permitidos))
+    return consulta
+
+
+def composicao_patrimonial(db: Session, filtro: FiltroProjeto, referencia: date) -> dict:
+    """Calcula uma composição histórica pela data de aquisição/baixa.
+
+    O saldo contém somente movimentos concluídos (Recebido/Pago), não
+    excluídos e lançados até a referência. Bens permanentes usam o valor de
+    aquisição integral, sem depreciação. Uma baixa futura não remove o bem de
+    uma referência anterior à baixa.
+    """
+    gerado = datetime.now(UTC).astimezone(FUSO_NEGOCIO)
+    saldo_query = _ativos(
+        select(
+            ContaFinanceira.id,
+            ContaFinanceira.nome,
+            func.coalesce(func.sum(valor_com_sinal()), 0).label("saldo"),
+        ).join(ContaFinanceira, ContaFinanceira.id == Lancamento.conta_financeira_id),
+        filtro,
+    ).where(_concluido(), Lancamento.data <= referencia).group_by(ContaFinanceira.id, ContaFinanceira.nome)
+    linhas_saldo = db.execute(saldo_query.order_by(ContaFinanceira.nome, ContaFinanceira.id)).all()
+    saldos = [
+        {"contaId": int(r.id), "conta": r.nome, "saldo": Decimal(r.saldo).quantize(CENTAVO)}
+        for r in linhas_saldo
+    ]
+    saldo_total = sum((r["saldo"] for r in saldos), ZERO).quantize(CENTAVO)
+
+    baixado_depois = (
+        Item.status.in_((StatusItem.BAIXADO, StatusItem.EXTRAVIADO))
+        & Item.data_baixa.is_not(None)
+        & (Item.data_baixa > referencia)
+    )
+    consulta_itens = (
+        select(Item, Categoria.nome.label("categoria"))
+        .join(Categoria, Categoria.id == Item.categoria_id)
+        .where(
+            Item.tipo == TipoItem.PERMANENTE,
+            Item.data_aquisicao <= referencia,
+            or_(
+                Item.status.in_((StatusItem.EM_ESTOQUE, StatusItem.EM_USO, StatusItem.EM_MANUTENCAO)),
+                baixado_depois,
+            ),
+        )
+    )
+    consulta_itens = _filtro_itens_projeto(consulta_itens, filtro)
+    bens = []
+    for item, categoria in db.execute(consulta_itens.order_by(Item.nome, Item.id)).all():
+        valor = (Decimal(item.valor_unitario) * item.quantidade).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+        bens.append({
+            "id": int(item.id),
+            "nome": item.nome,
+            "categoria": categoria,
+            "projetoId": item.projeto_id,
+            "quantidade": item.quantidade,
+            "valorUnitario": Decimal(item.valor_unitario).quantize(CENTAVO),
+            "valorTotal": valor,
+            "dataAquisicao": item.data_aquisicao,
+        })
+    valor_bens = sum((i["valorTotal"] for i in bens), ZERO).quantize(CENTAVO)
+    total = (saldo_total + valor_bens).quantize(CENTAVO)
+    return {
+        "referencia": referencia,
+        "geradoEm": gerado,
+        "saldos": saldos,
+        "saldoContas": saldo_total,
+        "itens": bens,
+        "valorItensPermanentesAquisicao": valor_bens,
+        "patrimonioTotal": total,
+    }
+
+
+def exportar_composicao_patrimonial(relatorio: dict, formato: str) -> tuple[bytes, str, str]:
+    """Gera PDF ou XLSX a partir do mesmo objeto usado pela consulta da tela."""
+    if formato == "pdf":
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.units import mm
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        arquivo = BytesIO()
+        doc = SimpleDocTemplate(arquivo, pagesize=landscape(A4), rightMargin=14 * mm, leftMargin=14 * mm)
+        estilos = getSampleStyleSheet()
+        conteudo = [
+            Paragraph("Composição patrimonial", estilos["Title"]),
+            Paragraph(f"Referência: {relatorio['referencia'].strftime('%d/%m/%Y')}", estilos["Normal"]),
+            Paragraph(f"Gerado em: {relatorio['geradoEm'].strftime('%d/%m/%Y %H:%M %Z')}", estilos["Normal"]),
+            Spacer(1, 8 * mm),
+            Paragraph("Bens permanentes ativos na referência (valor de aquisição)", estilos["Heading2"]),
+        ]
+        linhas_bens = [["Bem", "Categoria", "Projeto", "Qtd.", "Aquisição", "Valor unitário", "Valor total"]]
+        linhas_bens.extend([
+            [b["nome"], b["categoria"], str(b["projetoId"] or "Geral"), str(b["quantidade"]),
+             b["dataAquisicao"].strftime("%d/%m/%Y"), f"R$ {b['valorUnitario']:,.2f}", f"R$ {b['valorTotal']:,.2f}"]
+            for b in relatorio["itens"]
+        ])
+        tabela_bens = Table(linhas_bens, repeatRows=1)
+        tabela_bens.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f1eb")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5ce")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ]))
+        conteudo.extend([tabela_bens, Spacer(1, 8 * mm), Paragraph("Saldos financeiros realizados", estilos["Heading2"])])
+        linhas_saldos = [["Conta", "Saldo"]] + [[s["conta"], f"R$ {s['saldo']:,.2f}"] for s in relatorio["saldos"]]
+        linhas_saldos.append(["Saldo financeiro total", f"R$ {relatorio['saldoContas']:,.2f}"])
+        tabela_saldos = Table(linhas_saldos, repeatRows=1)
+        tabela_saldos.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f1eb")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5ce")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ]))
+        conteudo.extend([tabela_saldos, Spacer(1, 5 * mm), Paragraph(
+            f"Patrimônio total: R$ {relatorio['patrimonioTotal']:,.2f}", estilos["Heading2"]
+        )])
+        doc.build(conteudo)
+        return arquivo.getvalue(), "application/pdf", "patrimonio.pdf"
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    pasta = Workbook()
+    planilha = pasta.active
+    planilha.title = "Patrimônio"
+    planilha.append(["Composição patrimonial"])
+    planilha.append(["Referência", relatorio["referencia"].isoformat()])
+    planilha.append(["Gerado em", relatorio["geradoEm"].isoformat()])
+    planilha.append([])
+    planilha.append(["Bens permanentes ativos na referência (valor de aquisição)"])
+    planilha.append(["ID", "Bem", "Categoria", "Projeto ID", "Quantidade", "Data de aquisição", "Valor unitário", "Valor total"])
+    for b in relatorio["itens"]:
+        planilha.append([b["id"], b["nome"], b["categoria"], b["projetoId"], b["quantidade"], b["dataAquisicao"].isoformat(), float(b["valorUnitario"]), float(b["valorTotal"])])
+    inicio_saldos = planilha.max_row + 2
+    planilha.cell(inicio_saldos, 1, "Saldos financeiros realizados")
+    planilha.cell(inicio_saldos + 1, 1, "Conta")
+    planilha.cell(inicio_saldos + 1, 2, "Saldo")
+    for offset, s in enumerate(relatorio["saldos"], start=inicio_saldos + 2):
+        planilha.cell(offset, 1, s["conta"])
+        planilha.cell(offset, 2, float(s["saldo"]))
+    row_total = inicio_saldos + 2 + len(relatorio["saldos"])
+    planilha.cell(row_total, 1, "Saldo financeiro total")
+    planilha.cell(row_total, 2, float(relatorio["saldoContas"]))
+    planilha.cell(row_total + 1, 1, "Valor de aquisição dos bens permanentes")
+    planilha.cell(row_total + 1, 2, float(relatorio["valorItensPermanentesAquisicao"]))
+    planilha.cell(row_total + 2, 1, "Patrimônio total")
+    planilha.cell(row_total + 2, 2, float(relatorio["patrimonioTotal"]))
+    for cell in planilha[7]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="176B4D")
+    for coluna in "ABCDEFGH":
+        planilha.column_dimensions[coluna].width = 22
+    planilha.freeze_panes = "A8"
+    arquivo = BytesIO()
+    pasta.save(arquivo)
+    return arquivo.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "patrimonio.xlsx"

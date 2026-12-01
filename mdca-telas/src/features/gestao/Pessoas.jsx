@@ -8,6 +8,7 @@ import { PerfilTag } from "../../components/status.jsx";
 import { Modal } from "../../components/Modal.jsx";
 import { DataTable } from "../../components/DataTable.jsx";
 import { NomeComFoto } from "../../components/Avatar.jsx";
+import { ROTULO_PAPEL } from "../../api/pessoas.js";
 
 // Senha inicial: a mesma política do backend (12 caracteres ou mais).
 const TAMANHO_MINIMO_SENHA = 12;
@@ -67,7 +68,13 @@ function NovaPessoaModal({ projetos, pessoa, papeis, rotuloPapel, onCancel, onSa
 }
 
 function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast, onAbrir, fotoDe }) {
-  const rows = pessoas.map((p) => ({ ...p, qtdProjetos: (p.projetos || []).filter((id) => projetos.some((x) => x.id === id)).length }));
+  // `projetosNomes` vem da main (coluna Projetos e busca por projeto). O
+  // `qtdProjetos` que esta tela usava saiu junto com a coluna de contagem que
+  // ele alimentava; a `EquipeScreen` logo abaixo continua com o dela.
+  const rows = pessoas.map((p) => ({
+    ...p,
+    projetosNomes: (p.projetos || []).map((id) => projetos.find((x) => x.id === id)?.nome).filter(Boolean).join(", ") || "—",
+  }));
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4 }}>
       <PageHeader title="Pessoas">
@@ -75,7 +82,7 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
       </PageHeader>
       <DataTable
         rows={rows} loading={false} onRowClick={onAbrir || onEditar || undefined}
-        searchPlaceholder="Buscar por nome ou e-mail" searchKeys={["nome", "email"]}
+        searchPlaceholder="Buscar por nome, e-mail, papel ou projeto" searchKeys={["nome", "email", "papeis", "projetosNomes"]}
         filtro={{ label: "Perfil", opcoes: ["financeiro", "administrativo", "psicologo"], valor: (r) => r.perfil }}
         emptyPrimeiro="Nenhuma pessoa cadastrada ainda." emptyActionLabel={onNova ? "Cadastrar pessoa" : undefined} onEmptyAction={onNova}
         exportName="pessoas.csv" onToast={onToast} footerLabel="pessoas"
@@ -83,7 +90,8 @@ function PessoasScreen({ pessoas, projetos, onNova, onEditar, onExcluir, onToast
           { key: "nome", label: "Nome", render: (r) => <NomeComFoto nome={r.nome} foto={fotoDe?.("pessoa", r.id)} />, csv: (r) => r.nome },
           { key: "email", label: "E-mail" },
           { key: "perfil", label: "Perfil de acesso", render: (r) => <PerfilTag perfil={r.perfil} /> },
-          { key: "qtdProjetos", label: "Projetos", align: "right", mono: true },
+          { key: "papeis", label: "Papéis", render: (r) => (r.papeis || []).map((papel) => ROTULO_PAPEL[papel] || papel).join(", ") || "—" },
+          { key: "projetosNomes", label: "Projetos", render: (r) => <span style={{ color: col.n600 }}>{r.projetosNomes}</span> },
           {
             key: "acoes", label: "", sortable: false, align: "right", acao: true,
             render: (r) => onEditar && (

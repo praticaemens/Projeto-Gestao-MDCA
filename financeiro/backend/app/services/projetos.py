@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.models.dominio import STATUS_CONCLUIDOS
 from app.models.financeiro import Lancamento
 from app.models.compartilhado import projeto
+from app.schemas.auth import UsuarioAutenticado
 from app.schemas.cadastros import ProjetoResumo
+from app.services.acesso_projeto import aplicar_escopo
 from app.services.filtros import escapar_like, so_entradas, so_saidas, valor_com_sinal
 
 
@@ -49,8 +51,9 @@ def _totais(db: Session, ids: list[int] | None = None) -> dict[int, dict]:
     }
 
 
-def listar(db: Session, *, apenas_ativos: bool, busca: str | None) -> list[ProjetoResumo]:
+def listar(db: Session, usuario: UsuarioAutenticado, *, apenas_ativos: bool, busca: str | None) -> list[ProjetoResumo]:
     consulta = select(projeto.c.id, projeto.c.nome, projeto.c.tipo, projeto.c.ativo)
+    consulta = aplicar_escopo(consulta, projeto.c.id, usuario)
     if apenas_ativos:
         consulta = consulta.where(projeto.c.ativo)
     if busca:
@@ -60,7 +63,10 @@ def listar(db: Session, *, apenas_ativos: bool, busca: str | None) -> list[Proje
     return [ProjetoResumo(**linha._mapping, **totais.get(linha.id, {})) for linha in linhas]
 
 
-def obter(db: Session, projeto_id: int) -> ProjetoResumo | None:
+def obter(db: Session, projeto_id: int, usuario: UsuarioAutenticado) -> ProjetoResumo | None:
+    from app.services.acesso_projeto import exigir_projeto
+
+    exigir_projeto(usuario, projeto_id)
     linha = db.execute(
         select(projeto.c.id, projeto.c.nome, projeto.c.tipo, projeto.c.ativo).where(
             projeto.c.id == projeto_id

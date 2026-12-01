@@ -33,6 +33,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.db import Base
 from app.models import compartilhado  # noqa: F401  (registra as tabelas referenciadas pelas FKs)
@@ -126,6 +127,10 @@ class Lancamento(Base):
             name="pendente_tem_vencimento",
         ),
         CheckConstraint(f"fonte_recurso IN ({_em(FonteRecurso)})", name="fonte_recurso"),
+        CheckConstraint(
+            "tipo <> 'entrada' OR fonte_recurso IS NOT NULL",
+            name="fonte_entrada_obrigatoria",
+        ),
         CheckConstraint(f"forma_pagamento IN ({_em(FormaPagamento)})", name="forma_pagamento"),
         ForeignKeyConstraint(
             ["categoria_id", "tipo"],
@@ -144,18 +149,21 @@ class Lancamento(Base):
     conta_financeira_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("conta_financeira.id"), nullable=False, index=True
     )
-    projeto_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("projeto.id"), nullable=True, index=True
+    projeto_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("projeto.id"), nullable=False, index=True
     )
     ciclo_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("ciclo.id"), nullable=True, index=True
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    fonte_recurso: Mapped[str] = mapped_column(String(30), nullable=False)
+    nf_pendente: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    fonte_recurso: Mapped[str | None] = mapped_column(String(30), nullable=True)
     forma_pagamento: Mapped[str] = mapped_column(String(30), nullable=False)
     contato_nome: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
     contato_documento: Mapped[str | None] = mapped_column(String(30), nullable=True)
     doador_anonimo: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    # Classificação explícita adicionada sem inferência de registros antigos.
+    tipo_doador: Mapped[str] = mapped_column(String(20), server_default=text("'nao_informado'"), nullable=False)
     observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
 
     criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
@@ -179,14 +187,19 @@ class Lancamento(Base):
 
 
 class Orcamento(Base):
-    """Orcamento previsto por projeto e exercicio (E1, US 3/US 4). So a tabela:
-    ainda nao ha rota nem tela."""
+    """Limite anual por projeto e categoria. Linhas antigas sem categoria
+    continuam representando o limite geral do projeto."""
 
     __tablename__ = "orcamento"
     __table_args__ = (
         CheckConstraint("exercicio BETWEEN 2000 AND 2100", name="exercicio"),
         CheckConstraint("valor_previsto >= 0", name="valor_previsto"),
         CheckConstraint("alerta_percentual BETWEEN 1 AND 100", name="alerta_percentual"),
+        Index(
+            "uq_orcamento_projeto_exercicio_categoria",
+            "projeto_id", "exercicio", "categoria_id", unique=True,
+            postgresql_where=text("categoria_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -196,12 +209,15 @@ class Orcamento(Base):
         BigInteger, ForeignKey("conta_financeira.id"), nullable=True
     )
     exercicio: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    categoria_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("categoria.id"), nullable=True, index=True)
     valor_previsto: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     alerta_percentual: Mapped[int] = mapped_column(SmallInteger, server_default=text("80"), nullable=False)
     observacoes: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
     criado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
     criado_em: Mapped[datetime] = _carimbo()
     atualizado_em: Mapped[datetime] = _carimbo()
+
+    categoria: Mapped[Categoria | None] = relationship(Categoria, lazy="joined")
 
 
 class Item(Base):
@@ -246,10 +262,45 @@ class Item(Base):
     data_baixa: Mapped[date | None] = mapped_column(Date, nullable=True)
     tipo_baixa: Mapped[str | None] = mapped_column(String(20), nullable=True)
     motivo_baixa: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observacao_baixa: Mapped[str | None] = mapped_column(Text, nullable=True)
     baixado_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
     criado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
     criado_em: Mapped[datetime] = _carimbo()
     atualizado_em: Mapped[datetime] = _carimbo()
+
+    categoria: Mapped[Categoria] = relationship(
+        Categoria,
+        lazy="joined",
+        primaryjoin="Item.categoria_id == Categoria.id",
+        foreign_keys="Item.categoria_id",
+    )
+    comprovante: Mapped["Comprovante | None"] = relationship(
+        "Comprovante", lazy="joined", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class MapeamentoCategoriaPublica(Base):
+    """Rótulo revisado para uso na transparência pública agregada."""
+
+    __tablename__ = "mapeamento_categoria_publica"
+
+    categoria_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("categoria.id", ondelete="CASCADE"), primary_key=True
+    )
+    rotulo_publico: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    criado_em: Mapped[datetime] = _carimbo()
+    atualizado_em: Mapped[datetime] = _carimbo()
+    categoria: Mapped[Categoria] = relationship(Categoria, lazy="joined")
+
+
+class SnapshotTransparencia(Base):
+    """Snapshot mensal público, guardado apenas como rótulos e totais aprovados."""
+
+    __tablename__ = "snapshot_transparencia"
+
+    mes: Mapped[date] = mapped_column(Date, primary_key=True)
+    gerado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    dados: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
 class Comprovante(Base):

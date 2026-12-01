@@ -13,7 +13,7 @@ function Logo({ variant = "full" }) {
   return <img src={logoMdca} alt="MDCA" width={137} height={50} style={{ display: "block" }} />;
 }
 
-function Button({ variant = "primario", icon: Icon, children, onClick, disabled, type: tipoBotao = "button", full, small, aria }) {
+function Button({ variant = "primario", icon: Icon, children, onClick, disabled, type: tipoBotao = "button", full, small, title, aria }) {
   const variants = {
     primario: { background: col.g600, color: fx.branco },
     secundario: { background: col.secSoft, color: col.n900, border: `1px solid ${col.n200}` },
@@ -22,7 +22,7 @@ function Button({ variant = "primario", icon: Icon, children, onClick, disabled,
   };
   return (
     <button
-      type={tipoBotao} disabled={disabled} onClick={onClick} className="mdca-focus" {...aria}
+      type={tipoBotao} disabled={disabled} onClick={onClick} title={title} className="mdca-focus" {...aria}
       style={{
         display: "inline-flex", alignItems: "center", justifyContent: "center", gap: sp.s2,
         height: small ? 32 : 40, padding: small ? "0 12px" : "0 16px", borderRadius: radius.r2,

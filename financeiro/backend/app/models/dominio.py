@@ -83,8 +83,39 @@ class PapelFinanceiro(StrEnum):
     DIRETORIA = "diretoria"
 
 
+class TipoCategoria(StrEnum):
+    ENTRADA = "entrada"
+    SAIDA = "saida"
+    ITEM = "item"
+
+
 # `categoria.tipo` aceita tambem `item` (inventario), alem dos dois do lancamento.
-TIPOS_CATEGORIA = ("entrada", "saida", "item")
+TIPOS_CATEGORIA = tuple(TipoCategoria)
+
+
+class TipoItem(StrEnum):
+    CONSUMO = "consumo"
+    PERMANENTE = "permanente"
+
+
+class StatusItem(StrEnum):
+    EM_ESTOQUE = "em_estoque"
+    EM_USO = "em_uso"
+    EM_MANUTENCAO = "em_manutencao"
+    BAIXADO = "baixado"
+    EXTRAVIADO = "extraviado"
+
+
+# Itens ativos que compoem o patrimonio calculado.
+STATUS_ITEM_ATIVOS = (StatusItem.EM_ESTOQUE, StatusItem.EM_USO, StatusItem.EM_MANUTENCAO)
+
+
+class TipoBaixa(StrEnum):
+    DESCARTADO = "descartado"
+    DOADO = "doado"
+    PERDIDO = "perdido"
+    QUEBRADO = "quebrado"
+    OUTRO = "outro"
 
 
 # Categorias com que o banco nasce (as da tela). Depois disso sao dado,

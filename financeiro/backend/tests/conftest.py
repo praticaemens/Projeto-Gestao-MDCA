@@ -84,7 +84,10 @@ def limpar_financeiro(c) -> None:
     """Esvazia as tabelas do financeiro e volta as categorias ao estado da
     migration. Roda tambem antes de apagar usuario ou projeto de teste: com
     FK real, lancamento e conta prendem os dois."""
-    for tabela in ("comprovante", "item", "orcamento", "lancamento", "conta_financeira"):
+    for tabela in (
+        "snapshot_transparencia", "mapeamento_categoria_publica", "comprovante", "item",
+        "orcamento", "lancamento", "conta_financeira",
+    ):
         c.execute(text(f"DELETE FROM public.{tabela}"))
     apagar_trilha(c, "modulo = 'financeiro'", {})
     # As categorias da migration sao as primeiras, na ordem de
@@ -163,6 +166,8 @@ def usuario_de_teste(engine_dono: Engine):
     with engine_dono.begin() as c:
         limpar_financeiro(c)
         if criados:
+            c.execute(text("DELETE FROM public.projeto_membro WHERE usuario_id = ANY(:u)"), {"u": criados})
+        if criados:
             apagar_trilha(c, "usuario_id = ANY(:u)", {"u": criados})
         for usuario_id in criados:
             c.execute(text("DELETE FROM public.usuario_papel WHERE usuario_id = :u"), {"u": usuario_id})
@@ -191,6 +196,7 @@ def projeto_de_teste(engine_dono: Engine):
     with engine_dono.begin() as c:
         limpar_financeiro(c)
         for projeto_id in criados:
+            c.execute(text("DELETE FROM public.projeto_membro WHERE projeto_id = :p"), {"p": projeto_id})
             c.execute(text("DELETE FROM public.ciclo WHERE projeto_id = :p"), {"p": projeto_id})
             c.execute(text("DELETE FROM public.projeto WHERE id = :p"), {"p": projeto_id})
 
@@ -232,10 +238,16 @@ def novo_lancamento(cenario, **campos) -> dict:
         "status": "Pago",
         "projetoId": cenario["projeto_id"],
         "contaFinanceiraId": cenario["conta_id"],
-        "fonteRecurso": "Recursos próprios",
         "formaPagamento": "PIX",
         "contato": "Papelaria Central",
         "observacoes": "",
     }
     corpo.update(campos)
+    entrada = corpo.get("tipo") == "entrada" or (
+        corpo.get("tipo") is None and float(corpo["valor"]) > 0
+    )
+    if entrada:
+        corpo.setdefault("fonteRecurso", "Doações")
+    else:
+        corpo.pop("fonteRecurso", None)
     return corpo
