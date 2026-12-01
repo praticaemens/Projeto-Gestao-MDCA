@@ -32,6 +32,12 @@ TABELAS_DO_MODULO = frozenset({
     "dia_atividade", "projeto_membro",
     # Telas do mdca-telas (migration 0009, spec 016).
     "crianca", "evento", "solicitacao_acesso", "ficha_preenchida", "atendimento",
+    # Responsavel do projeto, fila, matriculas e frequencia (0010 a 0013;
+    # specs 002, 003, 005, 006). Entram aqui JUNTO com a migration, nao
+    # depois: sem o nome na lista, o `include_name` da env.py trata a tabela
+    # como "nao e nossa" e o proximo autogenerate emite `op.drop_table` para
+    # ela. E o acidente que o comentario da env.py descreve.
+    "fila_espera", "matricula", "sessao", "presenca", "ciclo_educador",
 })
 
 

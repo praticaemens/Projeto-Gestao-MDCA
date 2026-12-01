@@ -60,6 +60,7 @@ TABELAS_COM_DELETE = (
     "organizacao_eixo",  # eixos da organizacao sao um conjunto reescrito
     "dia_atividade",  # grade semanal do ciclo e reescrita (spec 002)
     "projeto_membro",  # sair da equipe do projeto apaga o vinculo, nunca a pessoa (spec 016)
+    "ciclo_educador",  # educadores do ciclo sao um conjunto reescrito (spec 006)
 )
 
 
