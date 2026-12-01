@@ -251,6 +251,16 @@ class Item(Base):
     criado_em: Mapped[datetime] = _carimbo()
     atualizado_em: Mapped[datetime] = _carimbo()
 
+    categoria: Mapped[Categoria] = relationship(
+        Categoria,
+        lazy="joined",
+        primaryjoin="Item.categoria_id == Categoria.id",
+        foreign_keys="Item.categoria_id",
+    )
+    comprovante: Mapped["Comprovante | None"] = relationship(
+        "Comprovante", lazy="joined", uselist=False, cascade="all, delete-orphan"
+    )
+
 
 class Comprovante(Base):
     """Arquivo de um lancamento ou de um item (PDF, JPG ou PNG, ate 10 MB).

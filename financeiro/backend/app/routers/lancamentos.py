@@ -4,7 +4,6 @@ exportacao CSV e comprovante."""
 import csv
 import io
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy import func, select
@@ -12,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import PodeLancar, PodeVer
 from app.core.db import get_db
-from app.core.erros import nao_encontrado
 from app.models.financeiro import Categoria, Comprovante, ContaFinanceira, Lancamento
 from app.models.compartilhado import projeto as projeto_pessoas
 from app.schemas.lancamento import (
@@ -22,7 +20,7 @@ from app.schemas.lancamento import (
     PaginaLancamentos,
     Totais,
 )
-from app.services import auditoria, comprovantes, lancamentos
+from app.services import comprovantes, lancamentos
 from app.services.filtros import FiltrosLancamento, filtros_lancamento, so_entradas, so_saidas
 
 router = APIRouter(prefix="/lancamentos", tags=["lancamentos"])
@@ -148,21 +146,7 @@ async def anexar_comprovante(
 ) -> LancamentoSaida:
     """Envia ou substitui o comprovante (multipart, campo `arquivo`)."""
     lanc = lancamentos.obter(db, lancamento_id)
-    conteudo, tipo, nome = await comprovantes.ler(arquivo)
-    antes = lanc.comprovante.nome if lanc.comprovante else None
-    if lanc.comprovante is None:
-        lanc.comprovante = Comprovante(
-            nome=nome, tipo_mime=tipo, tamanho=len(conteudo), conteudo=conteudo, enviado_por=usuario.id
-        )
-    else:
-        lanc.comprovante.nome, lanc.comprovante.tipo_mime = nome, tipo
-        lanc.comprovante.tamanho, lanc.comprovante.conteudo = len(conteudo), conteudo
-        lanc.comprovante.enviado_por, lanc.comprovante.enviado_em = usuario.id, func.now()
-    auditoria.registrar(
-        db, usuario_id=usuario.id, acao="anexar_comprovante", entidade="lancamento",
-        entidade_id=lanc.id, antes={"comprovante": antes}, depois={"comprovante": nome},
-    )
-    db.commit()
+    await comprovantes.anexar(db, alvo=lanc, entidade="lancamento", usuario_id=usuario.id, arquivo=arquivo)
     return lancamentos.saida(lancamentos.obter(db, lancamento_id))
 
 
@@ -174,29 +158,11 @@ async def anexar_comprovante(
 def baixar_comprovante(lancamento_id: int, _: PodeVer, db: Db) -> Response:
     lancamentos.obter(db, lancamento_id)
     comprovante = db.scalar(select(Comprovante).where(Comprovante.lancamento_id == lancamento_id))
-    if comprovante is None:
-        raise nao_encontrado("Comprovante")
-    return Response(
-        content=comprovante.conteudo,
-        media_type=comprovante.tipo_mime,
-        headers={
-            # `attachment` e `nosniff`: o navegador baixa, nunca interpreta.
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(comprovante.nome)}",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return comprovantes.resposta_download(comprovante)
 
 
 @router.delete("/{lancamento_id}/comprovante", response_model=LancamentoSaida)
 def remover_comprovante(lancamento_id: int, usuario: PodeLancar, db: Db) -> LancamentoSaida:
     lanc = lancamentos.obter(db, lancamento_id)
-    if lanc.comprovante is None:
-        raise nao_encontrado("Comprovante")
-    auditoria.registrar(
-        db, usuario_id=usuario.id, acao="remover_comprovante", entidade="lancamento",
-        entidade_id=lanc.id, antes={"comprovante": lanc.comprovante.nome}, depois={"comprovante": None},
-    )
-    lanc.comprovante = None
-    db.commit()
+    comprovantes.remover(db, alvo=lanc, entidade="lancamento", usuario_id=usuario.id)
     return lancamentos.saida(lancamentos.obter(db, lancamento_id))

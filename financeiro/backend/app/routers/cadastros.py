@@ -18,9 +18,10 @@ from app.models.dominio import (
     STATUS_POR_TIPO,
     FonteRecurso,
     FormaPagamento,
+    TipoCategoria,
     TipoLancamento,
 )
-from app.models.financeiro import Categoria, ContaFinanceira, Lancamento
+from app.models.financeiro import Categoria, ContaFinanceira, Item, Lancamento
 from app.schemas.auth import UsuarioAutenticado
 from app.schemas.cadastros import (
     CategoriaCriacao,
@@ -234,7 +235,7 @@ def _categoria_repetida() -> Exception:
 def listar_categorias(
     _: PodeVer,
     db: Db,
-    tipo: Annotated[TipoLancamento | None, Query()] = None,
+    tipo: Annotated[TipoCategoria | None, Query()] = None,
     incluir_inativas: Annotated[bool, Query()] = False,
 ) -> list[Categoria]:
     consulta = select(Categoria)
@@ -301,6 +302,8 @@ def remover_categoria(categoria_id: int, usuario: PodeAdministrar, db: Db) -> Re
         raise nao_encontrado("Categoria")
     antes = auditoria.foto_categoria(categoria)
     em_uso = db.scalar(select(Lancamento.id).where(Lancamento.categoria_id == categoria_id).limit(1))
+    if em_uso is None:
+        em_uso = db.scalar(select(Item.id).where(Item.categoria_id == categoria_id).limit(1))
     saida_ = CategoriaSaida.model_validate(categoria)
     if em_uso is None:
         db.delete(categoria)

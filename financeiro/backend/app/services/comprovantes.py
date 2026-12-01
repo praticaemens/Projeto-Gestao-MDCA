@@ -1,5 +1,5 @@
-"""Comprovante de lancamento: PDF, JPG ou PNG, ate 10 MB (a mesma regra de
-`arquivoComprovanteValido` na tela).
+"""Comprovante de lancamento ou item: PDF, JPG ou PNG, ate 10 MB (a mesma regra
+de `arquivoComprovanteValido` na tela).
 
 **O tipo e decidido pelos primeiros bytes, nunca pelo `Content-Type` nem pela
 extensao** — os dois vem do cliente. Um HTML renomeado para `.pdf` seria
@@ -8,10 +8,15 @@ servido de volta como PDF e aberto pelo navegador de quem baixar.
 
 import re
 import unicodedata
+from urllib.parse import quote
 
-from fastapi import UploadFile
+from fastapi import Response, UploadFile
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
-from app.core.erros import invalido
+from app.core.erros import invalido, nao_encontrado
+from app.models.financeiro import Comprovante
+from app.services import auditoria
 
 TAMANHO_MAXIMO = 10 * 1024 * 1024
 _ASSINATURAS = (
@@ -47,3 +52,65 @@ async def ler(arquivo: UploadFile) -> tuple[bytes, str, str]:
     if tipo is None:
         raise invalido([{"campo": "arquivo", "erro": _FALHA}], _FALHA)
     return conteudo, tipo, nome_seguro(arquivo.filename)
+
+
+async def anexar(
+    db: Session,
+    *,
+    alvo,
+    entidade: str,
+    usuario_id: int,
+    arquivo: UploadFile,
+) -> None:
+    """Anexa ou substitui o comprovante de um lancamento ou item, auditado."""
+    conteudo, tipo, nome = await ler(arquivo)
+    antes = alvo.comprovante.nome if alvo.comprovante else None
+    if alvo.comprovante is None:
+        alvo.comprovante = Comprovante(
+            nome=nome, tipo_mime=tipo, tamanho=len(conteudo), conteudo=conteudo, enviado_por=usuario_id
+        )
+    else:
+        alvo.comprovante.nome, alvo.comprovante.tipo_mime = nome, tipo
+        alvo.comprovante.tamanho, alvo.comprovante.conteudo = len(conteudo), conteudo
+        alvo.comprovante.enviado_por, alvo.comprovante.enviado_em = usuario_id, func.now()
+    auditoria.registrar(
+        db,
+        usuario_id=usuario_id,
+        acao="anexar_comprovante",
+        entidade=entidade,
+        entidade_id=alvo.id,
+        antes={"comprovante": antes},
+        depois={"comprovante": nome},
+    )
+    db.commit()
+
+
+def resposta_download(comprovante: Comprovante | None) -> Response:
+    if comprovante is None:
+        raise nao_encontrado("Comprovante")
+    return Response(
+        content=comprovante.conteudo,
+        media_type=comprovante.tipo_mime,
+        headers={
+            # `attachment` e `nosniff`: o navegador baixa, nunca interpreta.
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(comprovante.nome)}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+def remover(db: Session, *, alvo, entidade: str, usuario_id: int) -> None:
+    if alvo.comprovante is None:
+        raise nao_encontrado("Comprovante")
+    auditoria.registrar(
+        db,
+        usuario_id=usuario_id,
+        acao="remover_comprovante",
+        entidade=entidade,
+        entidade_id=alvo.id,
+        antes={"comprovante": alvo.comprovante.nome},
+        depois={"comprovante": None},
+    )
+    alvo.comprovante = None
+    db.commit()
