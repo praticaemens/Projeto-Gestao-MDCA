@@ -23,6 +23,7 @@ from app.routers import (
     familias,
     fichas,
     fila,
+    fotos,
     frequencia,
     matriculas,
     organizacao,
@@ -106,6 +107,8 @@ def criar_app() -> FastAPI:
         criancas.router, eventos.router, solicitacoes.router, fichas.router, atendimentos.router,
         # Specs 003 a 006: familias e ficha da crianca, fila, matriculas, frequencia.
         familias.router, fila.router, matriculas.router, frequencia.router,
+        # Spec 017: fotos de perfil e capa, servidas pelo backend (nunca bucket publico).
+        fotos.router,
     ):
         app.include_router(router, prefix="/api/v1")
 
