@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import PodePreencherFichas
 from app.core.db import get_db
-from app.core.erros import invalido, nao_encontrado
+from fastapi import status as http
+
+from app.core.erros import erro, invalido, nao_encontrado
 from app.schemas.telas import FichaCriacao, FichaSaida
 from app.services import fichas as servico
 from app.services.escopo import ForaDoEscopo, ProjetoNaoEncontrado
@@ -32,6 +34,16 @@ def criar(dados: FichaCriacao, usuario: PodePreencherFichas, db: Db) -> FichaSai
     except (ForaDoEscopo, ProjetoNaoEncontrado):
         db.rollback()
         raise nao_encontrado("Projeto ou alvo") from None
+    except servico.SoPsicologia:
+        # 403 e nao 404: o 404 do escopo esconde a EXISTENCIA de um projeto ou
+        # alvo. Aqui nao ha o que esconder — o modelo de ficha veio do proprio
+        # pedido, e a pessoa precisa saber que o perfil dela nao escreve isso.
+        db.rollback()
+        raise erro(
+            http.HTTP_403_FORBIDDEN,
+            "sem_permissao",
+            "Ficha de evolucao e preenchida pela psicologia.",
+        ) from None
     db.commit()
     db.refresh(ficha)
     return FichaSaida.model_validate(ficha)

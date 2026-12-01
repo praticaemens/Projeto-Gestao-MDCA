@@ -12,11 +12,18 @@ Papeis numa lista so (`papel`/`usuario_papel`), dos dois modulos: `admin`,
 | gerir           | admin, coordenacao                     | projetos, equipe do projeto, criancas, eventos |
 | ver_equipe      | admin, coordenacao                     | lista de pessoas |
 | ver_criancas    | gerir + educador, psicologo (*)        | criancas, calendario |
-| preencher_fichas| admin, coordenacao, educador, psicologo| fichas |
+| preencher_fichas| admin, coordenacao, educador, psicologo| fichas (**) |
 | atender         | psicologo                              | atendimentos |
 
 (*) educador e psicologo so veem o que for dos projetos de que sao membros
 (`projeto_membro`) — o filtro e dos services, nao da tela.
+
+(**) `preencher_fichas` NAO cobre a ficha de conteudo psicossocial
+(`MODELOS_PSICOSSOCIAIS`, hoje so `evolucao`): essa exige `atender`, ou seja,
+psicologia. A regra e RN08 e vale nos dois sentidos — `fichas.listar` sempre
+filtrou a leitura, e `fichas.criar` passou a conferir a escrita em
+2026-12-01, quando se descobriu que qualquer educador podia gravar uma ficha
+de evolucao de crianca (e depois nem relia o que escreveu).
 
 `portais` diz qual portal do `mdca-telas` abre para a pessoa; o do financeiro
 segue a regra do proprio financeiro (`calcular` de la), repetida aqui so para
