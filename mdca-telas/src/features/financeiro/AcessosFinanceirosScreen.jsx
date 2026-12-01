@@ -9,7 +9,8 @@ import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
 import { col, sp, type } from "../../design/tokens.js";
 
 const PAPEIS = [
-  { valor: "tesouraria", rotulo: "Tesouraria" },
+  // `valor` e o codigo do papel no banco e NAO muda; `rotulo` e o que se le.
+  { valor: "tesouraria", rotulo: "Financeiro" },
   { valor: "diretoria", rotulo: "Diretoria" },
 ];
 
