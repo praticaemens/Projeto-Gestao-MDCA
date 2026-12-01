@@ -218,9 +218,36 @@ def test_aprovar_com_valor_diferente(cliente, equipe):
     assert aprovado["valor"] == 180.5 and aprovado["valorAprovado"] == 150
 
 
-def test_diretoria_tambem_aprova(cliente, equipe):
+def test_diretoria_nao_aprova_porque_aprovar_grava_no_livro(cliente, equipe):
+    """Este teste ja afirmou o contrario (`test_diretoria_tambem_aprova`,
+    esperando 200). Aprovar cria uma saida no livro, e a diretoria tem
+    `lancar=False` e escrita negada em `acesso_projeto._escopo_global` — o
+    contrato e o `docs/API.md` dizem que ela le e nao grava. Como o servico
+    de aprovacao chama `lancamentos.criar` direto, sem passar pela rota, ela
+    nao herdava nenhuma dessas duas travas: era um caminho lateral para
+    lancar saida em qualquer projeto, com valor e conta livres.
+
+    Pergunta em aberto do proprio PR ("diretoria aprova?"). Se a resposta do
+    time do financeiro for sim, o lugar de mudar e `permissoes.py` e
+    `acesso_projeto.py`, dando a ela escrita de verdade — nao deixar a
+    verificacao de fora aqui.
+    """
     pedido = _pedir(cliente, equipe).json()
-    assert _aprovar(cliente, equipe, pedido["id"], h=equipe["diretoria"]).status_code == 200
+    resposta = _aprovar(cliente, equipe, pedido["id"], h=equipe["diretoria"])
+    assert resposta.status_code == 403, resposta.text
+    assert resposta.json()["erro"]["codigo"] == "projeto_sem_acesso"
+
+
+def test_diretoria_continua_rejeitando(cliente, equipe):
+    """Recusar nao escreve no livro, entao a diretoria segue decidindo o que
+    nao vira gasto. A trava nova e so do caminho que grava."""
+    pedido = _pedir(cliente, equipe).json()
+    resposta = cliente.post(
+        f"{URL}/{pedido['id']}/rejeitar",
+        json={"motivo": "Fora do orcamento deste ciclo."},
+        headers=equipe["diretoria"],
+    )
+    assert resposta.status_code == 200, resposta.text
 
 
 def test_quem_pede_nao_aprova(cliente, equipe):

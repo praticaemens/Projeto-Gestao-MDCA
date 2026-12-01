@@ -28,9 +28,10 @@ from app.models.compartilhado import ciclo as ciclo_pessoas
 from app.models.compartilhado import projeto as projeto_pessoas
 from app.models.compartilhado import usuario as usuario_pessoas
 from app.models.dominio import StatusLancamento, StatusPedidoVerba, TipoCategoria, TipoLancamento
-from app.models.financeiro import Categoria, PedidoVerba
+from app.models.financeiro import Categoria, ContaFinanceira, PedidoVerba
 from app.schemas.auth import UsuarioAutenticado
 from app.services import auditoria, lancamentos
+from app.services.acesso_projeto import exigir_projeto
 
 CAMPOS_DA_FOTO = (
     "projeto_id", "ciclo_id", "categoria_id", "descricao", "justificativa", "valor",
@@ -269,6 +270,26 @@ def aprovar(db: Session, usuario: UsuarioAutenticado, pedido_id: int, dados: dic
     pedido = obter_visivel(db, usuario, pedido_id, travar=True)
     _exigir_pendente(pedido)
     _exigir_outra_pessoa(pedido, usuario)
+    # Aprovar GRAVA no livro: a aprovacao cria uma saida. Entao vale aqui a
+    # mesma autorizacao de escrita do `POST /lancamentos`
+    # (`routers/lancamentos.py::criar`), que este caminho nao herda por
+    # chamar `lancamentos.criar` direto, sem passar pela rota.
+    #
+    # Sem isto a `diretoria` ganhava um caminho lateral para lancar saida em
+    # qualquer projeto, com valor e conta livres: ela tem `aprovar_verba` em
+    # `permissoes.py`, mas `lancar=False` e escrita negada em
+    # `acesso_projeto._escopo_global`. O contrato e o `docs/API.md` dizem que
+    # diretoria le e nao grava.
+    #
+    # `rejeitar` nao precisa disto: recusar nao escreve no livro.
+    #
+    # Se o time do financeiro quiser mesmo que a diretoria aprove, o lugar de
+    # decidir e `permissoes.py`/`acesso_projeto.py` — nao a ausencia de uma
+    # verificacao aqui.
+    exigir_projeto(usuario, pedido.projeto_id, escrita=True)
+    conta = db.get(ContaFinanceira, dados["conta_financeira_id"])
+    if conta is not None:
+        exigir_projeto(usuario, conta.projeto_id, escrita=True)
     # Projeto desativado no modulo pessoas depois do pedido: nao vira gasto
     # novo. O pedido continua podendo ser rejeitado (ou cancelado).
     if not db.scalar(select(projeto_pessoas.c.ativo).where(projeto_pessoas.c.id == pedido.projeto_id)):
