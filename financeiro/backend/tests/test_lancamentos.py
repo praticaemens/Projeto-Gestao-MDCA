@@ -374,8 +374,47 @@ def test_ciclo_tem_de_ser_do_projeto(cliente, cenario, engine_dono, projeto_de_t
     assert "cicloId" in campos_com_erro(resposta)
 
 
-def test_doador_anonimo_nao_sai_no_csv(cliente, cenario):
-    criar(cliente, cenario, valor=50, rubrica="Doação PF", status="Recebido", contato="Fulano", doadorAnonimo=True)
+def test_doador_anonimo_nao_sai_na_lista_nem_no_csv(cliente, cenario):
+    """O anonimato vale em todo caminho de leitura, nao so em `/doacoes`.
+
+    Este teste ja existiu afirmando `contato == "Fulano"` na lista: o CSV
+    mascarava e a lista nao, entao `GET /lancamentos?fonte=Doações` devolvia
+    o nome que `/doacoes` esconde. Quem doou no anonimato recebeu uma
+    promessa; ela nao pode cair por um caminho alternativo.
+    """
+    criar(cliente, cenario, valor=50, rubrica="Doação PF", status="Recebido",
+          contato="Fulano", contatoDocumento="12345678900", doadorAnonimo=True)
     corpo = cliente.get(URL, headers=cenario["h"]).json()["itens"][0]
-    assert corpo["doadorAnonimo"] is True and corpo["contato"] == "Fulano"
+    assert corpo["doadorAnonimo"] is True
+    assert corpo["contato"] == ""
+    assert corpo["contatoDocumento"] is None
     assert "Fulano" not in cliente.get(f"{URL}/exportar", headers=cenario["h"]).text
+
+
+def test_tipo_doador_anonimo_sozinho_ja_mascara(cliente, cenario):
+    """Registro antigo pode ter `tipoDoador == "anonimo"` sem a flag legada.
+    Qualquer uma das duas marcacoes basta para esconder."""
+    criado = criar(cliente, cenario, valor=50, rubrica="Doação PF", status="Recebido",
+                   contato="Beltrano", tipoDoador="anonimo")
+    corpo = next(i for i in cliente.get(URL, headers=cenario["h"]).json()["itens"] if i["id"] == criado["id"])
+    assert corpo["contato"] == ""
+    assert "Beltrano" not in cliente.get(f"{URL}/exportar", headers=cenario["h"]).text
+
+
+def test_editar_anonimo_sem_tocar_no_contato_preserva_o_nome(cliente, cenario, engine_dono):
+    """Mascarar a lista nao pode virar perda de dado.
+
+    A tela manda so o diff (`mdca-telas/src/api/financeiro.js::salvarLancamento`),
+    entao o `contato` mascarado sai igual ao que entrou e nem viaja no PATCH.
+    Guardamos o nome: a prestacao de contas e a auditoria precisam dele.
+    """
+    criado = criar(cliente, cenario, valor=50, rubrica="Doação PF", status="Recebido",
+                   contato="Fulano", doadorAnonimo=True)
+    resposta = cliente.patch(f"{URL}/{criado['id']}", json={"observacoes": "revisado"}, headers=cenario["h"])
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["contato"] == ""
+    with engine_dono.begin() as c:
+        guardado = c.execute(
+            text("SELECT contato_nome FROM public.lancamento WHERE id = :i"), {"i": criado["id"]}
+        ).scalar_one()
+    assert guardado == "Fulano"

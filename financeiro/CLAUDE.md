@@ -14,7 +14,8 @@ Monorepo com dois módulos independentes: `pessoas/` e `financeiro/` (aqui). Se 
 
 - **Nunca commite `.env`, credencial ou dado real.** O `.gitignore` da raiz cobre `.env`; não contorne.
 - **Nunca logue dado pessoal** (nome, e-mail, documento) em log de aplicação. A mensagem de erro do SQLAlchemy carrega os parâmetros do comando — por isso `create_engine(..., hide_parameters=True)` em `app/core/db.py`.
-- **Nenhum endpoint sem autenticação** (fora `/saude` e `/saude/banco`). Toda rota usa uma das dependências de `app/auth/dependencies.py` (`PodeVer`, `PodeLancar`, `PodePrestacao`, `PodeAdministrar`).
+- **Nenhum endpoint sem autenticação**, com exatamente três exceções: `/saude`, `/saude/banco` e `GET /transparencia/publica`. Toda outra rota usa uma das dependências de `app/auth/dependencies.py` (`PodeVer`, `PodeLancar`, `PodePrestacao`, `PodeAdministrar`).
+  - A exceção da transparência é deliberada (decisão de 2026-12-01), e vale **só** para o `GET`. O que a sustenta, e o que a derruba se mudar: a rota lê a tabela `snapshot_transparencia` — um retrato **publicado** por `POST /transparencia/publicar` —, nunca o livro de lançamentos ao vivo; e o `TransparenciaPublica` só carrega mês, totais e rótulos públicos de categoria (`app/schemas/transparencia.py`). **Nenhum nome, documento, contato, projeto ou lançamento individual.** Pôr qualquer campo identificável nesse schema, ou fazer a rota consultar `lancamento` direto, reabre a discussão — não é ajuste de rotina. As rotas de administração do mapeamento (`listar`, `salvar`, `remover`, `publicar`) continuam sob `PodeAdministrar`.
 - **Schema só muda por migration Alembic versionada, revisada em PR.** Nunca editar migration já aplicada; correção vira migration nova.
 - **Migration não roda no servidor de aplicação.** `DATABASE_URL_MIGRATIONS` nunca vai para o Render: é a role dona das tabelas.
 
@@ -34,7 +35,11 @@ Monorepo com dois módulos independentes: `pessoas/` e `financeiro/` (aqui). Se 
 
 - **Lançamento nunca é apagado de verdade** (`excluido_em`): a tela tem "desfazer" e a auditoria precisa do registro. A `financeiro_app` nem tem `DELETE` nessa tabela.
 - **`log_auditoria` é uma só para os dois módulos, e só inserção**, por GRANT e por gatilho. A trilha deste módulo é a `modulo = 'financeiro'` — a única que a `financeiro_app` lê e grava (RLS). Toda alteração de lançamento, conta, categoria e acesso grava ali, na mesma transação.
-- **Papéis numa lista só** (`usuario_papel`): `tesouraria` lança, `diretoria` vê a prestação de contas, e administrar é só do `admin` geral.
+- **Papéis numa lista só** (`usuario_papel`). A regra de verdade é `app/auth/permissoes.py::calcular` — esta linha é resumo, e quem diverge dela está errado:
+  - `lancar`: `admin`, `tesouraria`, `coordenacao`;
+  - `prestacao_contas`: `admin`, `tesouraria`, `diretoria`, `coordenacao` — **tesouraria vê a prestação de contas**, confirmado com o time em 2026-12-01 (até então este arquivo dizia que era só da diretoria, e o errado era o texto);
+  - `administrar` (categorias, acessos, auditoria): só o `admin` geral;
+  - `coordenacao` opera apenas nos projetos vinculados — o limite é do serviço de autorização em cada rota, não da tela.
 - **`valor` no banco é sempre positivo**; o sinal vem de `tipo`. A API devolve com sinal porque é assim que a tela soma.
 - **Vocabulário fechado tem CHECK no banco.** Mudou `app/models/dominio.py`, precisa de migration nova.
 

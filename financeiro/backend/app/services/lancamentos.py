@@ -59,6 +59,13 @@ def com_sinal(lanc: Lancamento) -> Decimal:
     return lanc.valor if lanc.tipo == TipoLancamento.ENTRADA else -lanc.valor
 
 
+def e_anonimo(lanc: Lancamento) -> bool:
+    """Anonimato de doador, lido das duas marcacoes. `doador_anonimo` e a flag
+    antiga e `tipo_doador == "anonimo"` a nova; `_aplicar` alinha as duas ao
+    gravar, mas registro antigo pode ter so uma. Na duvida, esconde."""
+    return bool(lanc.doador_anonimo) or lanc.tipo_doador == "anonimo"
+
+
 def saida(lanc: Lancamento) -> LancamentoSaida:
     comprovante = None
     if lanc.comprovante is not None:
@@ -87,8 +94,12 @@ def saida(lanc: Lancamento) -> LancamentoSaida:
         conta=lanc.conta.nome,
         fonte_recurso=lanc.fonte_recurso if lanc.tipo == TipoLancamento.ENTRADA else None,
         forma_pagamento=lanc.forma_pagamento,
-        contato=lanc.contato_nome,
-        contato_documento=lanc.contato_documento,
+        # O anonimato prevalece para todos os papeis (`docs/API.md`). Sem isto
+        # `GET /lancamentos?fonte=Doações` devolve o nome que `/doacoes`
+        # esconde — a promessa feita a quem doou no anonimato cai por um
+        # caminho alternativo. A exportacao CSV ja mascarava; a lista nao.
+        contato="" if e_anonimo(lanc) else lanc.contato_nome,
+        contato_documento=None if e_anonimo(lanc) else lanc.contato_documento,
         doador_anonimo=lanc.doador_anonimo,
         tipo_doador=lanc.tipo_doador,
         observacoes=lanc.observacoes,
