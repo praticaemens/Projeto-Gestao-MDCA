@@ -83,10 +83,19 @@ def test_admin_e_coordenacao_cadastram_familia_e_responsavel(cliente, papeis, co
     assert responsavel.status_code == 201, responsavel.text
 
 
-def test_psicologo_le_familia_mas_nao_escreve(cliente, papeis, familia_id):  # noqa: F811
+def test_psicologo_le_familia_do_escopo_mas_nao_escreve(cliente, papeis, familia_id):  # noqa: F811
+    """Familia nao tem projeto; a visibilidade vem das criancas dela. Ate
+    2026-11-30 `/familias` nao filtrava por escopo, entao um psicologo sem
+    projeto nenhum lia endereco de toda familia e telefone de todo
+    responsavel — dado que a mesma conta recebe 404 em `/criancas/{id}`."""
     marina = _cabecalhos(cliente, "marina")
-    assert cliente.get(f"{API}/familias", headers=marina).status_code == 200
-    assert cliente.get(f"{API}/familias/{familia_id}", headers=marina).status_code == 200
+
+    # A lista responde, mas vazia; e o detalhe some.
+    lista = cliente.get(f"{API}/familias", headers=marina)
+    assert lista.status_code == 200
+    assert lista.json()["itens"] == []
+    assert cliente.get(f"{API}/familias/{familia_id}", headers=marina).status_code == 404
+
     assert (
         cliente.post(f"{API}/familias", json={"nomeReferencia": "X"}, headers=marina).status_code == 403
     )

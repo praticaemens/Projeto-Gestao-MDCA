@@ -46,7 +46,7 @@ from app.schemas.familia import (
 from app.schemas.paginacao import Paginacao, paginacao
 from app.services import familias as servico
 from app.services import matriculas
-from app.services.escopo import ve_projeto
+from app.services.escopo import projetos_visiveis, ve_projeto
 
 router = APIRouter(tags=["familias"])
 
@@ -90,10 +90,25 @@ def _responsaveis(db: Session, familia_id: int, so_ativos: bool) -> list[Respons
     return [ResponsavelNaLista.model_validate(r) for r in linhas]
 
 
-def _detalhe_de_familia(db: Session, familia: Familia) -> DetalheDeFamilia:
-    criancas = db.scalars(
-        select(Crianca).where(Crianca.familia_id == familia.id).order_by(Crianca.nascimento, Crianca.id)
-    ).all()
+def _detalhe_de_familia(
+    db: Session, familia: Familia, visiveis: set[int] | None = None
+) -> DetalheDeFamilia:
+    """`visiveis` e o escopo de quem pergunta (`services/escopo.py`): `None`
+    ve tudo. Quem so ve os proprios projetos recebe apenas as criancas da
+    familia que estao neles — a mesma regra que `GET /criancas/{id}` aplica.
+
+    PERGUNTA EM ABERTO (spec 004): um psicologo que acompanha uma crianca
+    deveria enxergar os irmaos que estao em projetos de que ele nao e membro?
+    Aqui fica a leitura restritiva, que e a do CONTEXTO_MDCA. Se a MDCA
+    decidir que a familia e indivisivel, muda aqui num lugar so.
+    """
+    if visiveis is not None and not visiveis:
+        criancas = []
+    else:
+        consulta = select(Crianca).where(Crianca.familia_id == familia.id)
+        if visiveis is not None:
+            consulta = consulta.where(Crianca.projeto_id.in_(visiveis))
+        criancas = db.scalars(consulta.order_by(Crianca.nascimento, Crianca.id)).all()
     return DetalheDeFamilia(
         **FamiliaNaLista.model_validate(familia).model_dump(),
         responsaveis=_responsaveis(db, familia.id, so_ativos=False),
@@ -101,8 +116,18 @@ def _detalhe_de_familia(db: Session, familia: Familia) -> DetalheDeFamilia:
     )
 
 
-def detalhe_de_crianca(db: Session, crianca: Crianca, com_familia: bool = True) -> DetalheDeCrianca:
-    """Publica: a promocao da fila (routers/fila.py) devolve o mesmo detalhe."""
+def detalhe_de_crianca(
+    db: Session,
+    crianca: Crianca,
+    com_familia: bool = True,
+    visiveis: set[int] | None = None,
+) -> DetalheDeCrianca:
+    """Publica: a promocao da fila (routers/fila.py) devolve o mesmo detalhe.
+
+    `visiveis` limita o historico de matricula ao escopo de quem pergunta:
+    sem isso, esconder a familia de um educador nao adiantava, porque as
+    matriculas entregavam nome de projeto e ano de ciclo de todo lugar.
+    """
     familia = db.get(Familia, crianca.familia_id) if crianca.familia_id and com_familia else None
     return DetalheDeCrianca(
         id=crianca.id,
@@ -116,18 +141,34 @@ def detalhe_de_crianca(db: Session, crianca: Crianca, com_familia: bool = True) 
         motivo_desativacao=crianca.motivo_desativacao,
         familia=FamiliaNaLista.model_validate(familia) if familia else None,
         responsaveis=_responsaveis(db, familia.id, so_ativos=True) if familia else [],
-        matriculas=matriculas.listar_com_contexto(db, crianca_id=crianca.id),
+        matriculas=matriculas.listar_com_contexto(
+            db, crianca_id=crianca.id, projetos_visiveis=visiveis
+        ),
     )
 
 
 # ------------------------------------------------------------------ familias
 @router.get("/familias", response_model=Pagina[FamiliaNaLista], dependencies=[PodeLer])
 def listar_familias(
+    usuario: Annotated[UsuarioAutenticado, PodeLer],
     db: Annotated[Session, Depends(get_db)],
     pag: Annotated[Paginacao, Depends(paginacao)],
     busca: Annotated[str | None, Query(max_length=200)] = None,
 ) -> Pagina[FamiliaNaLista]:
+    visiveis = projetos_visiveis(db, usuario)
+    if visiveis is not None and not visiveis:
+        return Pagina(itens=[], total=0, pagina=pag.pagina, tamanho=pag.tamanho)
     consulta = select(Familia)
+    if visiveis is not None:
+        # Familia nao tem projeto; a visibilidade vem das criancas dela. Sem
+        # este filtro, um psicologo sem projeto nenhum lia endereco de toda
+        # familia e telefone de todo responsavel — dado que a mesma conta
+        # recebe 404 em `GET /criancas/{id}`.
+        consulta = consulta.where(
+            select(Crianca.id)
+            .where(Crianca.familia_id == Familia.id, Crianca.projeto_id.in_(visiveis))
+            .exists()
+        )
     if busca and busca.strip():
         consulta = consulta.where(_contendo(Familia.nome_referencia, busca.strip()))
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
@@ -160,11 +201,25 @@ def criar_familia(
 
 
 @router.get("/familias/{familia_id}", response_model=DetalheDeFamilia, dependencies=[PodeLer])
-def obter_familia(familia_id: int, db: Annotated[Session, Depends(get_db)]) -> DetalheDeFamilia:
+def obter_familia(
+    familia_id: int,
+    usuario: Annotated[UsuarioAutenticado, PodeLer],
+    db: Annotated[Session, Depends(get_db)],
+) -> DetalheDeFamilia:
     familia = db.get(Familia, familia_id)
     if familia is None:
         raise _erro(404, "familia_nao_encontrada", "Familia nao encontrada.")
-    return _detalhe_de_familia(db, familia)
+    visiveis = projetos_visiveis(db, usuario)
+    if visiveis is not None:
+        # Familia de projeto que a pessoa nao ve responde 404, nao 403.
+        tem = db.scalar(
+            select(Crianca.id)
+            .where(Crianca.familia_id == familia.id, Crianca.projeto_id.in_(visiveis))
+            .limit(1)
+        ) if visiveis else None
+        if tem is None:
+            raise _erro(404, "familia_nao_encontrada", "Familia nao encontrada.")
+    return _detalhe_de_familia(db, familia, visiveis)
 
 
 @router.patch("/familias/{familia_id}", response_model=FamiliaNaLista, dependencies=[PodeEscrever])
@@ -248,7 +303,9 @@ def obter_crianca(
     crianca = db.get(Crianca, crianca_id)
     if crianca is None or not ve_projeto(db, usuario, crianca.projeto_id):
         raise _erro(404, "crianca_nao_encontrada", "Crianca nao encontrada.")
-    return detalhe_de_crianca(db, crianca, com_familia=_ve_familia(usuario))
+    return detalhe_de_crianca(
+        db, crianca, com_familia=_ve_familia(usuario), visiveis=projetos_visiveis(db, usuario)
+    )
 
 
 def _ve_familia(usuario: UsuarioAutenticado) -> bool:

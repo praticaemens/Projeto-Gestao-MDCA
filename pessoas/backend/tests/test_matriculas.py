@@ -98,10 +98,28 @@ def matricula_id(cliente, ana, crianca_id, ciclo_id):  # noqa: F811
 
 
 # ------------------------------------------------------------------ RBAC
-def test_psicologo_le_e_educador_nao(
-    cliente, papeis, ciclo_id, matricula_id  # noqa: F811
+def test_psicologo_le_dentro_do_escopo_e_educador_nao(
+    cliente, papeis, projeto_id, ciclo_id, matricula_id  # noqa: F811
 ):
+    """`auth/permissoes.py`: "educador e psicologo so veem o que for dos
+    projetos de que sao membros". Ate 2026-11-30 as rotas de matricula
+    conferiam so o papel, entao bastava enumerar ids de ciclo para colher
+    nome de crianca, entrada, saida e motivo de saida de qualquer projeto."""
     marina = _cabecalhos(cliente, "marina")
+    ana = _cabecalhos(cliente, "ana")
+
+    # Fora dos projetos dela: 404, nao 403 — dizer "existe, mas nao e seu"
+    # ja entrega dado (mesma regra de `services/escopo.py`).
+    assert cliente.get(f"{API}/matriculas/{matricula_id}", headers=marina).status_code == 404
+    assert cliente.get(f"{API}/ciclos/{ciclo_id}/vagas", headers=marina).status_code == 404
+    assert cliente.get(f"{API}/ciclos/{ciclo_id}/matriculas", headers=marina).status_code == 404
+
+    # Membro do projeto: le normalmente, que e o que a spec 005 promete.
+    assert cliente.post(
+        f"{API}/projetos/{projeto_id}/membros",
+        json={"usuarioId": papeis["psicologo"].id, "papel": "membro"},
+        headers=ana,
+    ).status_code in (200, 201)
     assert cliente.get(f"{API}/matriculas/{matricula_id}", headers=marina).status_code == 200
     assert cliente.get(f"{API}/ciclos/{ciclo_id}/vagas", headers=marina).status_code == 200
     assert _matricular(cliente, marina, 1, ciclo_id).status_code == 403

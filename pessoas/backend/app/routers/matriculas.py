@@ -20,6 +20,7 @@ from app.auth.dependencies import UsuarioLogado, exige_papeis
 from app.core.db import get_db
 from app.models.ciclo import Ciclo
 from app.models.matricula import Matricula
+from app.schemas.auth import UsuarioAutenticado
 from app.schemas.comum import Pagina
 from app.schemas.matricula import (
     CandidatoARematricula,
@@ -33,6 +34,7 @@ from app.schemas.matricula import (
     VagasDoCiclo,
 )
 from app.services import matriculas as servico
+from app.services.escopo import ve_projeto
 
 router = APIRouter(tags=["matriculas"])
 
@@ -70,6 +72,15 @@ def _traduzindo_erros() -> Iterator[None]:
         raise _erro(422, erro.codigo, str(erro)) from None
 
 
+def _ciclo_no_escopo_ou_404(db: Session, usuario: UsuarioAutenticado, ciclo_id: int) -> Ciclo:
+    """Ciclo que a pessoa nao ve responde 404, nao 403 — dizer "existe, mas
+    nao e seu" ja entrega dado (mesma regra de `services/escopo.py`)."""
+    ciclo = _ciclo_ou_404(db, ciclo_id)
+    if not ve_projeto(db, usuario, ciclo.projeto_id):
+        raise _erro(404, "ciclo_nao_encontrado", "Ciclo nao encontrado.")
+    return ciclo
+
+
 def _ciclo_ou_404(db: Session, ciclo_id: int) -> Ciclo:
     ciclo = db.get(Ciclo, ciclo_id)
     if ciclo is None:
@@ -98,11 +109,16 @@ def matricular(
 
 @router.get("/matriculas/{matricula_id}", response_model=MatriculaNaLista, dependencies=[PodeLer])
 def obter_matricula(
-    matricula_id: int, db: Annotated[Session, Depends(get_db)]
+    matricula_id: int,
+    usuario: Annotated[UsuarioAutenticado, PodeLer],
+    db: Annotated[Session, Depends(get_db)],
 ) -> MatriculaNaLista:
     matricula = db.get(Matricula, matricula_id)
     if matricula is None:
         raise _erro(404, "matricula_nao_encontrada", "Matricula nao encontrada.")
+    # Sem isto, bastava enumerar ids para colher nome da crianca, entrada,
+    # saida e motivo de saida de qualquer projeto.
+    _ciclo_no_escopo_ou_404(db, usuario, matricula.ciclo_id)
     return MatriculaNaLista.model_validate(matricula)
 
 
@@ -163,12 +179,13 @@ def transferir(
 )
 def matriculas_do_ciclo(
     ciclo_id: int,
+    usuario: Annotated[UsuarioAutenticado, PodeLer],
     db: Annotated[Session, Depends(get_db)],
     status_: Annotated[Literal["ativa", "encerrada"] | None, Query(alias="status")] = None,
 ) -> Pagina[MatriculaComContexto]:
     """Sem paginacao de verdade: um ciclo tem dezenas de matriculas, e a tela
     mostra todas. O envelope e o mesmo das outras listas."""
-    _ciclo_ou_404(db, ciclo_id)
+    _ciclo_no_escopo_ou_404(db, usuario, ciclo_id)
     itens = [
         MatriculaComContexto.model_validate(m)
         for m in servico.listar_com_contexto(db, ciclo_id=ciclo_id, status=status_)
@@ -177,8 +194,13 @@ def matriculas_do_ciclo(
 
 
 @router.get("/ciclos/{ciclo_id}/vagas", response_model=VagasDoCiclo, dependencies=[PodeLer])
-def vagas_do_ciclo(ciclo_id: int, db: Annotated[Session, Depends(get_db)]) -> VagasDoCiclo:
+def vagas_do_ciclo(
+    ciclo_id: int,
+    usuario: Annotated[UsuarioAutenticado, PodeLer],
+    db: Annotated[Session, Depends(get_db)],
+) -> VagasDoCiclo:
     """US-17: totais, ocupadas (matriculas ativas) e disponiveis."""
+    _ciclo_no_escopo_ou_404(db, usuario, ciclo_id)
     with _traduzindo_erros():
         contagem = servico.vagas(db, ciclo_id)
     return VagasDoCiclo(
