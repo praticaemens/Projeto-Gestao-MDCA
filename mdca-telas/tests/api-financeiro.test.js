@@ -30,6 +30,7 @@ test("carga do financeiro usa o token do login de pessoas", async () => {
   const carga = await api.carregar();
 
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer abc");
+  expect(fetch.mock.calls.some(([url]) => url === `${FIN}/projetos?apenas_ativos=false`)).toBe(true);
   expect(carga.permissoes.lancar).toBe(true);
   expect(carga.lancamentos).toEqual([{ id: 9 }]);
   expect(carga.categorias.saida).toEqual(["Alimentação"]);
@@ -224,3 +225,25 @@ test("carregarResumoPatrimonio consulta GET /patrimonio/resumo com projeto e ref
   expect(await api.carregarResumoPatrimonio({ projeto: 2 })).toBeNull();
   expect(fetch.mock.calls[0][0]).toBe(`${FIN}/patrimonio/resumo?projeto=2`);
 });
+
+test("listarTodaAuditoria percorre todas as páginas com tamanho=200", async () => {
+  const paginas = [];
+  rotas({
+    [`GET ${FIN}/auditoria`]: (url) => {
+      const params = new URL(url).searchParams;
+      expect(params.get("tamanho")).toBe("200");
+      const pagina = Number(params.get("pagina"));
+      paginas.push(pagina);
+      return json({
+        itens: pagina === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }],
+        total: 3,
+        pagina,
+        tamanho: 200,
+      });
+    },
+  });
+  const todos = await api.listarTodaAuditoria();
+  expect(paginas).toEqual([1, 2]);
+  expect(todos.map((e) => e.id)).toEqual([1, 2, 3]);
+});
+

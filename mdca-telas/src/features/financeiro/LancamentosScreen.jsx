@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Calendar, Filter } from "lucide-react";
 import { col, sp } from "../../design/tokens.js";
-import { fmtBRL } from "../../lib/formatacao.js";
+import { fmtBRLSinal } from "../../lib/formatacao.js";
 import { periodoInicial, resumoPeriodo } from "../../lib/datas.js";
 import { exportCSV } from "../../lib/csv.js";
 import { CATEGORIAS_DEMO, STATUS_GASTO, STATUS_ENTRADA, STATUS_LANCAMENTO, FONTES_RECURSO, FORMAS_PAGAMENTO } from "../../demo/financeiro.js";
@@ -51,7 +51,7 @@ function LancamentosScreen({ lancamentos, projetos, contasFinanceiras, categoria
     { key: "status", label: "Status", render: (r) => <Tag label={r.status} /> },
     {
       key: "valor", label: "Valor", align: "right", mono: true,
-      render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{r.valor < 0 ? "−" : "+"}{fmtBRL(Math.abs(r.valor)).replace("R$", "R$ ")}</span>,
+      render: (r) => <span style={{ color: r.valor < 0 ? col.danger : col.n900 }}>{fmtBRLSinal(r.valor)}</span>,
       csv: (r) => r.valor.toFixed(2).replace(".", ","),
     },
   ];

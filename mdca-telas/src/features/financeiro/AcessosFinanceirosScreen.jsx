@@ -56,7 +56,14 @@ function EditorAcesso({ contas, acesso, erro, gravando, usuarioIdAtual, onCancel
 }
 
 function AcessosRestritos() {
-  return <><PageHeader title="Acessos financeiros" /><Card padding={sp.s4}><RestrictedState texto="Acesso negado à gestão dos papéis financeiros. Fale com quem administra o sistema." /></Card></>;
+  return (
+    <div style={{ display: "grid", gap: sp.s4, padding: sp.s5 }}>
+      <PageHeader title="Acessos financeiros" />
+      <Card padding={sp.s4}>
+        <RestrictedState texto="Acesso negado à gestão dos papéis financeiros. Fale com quem administra o sistema." />
+      </Card>
+    </div>
+  );
 }
 
 export function AcessosFinanceirosScreen({ contas = [], permitido, usuarioId }) {
@@ -76,13 +83,14 @@ export function AcessosFinanceirosScreen({ contas = [], permitido, usuarioId }) 
   }
 
   useEffect(() => {
+    if (!permitido) return undefined;
     let ativa = true;
     listarAcessos().then(
       (lista) => { if (ativa) setAcessos(lista); },
       (falha) => { if (ativa && !cancelada(falha)) setErro(falha); },
     ).finally(() => { if (ativa) setCarregando(false); });
     return () => { ativa = false; };
-  }, []);
+  }, [permitido]);
 
   const contasAtivas = useMemo(() => contas.filter((conta) => conta.ativo !== false), [contas]);
   const porUsuario = useMemo(() => new Map((acessos || []).map((acesso) => [acesso.usuarioId, acesso])), [acessos]);

@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download } from "lucide-react";
 import { baixarCsvDoacoes, listarDoacoes } from "../../api/doacoes.js";
+import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
+import { IndicatorCard } from "../../components/IndicatorCard.jsx";
+import { ErrorBanner } from "../../components/feedback.jsx";
+import { inputStyle } from "../../components/inputStyle.js";
+import { col, sp, type } from "../../design/tokens.js";
+import { fmtBRL } from "../../lib/formatacao.js";
 
 const vazio = { itens: [], total: 0, pagina: 1, tamanho: 50, totais: { quantidade: 0, valorTotal: 0 } };
-const dinheiro = (valor) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(valor || 0));
+const filtrosVazios = () => ({ projeto: "", inicio: "", fim: "", doador: "", valorMinimo: "", valorMaximo: "", pagamento: "" });
 const tipoDoador = {
   pessoa: "Pessoa", instituicao: "Instituição", anonimo: "Anônimo", nao_informado: "Não informado",
 };
 
 export function DoacoesScreen({ projetos = [] }) {
-  const [filtros, setFiltros] = useState({ projeto: "", inicio: "", fim: "", doador: "", valorMinimo: "", valorMaximo: "", pagamento: "" });
+  const [filtros, setFiltros] = useState(filtrosVazios);
   const [pagina, setPagina] = useState(1);
   const [dados, setDados] = useState(vazio);
   const [erro, setErro] = useState("");
@@ -16,22 +23,27 @@ export function DoacoesScreen({ projetos = [] }) {
   const [exportando, setExportando] = useState(false);
   const filtrosAtivos = useMemo(() => Object.fromEntries(Object.entries(filtros).filter(([, v]) => v !== "")), [filtros]);
 
-  useEffect(() => {
-    let ativa = true;
+  const consultar = useCallback((sinal = { ativa: true }) => {
+    setCarregando(true);
     listarDoacoes(filtrosAtivos, { pagina, tamanho: 50 }).then((resultado) => {
-      if (!ativa) return;
+      if (!sinal.ativa) return;
       setDados(resultado);
       setErro("");
     }).catch((e) => {
-      if (!ativa) return;
+      if (!sinal.ativa) return;
       setDados(vazio);
       setErro(e.status === 403 ? "Você não tem acesso às doações deste projeto." : e.message || "Não foi possível carregar as doações.");
-    }).finally(() => ativa && setCarregando(false));
-    return () => { ativa = false; };
+    }).finally(() => sinal.ativa && setCarregando(false));
   }, [filtrosAtivos, pagina]);
 
+  useEffect(() => {
+    const sinal = { ativa: true };
+    // oxlint-disable-next-line react/set-state-in-effect
+    consultar(sinal);
+    return () => { sinal.ativa = false; };
+  }, [consultar]);
+
   function mudar(campo, valor) {
-    setCarregando(true);
     setFiltros((atual) => ({ ...atual, [campo]: valor }));
     setPagina(1);
   }
@@ -54,44 +66,122 @@ export function DoacoesScreen({ projetos = [] }) {
 
   const inicioResultado = dados.total ? (pagina - 1) * dados.tamanho + 1 : 0;
   const fimResultado = Math.min(pagina * dados.tamanho, dados.total);
+  const totalPaginas = Math.max(1, Math.ceil(dados.total / dados.tamanho));
+
   return (
-    <main aria-label="Doações" style={{ padding: 24, display: "grid", gap: 18 }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div><h1 style={{ margin: 0 }}>Doações</h1><p style={{ margin: "6px 0 0", color: "#64748b" }}>Consulte entradas classificadas como doações e concilie os totais.</p></div>
-        <button type="button" onClick={exportar} disabled={exportando || carregando} aria-label="Exportar doações CSV">{exportando ? "Exportando…" : "Exportar CSV"}</button>
-      </header>
+    <main aria-label="Doações" style={{ padding: sp.s5, display: "grid", gap: sp.s4 }}>
+      <PageHeader title="Doações" subtitle="Consulte entradas classificadas como doações e concilie os totais.">
+        <Button
+          variant="secundario"
+          icon={Download}
+          onClick={exportar}
+          disabled={exportando || carregando}
+          aria={{ "aria-label": "Exportar doações CSV" }}
+        >
+          {exportando ? "Exportando…" : "Exportar CSV"}
+        </Button>
+      </PageHeader>
 
-      <section aria-label="Filtros de doações" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, padding: 16, border: "1px solid #dbe2e8", borderRadius: 8 }}>
-        <label>Projeto<select aria-label="Filtrar por projeto" value={filtros.projeto} onChange={(e) => mudar("projeto", e.target.value)}><option value="">Todos os projetos</option>{projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
-        <label>Data inicial<input aria-label="Data inicial" type="date" value={filtros.inicio} onChange={(e) => mudar("inicio", e.target.value)} /></label>
-        <label>Data final<input aria-label="Data final" type="date" value={filtros.fim} onChange={(e) => mudar("fim", e.target.value)} /></label>
-        <label>Doador<select aria-label="Filtrar por doador" value={filtros.doador} onChange={(e) => mudar("doador", e.target.value)}><option value="">Todos</option><option value="pessoa">Pessoa</option><option value="instituicao">Instituição</option><option value="anonimo">Anônimo</option><option value="nao_informado">Não informado</option></select></label>
-        <label>Valor mínimo<input aria-label="Valor mínimo" type="number" min="0" step="0.01" value={filtros.valorMinimo} onChange={(e) => mudar("valorMinimo", e.target.value)} /></label>
-        <label>Valor máximo<input aria-label="Valor máximo" type="number" min="0" step="0.01" value={filtros.valorMaximo} onChange={(e) => mudar("valorMaximo", e.target.value)} /></label>
-        <label>Pagamento<select aria-label="Filtrar por pagamento" value={filtros.pagamento} onChange={(e) => mudar("pagamento", e.target.value)}><option value="">Todas as formas</option><option>PIX</option><option>Boleto</option><option>Transferência</option><option>Cartão de crédito</option><option>Cartão de débito</option><option>Dinheiro</option><option>Cheque</option><option>Outra</option></select></label>
-        <button type="button" onClick={() => { setCarregando(true); setFiltros({ projeto: "", inicio: "", fim: "", doador: "", valorMinimo: "", valorMaximo: "", pagamento: "" }); setPagina(1); }}>Limpar filtros</button>
+      <Card padding={sp.s4}>
+        <section aria-label="Filtros de doações" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: sp.s3, alignItems: "end" }}>
+          <Field label="Projeto">
+            <select aria-label="Filtrar por projeto" className="mdca-focus" style={inputStyle(false)} value={filtros.projeto} onChange={(e) => mudar("projeto", e.target.value)}>
+              <option value="">Todos os projetos</option>
+              {projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+            </select>
+          </Field>
+          <Field label="Data inicial">
+            <input aria-label="Data inicial" className="mdca-focus" style={inputStyle(false)} type="date" value={filtros.inicio} onChange={(e) => mudar("inicio", e.target.value)} />
+          </Field>
+          <Field label="Data final">
+            <input aria-label="Data final" className="mdca-focus" style={inputStyle(false)} type="date" value={filtros.fim} onChange={(e) => mudar("fim", e.target.value)} />
+          </Field>
+          <Field label="Doador">
+            <select aria-label="Filtrar por doador" className="mdca-focus" style={inputStyle(false)} value={filtros.doador} onChange={(e) => mudar("doador", e.target.value)}>
+              <option value="">Todos</option>
+              <option value="pessoa">Pessoa</option>
+              <option value="instituicao">Instituição</option>
+              <option value="anonimo">Anônimo</option>
+              <option value="nao_informado">Não informado</option>
+            </select>
+          </Field>
+          <Field label="Valor mínimo">
+            <input aria-label="Valor mínimo" className="mdca-focus" style={inputStyle(false)} type="number" min="0" step="0.01" value={filtros.valorMinimo} onChange={(e) => mudar("valorMinimo", e.target.value)} />
+          </Field>
+          <Field label="Valor máximo">
+            <input aria-label="Valor máximo" className="mdca-focus" style={inputStyle(false)} type="number" min="0" step="0.01" value={filtros.valorMaximo} onChange={(e) => mudar("valorMaximo", e.target.value)} />
+          </Field>
+          <Field label="Pagamento">
+            <select aria-label="Filtrar por pagamento" className="mdca-focus" style={inputStyle(false)} value={filtros.pagamento} onChange={(e) => mudar("pagamento", e.target.value)}>
+              <option value="">Todas as formas</option>
+              <option>PIX</option>
+              <option>Boleto</option>
+              <option>Transferência</option>
+              <option>Cartão de crédito</option>
+              <option>Cartão de débito</option>
+              <option>Dinheiro</option>
+              <option>Cheque</option>
+              <option>Outra</option>
+            </select>
+          </Field>
+          <div style={{ display: "flex", alignItems: "end" }}>
+            <Button variant="secundario" onClick={() => { setFiltros(filtrosVazios()); setPagina(1); }}>Limpar filtros</Button>
+          </div>
+        </section>
+      </Card>
+
+      <section aria-label="Totais da seleção" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: sp.s4 }}>
+        <IndicatorCard label="Total da seleção" value={fmtBRL(dados.totais?.valorTotal)} />
+        <IndicatorCard label="Doações selecionadas" value={String(dados.totais?.quantidade ?? 0)} />
       </section>
 
-      <section aria-label="Totais da seleção" style={{ display: "flex", gap: 28, flexWrap: "wrap", padding: 16, background: "#f8fafc", borderRadius: 8 }}>
-        <div><span style={{ display: "block", color: "#64748b" }}>Total da seleção</span><strong>{dinheiro(dados.totais?.valorTotal)}</strong></div>
-        <div><span style={{ display: "block", color: "#64748b" }}>Doações selecionadas</span><strong>{dados.totais?.quantidade ?? 0}</strong></div>
-      </section>
+      {erro && (
+        <div role="alert">
+          <ErrorBanner message={erro} onRetry={() => consultar()} />
+        </div>
+      )}
 
-      {erro && <div role="alert">{erro}</div>}
-      <div aria-live="polite">{carregando ? "Carregando doações…" : `${inicioResultado}–${fimResultado} de ${dados.total}`}</div>
-      <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead><tr>{["Data", "Descrição", "Categoria", "Tipo de doador", "Doador", "Pagamento", "Valor"].map((t) => <th key={t} scope="col" style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #dbe2e8" }}>{t}</th>)}</tr></thead>
-          <tbody>{dados.itens.map((d) => <tr key={d.id}>
-            <td style={{ padding: 10 }}>{new Date(`${d.data}T00:00:00`).toLocaleDateString("pt-BR")}</td><td style={{ padding: 10 }}>{d.descricao}</td><td style={{ padding: 10 }}>{d.categoria}</td>
-            <td style={{ padding: 10 }}>{tipoDoador[d.tipoDoador] || "Não informado"}</td><td style={{ padding: 10 }}>{d.nomeDoador || (d.tipoDoador === "anonimo" ? "Anônimo" : "—")}</td>
-            <td style={{ padding: 10 }}>{d.pagamento}</td><td style={{ padding: 10 }}>{dinheiro(d.valor)}</td>
-          </tr>)}{!carregando && dados.itens.length === 0 && <tr><td colSpan="7" style={{ padding: 18, textAlign: "center" }}>Nenhuma doação encontrada.</td></tr>}</tbody>
-        </table>
-      </div>
-      <footer style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <button type="button" disabled={pagina <= 1 || carregando} onClick={() => { setCarregando(true); setPagina((p) => p - 1); }}>Anterior</button><span>Página {pagina} de {Math.max(1, Math.ceil(dados.total / dados.tamanho))}</span><button type="button" disabled={fimResultado >= dados.total || carregando} onClick={() => { setCarregando(true); setPagina((p) => p + 1); }}>Próxima</button>
-      </footer>
+      <Card>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${col.n100}` }}>
+                {["Data", "Descrição", "Categoria", "Tipo de doador", "Doador", "Pagamento", "Valor"].map((t) => (
+                  <th key={t} scope="col" style={{ textAlign: t === "Valor" ? "right" : "left", padding: "10px 12px", ...type.rotulo, color: col.n500 }}>{t}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {dados.itens.map((d) => (
+                <tr key={d.id} style={{ borderTop: `1px solid ${col.n100}` }}>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n600, whiteSpace: "nowrap" }}>{new Date(`${d.data}T00:00:00`).toLocaleDateString("pt-BR")}</td>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n900 }}>{d.descricao}</td>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n600 }}>{d.categoria}</td>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n700 }}>{tipoDoador[d.tipoDoador] || "Não informado"}</td>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n900 }}>{d.nomeDoador || (d.tipoDoador === "anonimo" ? "Anônimo" : "—")}</td>
+                  <td style={{ padding: "10px 12px", ...type.corpoCompacto, color: col.n600 }}>{d.pagamento}</td>
+                  <td style={{ padding: "10px 12px", textAlign: "right", ...type.numerico, color: col.n900 }}>{fmtBRL(d.valor)}</td>
+                </tr>
+              ))}
+              {!carregando && dados.itens.length === 0 && (
+                <tr>
+                  <td colSpan="7" style={{ padding: sp.s5, textAlign: "center", ...type.corpoCompacto, color: col.n500 }}>Nenhuma doação encontrada.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <footer style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: sp.s3, padding: `${sp.s3}px ${sp.s4}px`, borderTop: `1px solid ${col.n100}` }}>
+          <span aria-live="polite" style={{ ...type.corpoCompacto, color: col.n600 }}>
+            {carregando ? "Carregando doações…" : `${inicioResultado}–${fimResultado} de ${dados.total}`}
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: sp.s2 }}>
+            <Button small variant="secundario" disabled={pagina <= 1 || carregando} onClick={() => setPagina((p) => p - 1)}>Anterior</Button>
+            <span style={{ ...type.legenda, color: col.n600 }}>Página {pagina} de {totalPaginas}</span>
+            <Button small variant="secundario" disabled={fimResultado >= dados.total || carregando} onClick={() => setPagina((p) => p + 1)}>Próxima</Button>
+          </div>
+        </footer>
+      </Card>
     </main>
   );
 }

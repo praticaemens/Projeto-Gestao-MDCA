@@ -52,7 +52,20 @@ function apiFalsa() {
     const conta = porToken[(opcoes.headers?.Authorization || "").replace("Bearer ", "")];
     if (!conta) return json({ erro: { codigo: "nao_autenticado", mensagem: "Faça login" } }, 401);
     // ---- pessoas
-    if (caminho === `${PES}/projetos`) return pagina([{ id: 1, nome: "Projeto Real", tipo: "projeto_da_casa", ativo: true, criadoEm: "2026-02-01T00:00:00Z" }]);
+    if (caminho === `${PES}/projetos` && metodo === "POST") {
+      const corpo = JSON.parse(opcoes.body);
+      const coord = Object.values(CONTAS).find((item) => item.id === corpo.coordenadorId);
+      return json({ id: 99, nome: corpo.nome, tipo: "projeto_da_casa", ativo: true, criadoEm: "2026-03-01T00:00:00Z", coordenadorId: corpo.coordenadorId ?? null, coordenador: coord?.nome ?? null }, 201);
+    }
+    if (caminho.startsWith(`${PES}/projetos/`) && metodo === "PATCH") {
+      const id = Number(caminho.split("/").at(-1));
+      const corpo = JSON.parse(opcoes.body);
+      const coord = Object.values(CONTAS).find((item) => item.id === corpo.coordenadorId);
+      return json({ id, nome: corpo.nome ?? "Projeto Real", tipo: "projeto_da_casa", ativo: corpo.ativo ?? true, criadoEm: "2026-02-01T00:00:00Z", coordenadorId: corpo.coordenadorId ?? null, coordenador: coord?.nome ?? null });
+    }
+    if (caminho === `${PES}/projetos`) return pagina([
+      { id: 1, nome: "Projeto Real", tipo: "projeto_da_casa", ativo: true, criadoEm: "2026-02-01T00:00:00Z", coordenadorId: 101, coordenador: "Ana Real" },
+    ]);
     if (caminho === `${PES}/projetos/membros`) return json([{ projetoId: 1, usuarioId: conta.id, nome: conta.nome, email: "x", papeis: [conta.papel], papelNoProjeto: "membro", nascimento: null }]);
     if (caminho === `${PES}/eixos-de-atuacao`) return pagina([{ id: 1, codigo: "educacao", nome: "Educação" }]);
     if (caminho === `${PES}/usuarios`) return pagina(Object.values(CONTAS).filter((item) => item.papel !== "nenhum").map((item) => ({ id: item.id, nome: item.nome, email: `${item.nome.toLowerCase().replaceAll(" ", ".")}@seed.test`, ativo: true, papeis: [item.papel], nascimento: null })));
@@ -189,8 +202,8 @@ test("admin pagina pela API, lê um evento e retorna à mesma página", async ()
   expect(detalhe.getByText("lancamento #19")).toBeVisible();
   const valores = detalhe.getByRole("table", { name: "Valores anteriores e posteriores" });
   const linhaValor = within(valores).getByRole("row", { name: /Valor/ });
-  expect(linhaValor).toHaveTextContent(/-R\$\s*150,00/);
-  expect(linhaValor).toHaveTextContent(/-R\$\s*180,00/);
+  expect(linhaValor).toHaveTextContent(/R\$\s*-150,00/);
+  expect(linhaValor).toHaveTextContent(/R\$\s*-180,00/);
   expect(detalhe.getAllByRole("button")).toEqual([detalhe.getByRole("button", { name: "Fechar detalhe" })]);
   await user.click(detalhe.getByRole("button", { name: "Fechar detalhe" }));
   expect(screen.getByRole("status")).toHaveTextContent("Página 2 de 2");
@@ -202,7 +215,7 @@ test("admin pagina pela API, lê um evento e retorna à mesma página", async ()
   const valoresCriacao = criacao.getByRole("table", { name: "Valores anteriores e posteriores" });
   const linhaValorCriacao = within(valoresCriacao).getByRole("row", { name: /Valor/ });
   expect(linhaValorCriacao).toHaveTextContent("—");
-  expect(linhaValorCriacao).toHaveTextContent(/-R\$\s*180,00/);
+  expect(linhaValorCriacao).toHaveTextContent(/R\$\s*-180,00/);
   await user.click(criacao.getByRole("button", { name: "Fechar detalhe" }));
   await user.click(screen.getByRole("button", { name: "Anterior" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Página 1 de 2");
@@ -792,3 +805,38 @@ test("consulta anterior à gravação não sobrescreve a lista e a releitura pod
   expect(screen.getByText("Materiais")).toBeVisible();
   expect(responderCategorias.mock.calls.map(([, opcoes]) => opcoes.method)).toEqual(["GET", "POST", "GET", "GET"]);
 });
+
+test("Financeiro -> Projetos mescla coordenação/status e sincroniza criação e edição", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  await user.click(await screen.findByRole("button", { name: "Projetos" }));
+
+  const linhaInicial = await screen.findByRole("row", { name: /Projeto 1 autorizado/ });
+  expect(within(linhaInicial).getByText("Ana Real")).toBeVisible();
+  expect(within(linhaInicial).getByText("Em andamento")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Novo projeto" }));
+  const modalNovo = within(screen.getByRole("dialog", { name: "Novo projeto" }));
+  await user.type(modalNovo.getAllByRole("textbox")[0], "Projeto Novo Financeiro");
+  const [eixo, coord] = modalNovo.getAllByRole("combobox");
+  await user.selectOptions(eixo, "1");
+  await user.selectOptions(coord, "102");
+  await user.click(modalNovo.getByRole("button", { name: "Criar projeto" }));
+
+  const linhaNova = await screen.findByRole("row", { name: /Projeto Novo Financeiro/ });
+  expect(within(linhaNova).getByText("Bia Real")).toBeVisible();
+  expect(within(linhaNova).getByText("Em andamento")).toBeVisible();
+
+  await user.click(linhaInicial);
+  await user.click(await screen.findByRole("button", { name: "Configurações do projeto" }));
+  const modalEditar = within(screen.getByRole("dialog", { name: "Configurações do projeto" }));
+  const selectsEditar = modalEditar.getAllByRole("combobox");
+  await user.selectOptions(selectsEditar[1], "Encerrado");
+  await user.click(modalEditar.getByRole("button", { name: "Salvar alterações" }));
+  await user.click(await screen.findByRole("button", { name: "← Voltar para projetos" }));
+
+  const linhaEditada = await screen.findByRole("row", { name: /Projeto Real|Projeto 1 autorizado/ });
+  expect(within(linhaEditada).getByText("Encerrado")).toBeVisible();
+});
+

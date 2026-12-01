@@ -181,6 +181,12 @@
 .financeiro-auditoria-valor.antes { color: var(--c-n600); }
 .financeiro-auditoria-valor.depois { font-weight: 600; }
 
+.financeiro-auditoria-acoes-topo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 @media (max-width: 900px) {
   .financeiro-auditoria-metadados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -191,3 +197,23 @@
   .financeiro-auditoria-metadados { grid-template-columns: 1fr; }
   .financeiro-auditoria-barra > button { width: 100%; }
 }
+
+@media print {
+  .financeiro-auditoria { padding: 0; }
+  .financeiro-auditoria-acoes-topo,
+  .financeiro-auditoria-paginacao,
+  .financeiro-auditoria-tabela th:last-child,
+  .financeiro-auditoria-tabela td:last-child,
+  .financeiro-auditoria-detalhe-acoes {
+    display: none !important;
+  }
+  .financeiro-auditoria-tabela,
+  .financeiro-auditoria-diferencas {
+    overflow: visible !important;
+  }
+  .financeiro-auditoria-tabela table,
+  .financeiro-auditoria-diferencas table {
+    min-width: 0 !important;
+  }
+}
+

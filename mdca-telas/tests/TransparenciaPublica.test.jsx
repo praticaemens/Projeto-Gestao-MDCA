@@ -30,6 +30,9 @@ test("página pública mostra somente rótulos aprovados e totais do snapshot", 
   render(<TransparenciaPublica />);
   expect(await screen.findByText("Doações recebidas")).toBeInTheDocument();
   expect(screen.getByText("Despesas operacionais")).toBeInTheDocument();
+  expect(screen.getByText(/Entradas recebidas e despesas pagas/)).toBeInTheDocument();
+  const tituloMes = screen.getByRole("heading", { level: 2 });
+  expect(tituloMes).toHaveStyle({ color: "var(--c-n900)" });
   expect(screen.getByText((_, element) => element.tagName === "P" && element.textContent.includes("600,00"))).toBeInTheDocument();
   expect(screen.queryByText("Nome Interno")).not.toBeInTheDocument();
   expect(listarMapeamentosPublicos).not.toHaveBeenCalled();

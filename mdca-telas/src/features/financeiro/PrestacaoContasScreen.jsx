@@ -118,7 +118,7 @@ function PrestacaoContasScreen({ lancamentos, relatorio, estado = "ok", onTentar
             {pendencias.length ? <div style={{ overflowX: "auto" }}><table aria-label="Pendências de NF sem comprovante" style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
               <thead><tr>{["Lançamento", "Rubrica", "Status", "Valor"].map((titulo) => <th key={titulo}>{titulo}</th>)}</tr></thead>
               <tbody>{pendencias.map((item) => <tr key={item.id}><td>{item.descricao}</td><td>{item.rubrica}</td><td>{item.status}</td><td className="prestacao-contas-num">{moedaAbsoluta(item.valor)}</td></tr>)}</tbody>
-            </table></div> : <p style={{ ...type.corpoCompacto, color: col.n500, margin: 0 }}>{consulta ? "Nenhum lançamento sem comprovante corresponde à busca." : "Todas as saídas do mês têm comprovante anexado."}</p>}
+            </table></div> : <p style={{ ...type.corpoCompacto, color: col.n500, margin: 0, padding: sp.s4 }}>{consulta ? "Nenhum lançamento sem comprovante corresponde à busca." : "Todas as saídas do mês têm comprovante anexado."}</p>}
           </Card>
         </section>
       )}

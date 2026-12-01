@@ -4,12 +4,14 @@ import { cancelada, mensagemDeErro } from "../../api/cliente.js";
 import { listarCategorias } from "../../api/financeiro.js";
 import { buscarOrcamentos, criarOrcamento, editarOrcamento, listarLancamentosOrcamento } from "../../api/orcamento.js";
 import { Button, Card, Field, PageHeader } from "../../components/ui.jsx";
+import { IndicatorCard } from "../../components/IndicatorCard.jsx";
 import { ErrorBanner, RestrictedState } from "../../components/feedback.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { Modal } from "../../components/Modal.jsx";
 import { col, sp, type } from "../../design/tokens.js";
+import { fmtBRL } from "../../lib/formatacao.js";
 
-const moeda = (valor) => valor == null ? "—" : Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const moeda = (valor) => valor == null ? "—" : fmtBRL(valor);
 const estados = { normal: "Dentro do limite", excedido: "Limite excedido", sem_orcamento: "Sem orçamento", sem_movimento: "Sem movimento", legado: "Limite geral legado" };
 
 function ModalLimite({ linha, projetoId, exercicio, categorias, onCancel, onSave, erro, gravando }) {
@@ -50,7 +52,7 @@ function ModalDetalhe({ linha, onClose }) {
     {estado === "carregando" && <p role="status">Carregando lançamentos…</p>}
     {estado === "restrito" && <RestrictedState texto="Acesso negado ao detalhe. Os dados não foram carregados." />}
     {estado === "erro" && <p role="alert">Não foi possível carregar o detalhe do orçamento.</p>}
-    {estado === "ok" && <div style={{ maxHeight: 360, overflow: "auto" }}><table aria-label="Lançamentos do orçamento" style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr>{["Data", "Descrição", "Situação", "Valor"].map((t) => <th key={t} style={{ textAlign: "left", padding: 8 }}>{t}</th>)}</tr></thead><tbody>{itens.map((i) => <tr key={i.id}><td style={{ padding: 8 }}>{i.dataISO}</td><td style={{ padding: 8 }}>{i.descricao}</td><td style={{ padding: 8 }}>{i.status}</td><td style={{ padding: 8 }}>{moeda(Math.abs(i.valor))}</td></tr>)}</tbody></table></div>}
+    {estado === "ok" && <div style={{ maxHeight: 360, overflow: "auto" }}><table aria-label="Lançamentos do orçamento" style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr style={{ borderBottom: `1px solid ${col.n100}` }}>{["Data", "Descrição", "Situação", "Valor"].map((t) => <th key={t} style={{ textAlign: t === "Valor" ? "right" : "left", padding: "10px 12px", ...type.rotulo, color: col.n500 }}>{t}</th>)}</tr></thead><tbody>{itens.map((i) => <tr key={i.id} style={{ borderTop: `1px solid ${col.n100}` }}><td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{i.dataISO}</td><td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{i.descricao}</td><td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{i.status}</td><td style={{ padding: "10px 12px", textAlign: "right", ...type.numerico }}>{moeda(Math.abs(i.valor))}</td></tr>)}</tbody></table></div>}
   </Modal>;
 }
 
@@ -101,7 +103,16 @@ export function OrcamentoScreen({ projetos = [], podeEditar = false, onToast = (
   if (restrito) return <section style={{ padding: sp.s5 }}><PageHeader title="Orçamento anual" /><Card padding={sp.s4}><RestrictedState texto="Acesso negado ao orçamento deste projeto. Os dados anteriores foram removidos da tela." /></Card></section>;
   return <section style={{ display: "grid", gap: sp.s4, padding: sp.s5 }}>
     <PageHeader title="Orçamento anual" subtitle="Limites e consumo por projeto e categoria, no exercício civil.">
-      {podeEditar && projetoId && <Button icon={Plus} onClick={() => setForm({ linha: null })}>Novo limite</Button>}
+      {podeEditar && (
+        <Button
+          icon={Plus}
+          disabled={!projetoId}
+          title={!projetoId ? "Selecione um projeto específico para cadastrar um novo limite." : undefined}
+          onClick={() => setForm({ linha: null })}
+        >
+          Novo limite
+        </Button>
+      )}
     </PageHeader>
     <Card padding={sp.s4}><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,260px))", gap: sp.s3 }}>
       <Field label="Projeto"><select aria-label="Projeto do orçamento" className="mdca-focus" style={inputStyle(false)} value={projetoId} onChange={(e) => setProjetoId(e.target.value)}><option value="">Todos os projetos autorizados</option>{projetos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Field>
@@ -110,18 +121,18 @@ export function OrcamentoScreen({ projetos = [], podeEditar = false, onToast = (
     {carregando && <p role="status">Carregando orçamento…</p>}
     {erro && <ErrorBanner message={`Não foi possível carregar ou salvar o orçamento: ${mensagemDeErro(erro)}`} onRetry={consultar} />}
     {linhas && <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: sp.s3 }}>
-        <Card padding={sp.s4}><span style={{ ...type.legenda, color: col.n500 }}>Limites do exercício</span><p style={{ ...type.t2, margin: "8px 0 0", color: col.n900 }}>{moeda(totalLimites)}</p></Card>
-        <Card padding={sp.s4}><span style={{ ...type.legenda, color: col.n500 }}>Consumo elegível</span><p style={{ ...type.t2, margin: "8px 0 0", color: col.n900 }}>{moeda(totalConsumo)}</p></Card>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: sp.s4 }}>
+        <IndicatorCard label="Limites do exercício" value={moeda(totalLimites)} />
+        <IndicatorCard label="Consumo elegível" value={moeda(totalConsumo)} />
       </div>
-      <Card><div style={{ overflowX: "auto" }}><table aria-label="Orçamento por categoria" style={{ width: "100%", borderCollapse: "collapse", minWidth: 780 }}><thead><tr>{["Projeto", "Categoria", "Limite", "Consumo", "Saldo", "Situação", "Ações"].map((t) => <th key={t} style={{ padding: "10px 12px", textAlign: "left", ...type.rotulo, color: col.n500 }}>{t}</th>)}</tr></thead><tbody>{linhas.map((linha, i) => <tr key={linha.id || `${linha.projetoId}-${linha.categoriaId}-${i}`}>
-        <td style={{ padding: 12, ...type.corpoCompacto }}>{linha.projeto || projetos.find((p) => p.id === linha.projetoId)?.nome || "Projeto autorizado"}</td>
-        <td style={{ padding: 12, ...type.corpoCompacto }}>{linha.categoria || (linha.legado ? "Total geral legado" : "Categoria")}</td>
-        <td style={{ padding: 12, ...type.numerico }}>{moeda(linha.limite)}</td>
-        <td style={{ padding: 12, ...type.numerico }}>{moeda(linha.consumo)}</td>
-        <td style={{ padding: 12, ...type.numerico }}>{linha.saldoDisponivel == null ? "—" : moeda(linha.saldoDisponivel)}</td>
-        <td style={{ padding: 12, ...type.corpoCompacto }}>{estados[linha.estado] || linha.estado}</td>
-        <td style={{ padding: 12, display: "flex", gap: 8 }}>{linha.categoriaId && <Button small variant="secundario" icon={ExternalLink} onClick={() => setDetalhe(linha)}>Detalhar</Button>}{podeEditar && linha.categoriaId && <Button small variant="secundario" onClick={() => setForm({ linha })}>Editar limite</Button>}</td>
+      <Card><div style={{ overflowX: "auto" }}><table aria-label="Orçamento por categoria" style={{ width: "100%", borderCollapse: "collapse", minWidth: 780 }}><thead><tr style={{ borderBottom: `1px solid ${col.n100}` }}>{["Projeto", "Categoria", "Limite", "Consumo", "Saldo", "Situação", "Ações"].map((t) => <th key={t} style={{ padding: "10px 12px", textAlign: ["Limite", "Consumo", "Saldo"].includes(t) ? "right" : "left", ...type.rotulo, color: col.n500 }}>{t}</th>)}</tr></thead><tbody>{linhas.map((linha, i) => <tr key={linha.id || `${linha.projetoId}-${linha.categoriaId}-${i}`} style={{ borderTop: `1px solid ${col.n100}` }}>
+        <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{linha.projeto || projetos.find((p) => p.id === linha.projetoId)?.nome || "Projeto autorizado"}</td>
+        <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{linha.categoria || (linha.legado ? "Total geral legado" : "Categoria")}</td>
+        <td style={{ padding: "10px 12px", textAlign: "right", ...type.numerico }}>{moeda(linha.limite)}</td>
+        <td style={{ padding: "10px 12px", textAlign: "right", ...type.numerico }}>{moeda(linha.consumo)}</td>
+        <td style={{ padding: "10px 12px", textAlign: "right", ...type.numerico, color: linha.saldoDisponivel != null && linha.saldoDisponivel < 0 ? col.danger : col.n900 }}>{linha.saldoDisponivel == null ? "—" : moeda(linha.saldoDisponivel)}</td>
+        <td style={{ padding: "10px 12px", ...type.corpoCompacto }}>{estados[linha.estado] || linha.estado}</td>
+        <td style={{ padding: "10px 12px", display: "flex", gap: 8 }}>{linha.categoriaId && <Button small variant="secundario" icon={ExternalLink} onClick={() => setDetalhe(linha)}>Detalhar</Button>}{podeEditar && linha.categoriaId && <Button small variant="secundario" onClick={() => setForm({ linha })}>Editar limite</Button>}</td>
       </tr>)}</tbody></table></div>
       {!linhas.length && <p style={{ padding: sp.s4, ...type.corpoCompacto, color: col.n600 }}>Sem limites ou movimento para este exercício.</p>}
       </Card>
