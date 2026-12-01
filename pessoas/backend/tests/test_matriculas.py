@@ -119,7 +119,7 @@ def test_psicologo_le_dentro_do_escopo_e_educador_nao(
         f"{API}/projetos/{projeto_id}/membros",
         json={"usuarioId": papeis["psicologo"].id, "papel": "membro"},
         headers=ana,
-    ).status_code in (200, 201)
+    ).status_code == 204
     assert cliente.get(f"{API}/matriculas/{matricula_id}", headers=marina).status_code == 200
     assert cliente.get(f"{API}/ciclos/{ciclo_id}/vagas", headers=marina).status_code == 200
     assert _matricular(cliente, marina, 1, ciclo_id).status_code == 403
