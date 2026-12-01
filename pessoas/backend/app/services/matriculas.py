@@ -132,16 +132,27 @@ def listar_com_contexto(
     crianca_id: int | None = None,
     ciclo_id: int | None = None,
     status: str | None = None,
+    projetos_visiveis: set[int] | None = None,
 ) -> list[dict]:
     """Matriculas com o nome da crianca, do projeto e o ano do ciclo — o que
     a consulta da crianca (US-13) e a lista do ciclo mostram. Uma consulta
-    so, em vez de uma por linha."""
+    so, em vez de uma por linha.
+
+    `projetos_visiveis` e o escopo de quem pergunta (`services/escopo.py`):
+    `None` significa "ve tudo" (admin, coordenacao). Quem so ve os proprios
+    projetos nao pode receber historico de matricula de outros — e nome de
+    crianca, data de entrada e motivo de saida.
+    """
     consulta = (
         select(Matricula, Crianca.nome, Projeto.id, Projeto.nome, Ciclo.ano)
         .join(Crianca, Crianca.id == Matricula.crianca_id)
         .join(Ciclo, Ciclo.id == Matricula.ciclo_id)
         .join(Projeto, Projeto.id == Ciclo.projeto_id)
     )
+    if projetos_visiveis is not None:
+        if not projetos_visiveis:
+            return []
+        consulta = consulta.where(Projeto.id.in_(projetos_visiveis))
     if crianca_id is not None:
         consulta = consulta.where(Matricula.crianca_id == crianca_id)
     if ciclo_id is not None:
