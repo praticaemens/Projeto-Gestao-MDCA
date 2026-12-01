@@ -230,7 +230,15 @@ export default function App() {
   const pendentes = perm.administrar ? solicitacoes.filter((s) => s.status === "Pendente").length : 0;
   const papeisPermitidos = perm.administrar ? PAPEIS_API : [];
 
-  /** Chama a API e só aplica a resposta se a sessão ainda for a mesma. */
+  /** Chama a API de **pessoas** e só aplica a resposta se a sessão ainda for
+      a mesma. Todos os chamadores são `apiPessoas.*`.
+
+      Não limpe estado do financeiro aqui. Já esteve: um 403 de pessoas — o
+      que uma coordenação leva ao tentar renomear alguém — esvaziava
+      lançamentos, contas, projetos e prestação do portal financeiro, que ela
+      pode ver, e só voltava com novo login. Cada caminho do financeiro limpa
+      o próprio estado no 403 dele (`criarLancamento`, `carregarPrestacao`);
+      a recusa de um módulo não derruba a tela do outro. */
   async function executar(acao, aoConcluir) {
     const ativa = daSessao();
     try {
@@ -239,14 +247,7 @@ export default function App() {
       aoConcluir?.(resultado);
       return true;
     } catch (erro) {
-      if (ativa() && !cancelada(erro)) {
-        if (erro.status === 403) {
-          // Uma recusa de escopo não pode deixar na tela dados carregados antes.
-          setLancamentos([]); setContasFinanceiras([]); setProjetosFinanceiros([]);
-          setPrestacao({ estado: "sem_acesso", relatorio: null });
-        }
-        showToast(mensagemDeErro(erro));
-      }
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
       return false;
     }
   }

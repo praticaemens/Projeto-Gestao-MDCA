@@ -35,6 +35,7 @@ let falhaPutAcesso;
 let falhaDeleteAcesso;
 let avaliacaoOrcamentaria;
 let lancamentoCriado;
+let falhaCriarProjeto;
 
 function apiFalsa() {
   const porToken = {};
@@ -53,6 +54,7 @@ function apiFalsa() {
     if (!conta) return json({ erro: { codigo: "nao_autenticado", mensagem: "Faça login" } }, 401);
     // ---- pessoas
     if (caminho === `${PES}/projetos` && metodo === "POST") {
+      if (falhaCriarProjeto) return json({ erro: { codigo: "sem_permissao", mensagem: falhaCriarProjeto } }, 403);
       const corpo = JSON.parse(opcoes.body);
       const coord = Object.values(CONTAS).find((item) => item.id === corpo.coordenadorId);
       return json({ id: 99, nome: corpo.nome, tipo: "projeto_da_casa", ativo: true, criadoEm: "2026-03-01T00:00:00Z", coordenadorId: corpo.coordenadorId ?? null, coordenador: coord?.nome ?? null }, 201);
@@ -144,6 +146,7 @@ beforeEach(() => {
   falhaDeleteAcesso = null;
   avaliacaoOrcamentaria = { excede: false, requerConfirmacao: false, limite: null, consumoAtual: 0, consumoProposto: 0, saldoDisponivel: null, excedente: 0 };
   lancamentoCriado = null;
+  falhaCriarProjeto = null;
   apiFalsa();
 });
 
@@ -840,3 +843,34 @@ test("Financeiro -> Projetos mescla coordenação/status e sincroniza criação 
   expect(within(linhaEditada).getByText("Encerrado")).toBeVisible();
 });
 
+
+
+test("403 de pessoas não apaga os dados do portal financeiro", async () => {
+  // Regressao: o tratamento de 403 morava dentro de `executar()`, cujos 17
+  // chamadores sao todos `apiPessoas.*`. Uma recusa de pessoas esvaziava
+  // lancamentos, contas, projetos e prestacao do portal financeiro — que a
+  // conta pode ver — e so voltava com novo login. A recusa de um modulo nao
+  // pode derrubar a tela do outro.
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  await user.click(await screen.findByRole("button", { name: "Lançamentos" }));
+  expect(await screen.findByText("Lançamento da Ana")).toBeVisible();
+
+  await user.click(await screen.findByRole("button", { name: "Projetos" }));
+  await screen.findByRole("row", { name: /Projeto 1 autorizado/ });
+  falhaCriarProjeto = "Seu perfil não pode criar projetos.";
+  await user.click(screen.getByRole("button", { name: "Novo projeto" }));
+  const modalNovo = within(screen.getByRole("dialog", { name: "Novo projeto" }));
+  await user.type(modalNovo.getAllByRole("textbox")[0], "Projeto Recusado");
+  const [eixo, coord] = modalNovo.getAllByRole("combobox");
+  await user.selectOptions(eixo, "1");
+  await user.selectOptions(coord, "102");
+  await user.click(modalNovo.getByRole("button", { name: "Criar projeto" }));
+  expect(await screen.findByText("Seu perfil não pode criar projetos.")).toBeVisible();
+
+  // O que a recusa de pessoas nao pode ter levado junto.
+  await user.click(await screen.findByRole("button", { name: "Lançamentos" }));
+  expect(await screen.findByText("Lançamento da Ana")).toBeVisible();
+  expect(screen.getByRole("row", { name: /Projeto 1 autorizado/ })).toBeTruthy();
+});

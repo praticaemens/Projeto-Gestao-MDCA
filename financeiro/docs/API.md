@@ -102,16 +102,16 @@ valor > 0; categoria existente, ativa e do mesmo tipo; status válido para o tip
 
 | | ver | lançar | prestação de contas | administrar |
 |---|---|---|---|---|
-| `tesouraria` | ✓ | ✓ | | |
+| `tesouraria` | ✓ | ✓ | ✓ | |
 | `diretoria` | ✓ | | ✓ | |
 | `coordenacao` | ✓* | ✓* | ✓* | |
 | `admin` | ✓ | ✓ | ✓ | ✓ |
 
 `*` Para coordenação, o acesso existe somente nos projetos em que `public.projeto_membro` tem vínculo com papel `coordenador`. A lista ampla e os totais retornam apenas esses projetos; um pedido explícito para outro projeto ou para o Financeiro Geral responde `403`. A criação, edição e consulta seguem o mesmo limite. O Financeiro consulta os vínculos novamente em cada requisição, então uma revogação passa a valer no pedido seguinte. `GET /auth/eu` devolve `projetosIds` para compor os seletores; a lista do cliente não substitui a autorização do servidor.
 
-Tesouraria e Admin mantêm acesso financeiro amplo; Diretoria tem leitura geral e não pode gravar. Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py` e escopo em `backend/app/services/acesso_projeto.py`.
+Tesouraria e Admin mantêm acesso financeiro amplo — **inclusive a prestação de contas** (confirmado com o time em 2026-12-01; até então esta tabela marcava a coluna só para Diretoria, e o errado era a tabela, não `permissoes.py::calcular`). Diretoria tem leitura geral e não pode gravar. Desde a migration `0002_public` os papéis são uma lista só (`usuario_papel`), dos dois módulos. Administrar é do `admin` geral, que concede `tesouraria`/`diretoria` por `PUT /acessos/{id}`. `/auth/eu` devolve `papeis` (todos) e `papeisFinanceiro` (os do módulo). Regra em `backend/app/auth/permissoes.py` e escopo em `backend/app/services/acesso_projeto.py`.
 
-Campos opcionais do lançamento: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento`, `doadorAnonimo` e `tipoDoador` (`pessoa`, `instituicao`, `anonimo` ou `nao_informado`). A classificação padrão e segura é `nao_informado`; o nome/documento de um registro anônimo nunca sai na consulta ou no CSV de doações.
+Campos opcionais do lançamento: `cicloId` (tem de ser do mesmo projeto), `contatoDocumento`, `doadorAnonimo` e `tipoDoador` (`pessoa`, `instituicao`, `anonimo` ou `nao_informado`). A classificação padrão e segura é `nao_informado`. O nome e o documento de um registro anônimo **não saem por nenhum caminho de leitura**: nem em `/doacoes`, nem no CSV de doações, nem em `GET /lancamentos` (onde `contato` volta `""` e `contatoDocumento` volta `null`), nem em `GET /lancamentos/exportar`. Basta uma das duas marcações — `doadorAnonimo` ou `tipoDoador: "anonimo"` — para mascarar, e o anonimato prevalece para todos os papéis. O nome segue guardado no banco para a auditoria; um PATCH que não mande `contato` não o apaga.
 
 ## Inventário: comprovante e campos adiados
 

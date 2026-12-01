@@ -132,7 +132,7 @@ def exportar(usuario: PodeVer, db: Db, filtros: Filtros) -> Response:
                 lanc.status,
                 lanc.fonte_recurso if lanc.tipo == TipoLancamento.ENTRADA else "",
                 lanc.forma_pagamento,
-                _celula("" if lanc.doador_anonimo else lanc.contato_nome),
+                _celula("" if lancamentos.e_anonimo(lanc) else lanc.contato_nome),
                 f"{lancamentos.com_sinal(lanc):.2f}".replace(".", ","),
             ]
         )
