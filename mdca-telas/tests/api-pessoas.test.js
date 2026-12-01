@@ -94,7 +94,10 @@ test("editar pessoa manda só o que mudou: dados, troca de papel e projetos", as
 test("menu mostra só o que a conta usa", () => {
   const menu = menuDaConta(PERM_PSI, ["psicologia"]);
   expect(Object.keys(menu)).toEqual(["psicologia"]);
-  expect(menu.psicologia.items.map((i) => i.key)).toEqual(["atendimentos", "meusprojetos", "calendario", "fichas", "acesso"]);
+  expect(menu.psicologia.items.map((i) => i.key)).toEqual(["atendimentos", "anamnese", "meusprojetos", "calendario", "fichas", "acesso"]);
+  // Anamnese e conteudo psicossocial: quem nao atende nao deve nem ver a porta.
+  const semAtender = menuDaConta({ ...PERM_PSI, atender: false }, ["psicologia"]);
+  expect(semAtender.psicologia.items.map((i) => i.key)).not.toContain("anamnese");
   const coord = menuDaConta({ ...PERM_ADMIN, administrar: false }, ["administrativo"]);
   expect(coord.administrativo.items.map((i) => i.key)).not.toContain("solicitacoes");
 });

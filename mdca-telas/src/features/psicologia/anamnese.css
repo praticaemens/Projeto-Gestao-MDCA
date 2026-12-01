@@ -1,0 +1,37 @@
+/* Impressão da anamnese.
+
+   Por que `window.print()` e não uma biblioteca de PDF: jsPDF e companhia
+   custam 100-300 KB no bundle — acabamos de cortar o carregamento inicial
+   pela metade e não vale gastar isso de volta. O "Salvar como PDF" do
+   navegador produz PDF de verdade, com texto selecionável, quebra de página
+   decente e acentuação certa, sem dependência nenhuma.
+
+   O preço: quem imprime escolhe "Salvar como PDF" no diálogo do navegador.
+   Está escrito na tela para não virar surpresa. */
+
+@media print {
+  /* Esconde tudo e reexibe só o documento: sem isto sai menu, barra e botões. */
+  body * { visibility: hidden; }
+  .anamnese-impressao, .anamnese-impressao * { visibility: visible; }
+  .anamnese-impressao {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    color: #000;
+    background: #fff;
+  }
+  .anamnese-nao-imprime { display: none !important; }
+
+  /* Seção não parte no meio quando cabe inteira na página seguinte. */
+  .anamnese-secao { break-inside: avoid; page-break-inside: avoid; }
+  .anamnese-impressao h1 { font-size: 18pt; margin: 0 0 4pt; }
+  .anamnese-impressao h2 { font-size: 12pt; margin: 12pt 0 4pt; border-bottom: 1px solid #999; }
+  .anamnese-impressao dt { font-size: 9pt; color: #444; margin-top: 6pt; }
+  .anamnese-impressao dd { font-size: 11pt; margin: 0; white-space: pre-wrap; }
+  @page { margin: 18mm 15mm; }
+}
+
+/* Fora da impressão o documento não aparece: ele existe só para o `print`. */
+.anamnese-impressao { display: none; }
+@media print { .anamnese-impressao { display: block; } }

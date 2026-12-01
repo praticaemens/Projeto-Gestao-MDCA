@@ -20,7 +20,7 @@ import { PatrimonioScreen } from "./features/financeiro/PatrimonioScreen.jsx";
 import { DoacoesScreen } from "./features/financeiro/DoacoesScreen.jsx";
 import { TransparenciaPublica } from "./features/financeiro/TransparenciaPublica.jsx";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, ROTULO_DAS_ABAS, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
-import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
+import { NovoAtendimentoModal, AtendimentosScreen, AnamneseScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
 
 /* Sob demanda: o painel e a unica tela que usa `recharts`, que com o `d3`
    junto pesa 466 KB — quase metade do que o site baixava. Quem entra no
@@ -1168,6 +1168,15 @@ export default function App() {
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "atendimentos" && (
               <AtendimentosScreen atendimentos={atendimentos} projetos={projetosComCapa} onNovo={() => setModal({ tipo: "atendimento" })} onToast={showToast} />
             )}
+            {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "anamnese" && (
+              <AnamneseScreen
+                criancas={criancas}
+                projetos={projetosComCapa}
+                fichas={fichasPreenchidas}
+                onSalvar={salvarFichaPreenchida}
+                onToast={showToast}
+              />
+            )}
             {!showConfig && !fichaProjeto && portal === "psicologia" && !projetoAberto && !donoDoPerfil && section === "meusprojetos" && (
               <ProjetosScreen titulo="Meus projetos" projetos={projetosDoUsuario} lancamentos={podeFinanceiro ? lancamentos : []} pessoas={contas} onAbrir={setProjetoAberto} onToast={showToast} podeCriar={false} />
             )}
@@ -1183,7 +1192,7 @@ export default function App() {
               </>
             )}
             {!showConfig && !fichaProjeto && !projetoAberto && !donoDoPerfil && section === "fichas" && (
-              <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
+              <FichasScreen fichas={fichasPreenchidas.filter((f) => f.modelo !== "evolucao" && f.modelo !== "anamnese")} criancas={criancas} pessoas={contas} onSalvar={salvarFichaPreenchida} onToast={showToast} />
             )}
 
             {/* ---------------- FICHA DE EVOLUÇÃO ---------------- */}
