@@ -481,8 +481,11 @@ export default function App() {
       showToast("Ficha de evolução salva.");
     });
   }
+  /** Devolve `true` se gravou. A tela PRECISA disso: sem o retorno, ela
+      fechava o formulario e descartava o texto antes de saber se o servidor
+      aceitou — e uma sessao expirada apagava a entrevista inteira. */
   function salvarFichaPreenchida(f) {
-    executar(() => apiPessoas.salvarFicha(f), (ficha) => {
+    return executar(() => apiPessoas.salvarFicha(f), (ficha) => {
       setFichasPreenchidas((l) => [ficha, ...l]); // fichas salvas não são editáveis
       showToast("Ficha salva e associada.");
     });
@@ -1348,7 +1351,7 @@ function GlobalStyle() {
       .mdca-root * { box-sizing: border-box; }
       .mdca-root button { color: inherit; font-family: inherit; }
       .mdca-focus:focus-visible { outline: 2px solid ${col.g400}; outline-offset: 2px; }
-      input:focus, select:focus { outline: none; border-color: ${col.g400} !important; box-shadow: 0 0 0 2px ${col.g100}; }
+      input:focus, select:focus, textarea:focus { outline: none; border-color: ${col.g400} !important; box-shadow: 0 0 0 2px ${col.g100}; }
       .mdca-root input:-webkit-autofill,
       .mdca-root input:-webkit-autofill:hover,
       .mdca-root input:-webkit-autofill:focus {

@@ -1,6 +1,12 @@
 import { idadeDe } from "../../lib/idade.js";
 
-export const hojeISO = () => new Date().toISOString().slice(0, 10);
+/* Data LOCAL, nao UTC. `toISOString()` converte para UTC, e no Brasil
+   (UTC-3) qualquer entrevista registrada depois das 21h sairia com a data do
+   dia seguinte. */
+export function hojeISO(agora = new Date()) {
+  const local = new Date(agora.getTime() - agora.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
 
 /** O que o cadastro da criança já sabe, pronto para abrir a anamnese.
     Repetir isso à mão em cada entrevista é trabalho que o sistema tem como

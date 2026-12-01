@@ -5,15 +5,20 @@ import { Button, Card, PageHeader } from "../../components/ui.jsx";
 import { inputStyle } from "../../components/inputStyle.js";
 import { col, radius, sp, type } from "../../design/tokens.js";
 import { idadeDe } from "../../lib/idade.js";
-import { prefillDaCrianca } from "./anamnese.js";
+import { hojeISO, prefillDaCrianca } from "./anamnese.js";
 import { CampoFicha } from "./Fichas.jsx";
 import { FICHAS } from "./fichas.js";
 import "./anamnese.css";
 
 const MODELO = FICHAS.find((f) => f.key === "anamnese");
 
-/* ------------------------------------------------------------- impressão */
-function DocumentoParaImpressao({ crianca, registro }) {
+/* ------------------------------------------------- documento para ler/imprimir
+
+   O MESMO bloco serve para a tela e para o papel. Antes a leitura era o
+   formulario dentro de um `<fieldset disabled>`: quarenta e cinco campos, os
+   vazios inclusive, texto longo cortado em caixas de tres linhas e nada
+   selecionavel. Para reler antes de um atendimento isso nao servia. */
+function DocumentoDaAnamnese({ crianca, registro }) {
   const preenchidos = MODELO.secoes
     .map((secao) => ({
       titulo: secao.titulo,
@@ -25,20 +30,32 @@ function DocumentoParaImpressao({ crianca, registro }) {
     // Seção sem nada preenchido não vira página em branco no PDF.
     .filter((s) => s.campos.length);
 
+  if (!preenchidos.length) {
+    return (
+      <div className="anamnese-documento">
+        <p style={{ ...type.corpoCompacto, color: col.n600 }}>Esta anamnese foi salva sem nenhum campo preenchido.</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="anamnese-impressao">
-      <h1>Anamnese infantil</h1>
-      <p style={{ fontSize: "10pt", margin: 0 }}>
-        {crianca.nome} · preenchida em {registro.data}
+    <div className="anamnese-documento">
+      <h1 style={{ ...type.t2, color: col.n900, margin: 0 }}>Anamnese infantil</h1>
+      <p style={{ ...type.legenda, color: col.n500, margin: `4px 0 ${sp.s4}px` }}>
+        {crianca.nome} · entrevista de {registro.valores?.dataEntrevista || registro.data}
       </p>
       {preenchidos.map((secao) => (
-        <section key={secao.titulo} className="anamnese-secao">
-          <h2>{secao.titulo}</h2>
-          <dl>
+        <section key={secao.titulo} className="anamnese-secao" style={{ marginBottom: sp.s5 }}>
+          <h2 style={{ ...type.t3, color: col.n900, margin: `0 0 ${sp.s2}px`, borderBottom: `1px solid ${col.n100}`, paddingBottom: 4 }}>
+            {secao.titulo}
+          </h2>
+          <dl style={{ margin: 0 }}>
             {secao.campos.map((campo) => (
-              <div key={campo.k}>
-                <dt>{campo.label}</dt>
-                <dd>{String(registro.valores[campo.k])}</dd>
+              <div key={campo.k} className="anamnese-par" style={{ marginBottom: sp.s3 }}>
+                <dt style={{ ...type.legenda, color: col.n500 }}>{campo.label}</dt>
+                <dd style={{ ...type.corpoCompacto, color: col.n900, margin: 0, whiteSpace: "pre-wrap" }}>
+                  {String(registro.valores[campo.k])}
+                </dd>
               </div>
             ))}
           </dl>
@@ -51,12 +68,15 @@ function DocumentoParaImpressao({ crianca, registro }) {
 /* ------------------------------------------------------ escolha da criança */
 function EscolherCrianca({ criancas, projetos, contagemDe, onEscolher }) {
   const [busca, setBusca] = useState("");
-  const termo = busca.trim().toLowerCase();
-  const visiveis = criancas.filter((c) => c.nome.toLowerCase().includes(termo));
+  // Sem acento dos dois lados: quem digita "jose" tem de achar "José".
+  const semAcento = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const termo = semAcento(busca.trim());
+  const visiveis = criancas.filter((c) => semAcento(c.nome).includes(termo));
 
   return (
     <div style={{ padding: sp.s5, display: "flex", flexDirection: "column", gap: sp.s4, maxWidth: 800 }}>
       <PageHeader title="Anamnese" subtitle="Escolha a criança para abrir ou preencher a anamnese." />
+      {criancas.length > 0 && (
       <div style={{ position: "relative" }}>
         <Search size={16} color={col.n400} style={{ position: "absolute", left: 10, top: 11 }} />
         <input
@@ -65,10 +85,11 @@ function EscolherCrianca({ criancas, projetos, contagemDe, onEscolher }) {
           value={busca} onChange={(e) => setBusca(e.target.value)}
         />
       </div>
+      )}
       {!criancas.length && (
         <Card padding={sp.s5}>
           <p style={{ ...type.corpoCompacto, color: col.n600, margin: 0 }}>
-            Nenhuma criança nos seus projetos. A anamnese é aberta a partir do cadastro da criança.
+            Você ainda não tem crianças nos seus projetos. Peça à coordenação para incluir você no projeto.
           </p>
         </Card>
       )}
@@ -93,12 +114,16 @@ function EscolherCrianca({ criancas, projetos, contagemDe, onEscolher }) {
               <span>
                 <span style={{ ...type.destaque, color: col.n900, display: "block" }}>{c.nome}</span>
                 <span style={{ ...type.legenda, color: col.n500 }}>
-                  {idadeDe(c.nascimento) != null ? `${idadeDe(c.nascimento)} anos` : "idade não informada"}
+                  {idadeDe(c.nascimento) != null
+                    ? `${idadeDe(c.nascimento)} ${idadeDe(c.nascimento) === 1 ? "ano" : "anos"}`
+                    : "idade não informada"}
                   {projeto ? ` · ${projeto.nome}` : ""}
+                  {/* Homônimos existem: o responsável distingue. */}
+                  {c.responsavel ? ` · resp. ${c.responsavel}` : ""}
                 </span>
               </span>
               <span style={{ ...type.legenda, color: quantas ? col.g700 : col.n400 }}>
-                {quantas ? `${quantas} anamnese(s)` : "nenhuma ainda"}
+                {quantas ? `${quantas} ${quantas === 1 ? "anamnese" : "anamneses"}` : "nenhuma ainda"}
               </span>
             </button>
           );
@@ -114,6 +139,7 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
   const [registroAberto, setRegistroAberto] = useState(null);
   const [preenchendo, setPreenchendo] = useState(false);
   const [valores, setValores] = useState({});
+  const [gravando, setGravando] = useState(false);
 
   const daCrianca = useMemo(() => {
     const porId = {};
@@ -126,18 +152,60 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
 
   const contagemDe = (id) => (daCrianca[id] || []).length;
 
+  /* O navegador usa o `document.title` como nome do arquivo ao salvar em PDF.
+     Sem isto todo arquivo sairia chamado "MDCA — Gestão". */
+  function imprimir() {
+    const titulo = document.title;
+    const quando = (emLeitura?.valores?.dataEntrevista || emLeitura?.data || "").replace(/\//g, "-");
+    document.title = `Anamnese - ${crianca.nome}${quando ? ` - ${quando}` : ""}`;
+    window.print();
+    document.title = titulo;
+  }
+
+  /** Ficha salva e imutavel. Em vez de obrigar a redigitar 45 campos por um
+      erro de digitacao, comeca uma nova JA com o conteudo da anterior. */
+  function duplicar() {
+    setValores({ ...emLeitura.valores, dataEntrevista: hojeISO() });
+    setRegistroAberto(null);
+    setPreenchendo(true);
+  }
+
   function comecar() {
     setValores(prefillDaCrianca(crianca, projetos));
     setPreenchendo(true);
   }
 
-  function salvar() {
-    onSalvar({ modelo: "anamnese", alvos: [crianca.id], valores, projetoId: crianca.projetoId ?? null });
+  /* So fecha e limpa se o servidor aceitou. Antes fechava na hora: uma
+     sessao expirada (o token dura 10 h) ou qualquer erro de rede apagavam
+     uma entrevista de quarenta minutos, e sobrava um toast. */
+  async function salvar() {
+    if (gravando) return;
+    setGravando(true);
+    const gravou = await onSalvar({
+      modelo: "anamnese", alvos: [crianca.id], valores, projetoId: crianca.projetoId ?? null,
+    });
+    setGravando(false);
+    if (gravou === false) return; // o texto continua na tela
     setPreenchendo(false);
     setValores({});
   }
 
+  /** Comecou a escrever algo alem do que veio do cadastro? */
+  function temRascunho() {
+    const doCadastro = prefillDaCrianca(crianca, projetos);
+    return Object.entries(valores).some(([k, v]) => String(v ?? "") !== String(doCadastro[k] ?? ""));
+  }
+
+  function descartar(aviso) {
+    if (temRascunho() && !window.confirm("Descartar esta anamnese? O que você escreveu será perdido.")) return false;
+    setPreenchendo(false);
+    setValores({});
+    if (aviso) onToast?.(aviso);
+    return true;
+  }
+
   function voltarParaLista() {
+    if (preenchendo && !descartar()) return;
     setCrianca(null);
     setRegistroAberto(null);
     setPreenchendo(false);
@@ -195,7 +263,12 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
                     }}
                   >
                     <FileText size={16} color={col.g700} />
-                    <span style={{ ...type.corpoCompacto, color: col.n900 }}>Anamnese de {r.data}</span>
+                    <span style={{ ...type.corpoCompacto, color: col.n900 }}>
+                      Anamnese de {r.valores?.dataEntrevista || r.data}
+                      {/* `r.data` e quando foi DIGITADA; quem registra no dia
+                          seguinte veria duas datas diferentes sem esta legenda. */}
+                      <span style={{ ...type.legenda, color: col.n500 }}> · registrada em {r.data}</span>
+                    </span>
                   </button>
                 ))}
               </div>
@@ -203,16 +276,27 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
           </Card>
         )}
 
-        {(preenchendo || emLeitura) && (
+        {emLeitura && (
           <>
-            {emLeitura && (
-              <div style={{ display: "flex", gap: sp.s3 }}>
-                <Button variant="secundario" onClick={() => setRegistroAberto(null)}>← Outras anamneses</Button>
-                <Button variant="primario" icon={Printer} onClick={() => window.print()}>Baixar PDF</Button>
-              </div>
-            )}
+            <div className="anamnese-nao-imprime" style={{ display: "flex", gap: sp.s3, flexWrap: "wrap", alignItems: "center" }}>
+              <Button variant="secundario" onClick={() => setRegistroAberto(null)}>← Outras anamneses</Button>
+              <Button variant="primario" icon={Printer} onClick={imprimir}>Imprimir / salvar em PDF</Button>
+              {/* Ficha salva e imutavel. Sem isto, um erro de digitacao
+                  percebido depois obrigaria a refazer os 45 campos. */}
+              <Button variant="secundario" onClick={duplicar}>Nova a partir desta</Button>
+              <span style={{ ...type.legenda, color: col.n500 }}>
+                No diálogo, escolha <strong>Salvar como PDF</strong> em &quot;Destino&quot;.
+              </span>
+            </div>
+            <Card padding={sp.s5}>
+              <DocumentoDaAnamnese crianca={crianca} registro={emLeitura} />
+            </Card>
+          </>
+        )}
+
+        {preenchendo && (
+          <>
             <fieldset
-              disabled={!!emLeitura}
               style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: sp.s5 }}
             >
               {MODELO.secoes.map((secao) => (
@@ -222,7 +306,7 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
                     {secao.campos.map((campo) => (
                       <CampoFicha
                         key={campo.k} campo={campo}
-                        valor={(emLeitura ? emLeitura.valores : valores)[campo.k]}
+                        valor={valores[campo.k]}
                         onChange={(v) => setValores((x) => ({ ...x, [campo.k]: v }))}
                       />
                     ))}
@@ -230,25 +314,17 @@ export function AnamneseScreen({ criancas, projetos, fichas, onSalvar, onToast }
                 </Card>
               ))}
             </fieldset>
-            {preenchendo && (
-              <div style={{ display: "flex", gap: sp.s3 }}>
-                <Button variant="primario" onClick={salvar}>Salvar anamnese</Button>
-                <Button variant="secundario" onClick={() => { setPreenchendo(false); setValores({}); onToast?.("Anamnese descartada."); }}>
+            <div style={{ display: "flex", gap: sp.s3 }}>
+                <Button variant="primario" onClick={salvar} disabled={gravando}>
+                  {gravando ? "Salvando…" : "Salvar anamnese"}
+                </Button>
+                <Button variant="secundario" disabled={gravando} onClick={() => descartar("Anamnese descartada.")}>
                   Cancelar
                 </Button>
-              </div>
-            )}
+            </div>
           </>
         )}
-
-        {emLeitura && (
-          <p style={{ ...type.legenda, color: col.n500, margin: 0 }}>
-            No diálogo de impressão, escolha <strong>Salvar como PDF</strong> em &quot;Destino&quot;.
-          </p>
-        )}
       </div>
-
-      {emLeitura && <DocumentoParaImpressao crianca={crianca} registro={emLeitura} />}
     </div>
   );
 }
