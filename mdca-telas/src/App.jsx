@@ -32,9 +32,10 @@ const PainelFinanceiro = lazy(() =>
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
 import { eventosAniversario, chaveFiltro, VISTO_KEY, vistoInicial, FILTROS_KEY, filtrosIniciais } from "./features/calendario/modelo.js";
 import { ConfiguracoesScreen } from "./features/configuracoes/ConfiguracoesScreen.jsx";
-import { prepararFotoPerfil } from "./features/configuracoes/foto.js";
 import { PerfilScreen } from "./features/perfil/PerfilScreen.jsx";
-import { fotosIniciais, FOTOS_KEY, chaveDe, fotosDaPessoa } from "./features/fotos/modelo.js";
+import { fotosIniciais, FOTOS_KEY, chaveDe, esquecerPerfisLocais, fotosDaPessoa } from "./features/fotos/modelo.js";
+import * as apiFotos from "./api/fotos.js";
+import { comprimirImagem } from "./lib/comprimirImagem.js";
 import { chamadasIniciais, CHAMADAS_KEY, montarChamada } from "./features/chamada/modelo.js";
 import { lerLocal, gravarLocal } from "./lib/armazenamentoLocal.js";
 import { FICHAS } from "./features/psicologia/fichas.js";
@@ -191,7 +192,16 @@ export default function App() {
   const [eventos, setEventos] = useState([]);
   const [fichasPreenchidas, setFichasPreenchidas] = useState([]);
   // Capas de projeto: só neste navegador (não há armazenamento de arquivo no backend).
-  const [capas, setCapas] = useState({});
+  /* Fotos de perfil e capa vem do banco. `urlsDeFoto` (ref) e a fonte da
+     verdade para REVOGAR os object URLs; `fotosRemotas` e so o retrato que
+     dispara o render. Separados porque revogar dentro de um `setState` seria
+     efeito colateral num updater, que o React pode chamar duas vezes. */
+  const urlsDeFoto = useRef({});
+  const [fotosRemotas, setFotosRemotas] = useState({});
+  const [alvosComFoto, setAlvosComFoto] = useState(() => new Set());
+  // Uma tentativa de download por chave, por sessao. Sem isto, uma foto que
+  // falha vira laco de requisicoes — `fotoDe` roda a cada render.
+  const fotosTentadas = useRef(new Set());
 
   const [projetoAberto, setProjetoAberto] = useState(null);
   // Aba aberta no detalhe do projeto (vai para o caminho do topo). Guarda de qual projeto é: ao abrir outro, volta a "lancamentos".
@@ -338,9 +348,18 @@ export default function App() {
     try {
       let portaisDaConta = eu.permissoes?.portais || [];
       if (!portaisDaConta.length) throw new ErroDaApi(403, "sem_portal", SEM_PORTAL);
-      const [carga, fin] = await Promise.all([
+      const [carga, fin, indiceDeFotos] = await Promise.all([
         apiPessoas.carregar(eu),
         portaisDaConta.includes("financeiro") ? apiFinanceiro.carregar() : null,
+        // Uma requisicao por tipo, so os ids: a tela sabe onde ha foto sem
+        // baixar nenhuma. Os bytes vem depois, sob demanda, em `fotoDe`.
+        // Falhar aqui nao impede entrar — sem indice, a tela mostra iniciais.
+        Promise.all(["pessoa", "crianca", "projeto"].map((tipo) =>
+          apiFotos.listarAlvos(tipo).then(
+            (ids) => ids.map((id) => chaveDe(tipo, id)),
+            () => [],
+          ),
+        )).then((listas) => new Set(listas.flat())),
       ]);
       if (id !== sessaoRef.current) return;
       if (fin && !fin.permissoes.ver) portaisDaConta = portaisDaConta.filter((p) => p !== "financeiro");
@@ -360,8 +379,23 @@ export default function App() {
       setCategorias(fin?.categorias || CATEGORIAS_VAZIAS);
       setCategoriasDetalhe(fin?.categoriasDetalhe || []);
       setPrestacao({ estado: "ok", relatorio: null });
+      setAlvosComFoto(indiceDeFotos);
+      // A propria foto e a unica baixada ja no login: o avatar do topo
+      // (`navigation.jsx`) le `usuario.foto`, nao `fotoDe`, entao nada a
+      // pediria sozinha. As demais continuam vindo sob demanda.
+      const minhaChave = chaveDe("pessoa", carga.usuario.id);
+      let minhaFoto;
+      if (indiceDeFotos.has(minhaChave)) {
+        minhaFoto = await apiFotos.baixar("pessoa", carga.usuario.id).catch(() => undefined);
+        if (minhaFoto) {
+          urlsDeFoto.current[minhaChave] = minhaFoto;
+          fotosTentadas.current.add(minhaChave);
+          setFotosRemotas({ ...urlsDeFoto.current });
+        }
+      }
+      if (id !== sessaoRef.current) { if (minhaFoto) URL.revokeObjectURL(minhaFoto); return; }
       setAvisoLogin(null);
-      setUsuario({ ...carga.usuario, portais: portaisDaConta, nav: menu, financeiro: fin?.permissoes || null });
+      setUsuario({ ...carga.usuario, foto: minhaFoto, portais: portaisDaConta, nav: menu, financeiro: fin?.permissoes || null });
       const primeiro = portaisDaConta[0];
       setPortal(primeiro);
       setSection(menu[primeiro].items[0].key);
@@ -378,6 +412,13 @@ export default function App() {
     const eu = await apiPessoas.entrar(email, senha);
     await abrirSessao(eu, id);
   }
+
+  /* Fotos de perfil que ficaram no `localStorage` de antes desta mudanca.
+     Nao sao mais lidas, mas continuariam guardadas para sempre — inclusive
+     foto de crianca, visivel para quem usasse o mesmo computador depois.
+     Apagar e a parte que estanca isso; quem quiser a foto de volta reenvia,
+     e agora ela fica no banco. */
+  useEffect(() => { esquecerPerfisLocais(); }, []);
 
   /* Recarregar a pagina nao desloga: o token sobrevive em `sessionStorage` e
      os dados da conta vem de novo do servidor (`GET /auth/eu`), nunca do
@@ -410,6 +451,12 @@ export default function App() {
     setModal(null); setConfirm(null); setDesfazer(null); setToast(null);
     setOrcamentoPendente(null); setConfirmandoOrcamento(false);
     // Nada da conta que saiu fica na tela para a próxima.
+    // Sem isto o navegador segura as imagens da conta que saiu pelo resto da
+    // sessao — e `fotoDe` as devolveria para quem entrasse depois.
+    for (const url of Object.values(urlsDeFoto.current)) URL.revokeObjectURL(url);
+    urlsDeFoto.current = {};
+    fotosTentadas.current = new Set();
+    setFotosRemotas({}); setAlvosComFoto(new Set());
     setContas([]); setProjetos([]); setProjetosFinanceiros([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
     setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
     setCategorias(CATEGORIAS_VAZIAS); setCategoriasDetalhe([]); setPrestacao({ estado: "ok", relatorio: null });
@@ -647,43 +694,96 @@ export default function App() {
     });
   }
 
-  /* ---- foto de perfil: só neste navegador ---- */
-  async function alterarFoto(arquivo) {
-    if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
-    if (arquivo.size > 5 * 1024 * 1024) { showToast("A foto deve ter no máximo 5 MB."); return; }
-    try {
-      const foto = await prepararFotoPerfil(arquivo);
-      setUsuario((u) => ({ ...u, foto }));
-      showToast("Foto de perfil atualizada.");
-    } catch {
-      showToast("Não foi possível ler a imagem.");
-    }
-  }
-  function removerFoto() {
-    setUsuario((u) => ({ ...u, foto: undefined }));
-    showToast("Foto de perfil removida.");
+  /* ---- fotos de perfil e capa: no banco, pela API autenticada ----
+
+     `fotoDe` mantem a assinatura de antes, entao `Criancas`, `Pessoas`,
+     `ProjetoDetalhe` e `Chamada` nao mudaram: elas continuam recebendo uma
+     string de imagem. O que mudou e de onde ela vem. */
+
+  /** Troca o object URL de uma chave e revoga o anterior. `url` nulo remove. */
+  function definirFotoLocal(chave, url) {
+    const anterior = urlsDeFoto.current[chave];
+    if (anterior && anterior !== url) URL.revokeObjectURL(anterior);
+    if (url) urlsDeFoto.current[chave] = url;
+    else delete urlsDeFoto.current[chave];
+    setFotosRemotas({ ...urlsDeFoto.current });
   }
 
-  /* ---- fotos de pessoas e crianças, galeria dos projetos e chamadas: só neste navegador ---- */
-  const fotoDe = (tipo, id) => fotos.perfis[chaveDe(tipo, id)] || (tipo === "pessoa" && usuario && id === usuario.id ? usuario.foto : undefined);
+  function baixarFoto(tipo, id, chave) {
+    if (fotosTentadas.current.has(chave)) return;
+    fotosTentadas.current.add(chave);
+    const ativa = daSessao();
+    apiFotos.baixar(tipo, id)
+      .then((url) => {
+        // Sessao trocou no meio do caminho: a imagem e da conta que saiu.
+        if (ativa()) definirFotoLocal(chave, url);
+        else URL.revokeObjectURL(url);
+      })
+      .catch(() => { /* foto apagada ou sem acesso: a tela mostra as iniciais */ });
+  }
+
+  /** Imagem do alvo, ou `undefined` enquanto nao chegou. Baixa sob demanda:
+      so a foto que a tela pede, nao as duzentas de uma vez. */
+  const fotoDe = (tipo, id) => {
+    const chave = chaveDe(tipo, id);
+    if (fotosRemotas[chave]) return fotosRemotas[chave];
+    if (alvosComFoto.has(chave)) baixarFoto(tipo, id, chave);
+    return undefined;
+  };
+
+  async function trocarFoto(tipo, id, arquivo, aviso = "Foto atualizada.") {
+    if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
+    const ativa = daSessao();
+    let comprimida;
+    try {
+      comprimida = await comprimirImagem(arquivo);
+    } catch { showToast("Não foi possível ler a imagem."); return; }
+    try {
+      await apiFotos.enviar(tipo, id, comprimida);
+    } catch (erro) {
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+      return;
+    }
+    if (!ativa()) return;
+    const chave = chaveDe(tipo, id);
+    // Mostra a imagem que acabou de subir, sem ir buscar de volta.
+    definirFotoLocal(chave, URL.createObjectURL(comprimida));
+    fotosTentadas.current.add(chave);
+    setAlvosComFoto((s) => new Set(s).add(chave));
+    if (tipo === "pessoa" && usuario && id === usuario.id) {
+      setUsuario((u) => ({ ...u, foto: urlsDeFoto.current[chave] }));
+    }
+    showToast(aviso);
+  }
+
+  async function apagarFoto(tipo, id, aviso = "Foto removida.") {
+    const ativa = daSessao();
+    try {
+      await apiFotos.remover(tipo, id);
+    } catch (erro) {
+      if (ativa() && !cancelada(erro)) showToast(mensagemDeErro(erro));
+      return;
+    }
+    if (!ativa()) return;
+    const chave = chaveDe(tipo, id);
+    definirFotoLocal(chave, null);
+    fotosTentadas.current.delete(chave);
+    setAlvosComFoto((s) => { const proximo = new Set(s); proximo.delete(chave); return proximo; });
+    if (tipo === "pessoa" && usuario && id === usuario.id) setUsuario((u) => ({ ...u, foto: undefined }));
+    showToast(aviso);
+  }
+
+  const alterarFoto = (arquivo) => trocarFoto("pessoa", usuario.id, arquivo, "Foto de perfil atualizada.");
+  const removerFoto = () => apagarFoto("pessoa", usuario.id, "Foto de perfil removida.");
+  const trocarFotoDoPerfil = (tipo, id, arquivo) => trocarFoto(tipo, id, arquivo);
+  const removerFotoDoPerfil = (tipo, id) => apagarFoto(tipo, id);
+
+  /* ---- galeria dos projetos e chamadas: ainda só neste navegador ---- */
   function guardarFotos(proximas, aviso) {
     if (!gravarLocal(FOTOS_KEY, proximas)) { showToast("Não coube no navegador. Remova fotos antigas e tente de novo."); return false; }
     setFotos(proximas);
     if (aviso) showToast(aviso);
     return true;
-  }
-  async function trocarFotoDoPerfil(tipo, id, arquivo) {
-    if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
-    if (arquivo.size > 5 * 1024 * 1024) { showToast("A foto deve ter no máximo 5 MB."); return; }
-    try {
-      const src = await prepararFotoPerfil(arquivo);
-      guardarFotos({ ...fotos, perfis: { ...fotos.perfis, [chaveDe(tipo, id)]: src } }, "Foto atualizada.");
-    } catch { showToast("Não foi possível ler a imagem."); }
-  }
-  function removerFotoDoPerfil(tipo, id) {
-    const { [chaveDe(tipo, id)]: _removida, ...resto } = fotos.perfis;
-    guardarFotos({ ...fotos, perfis: resto }, "Foto removida.");
-    if (tipo === "pessoa" && usuario && id === usuario.id) setUsuario((u) => ({ ...u, foto: undefined }));
   }
   function adicionarFotosAoProjeto(projeto, itens) {
     const novas = itens.map((f, i) => ({ ...f, id: `f${Date.now()}-${i}`, projetoId: projeto.id, autor: usuario.nome }));
@@ -704,17 +804,11 @@ export default function App() {
     setAniversariosNoCalendario(proximos);
   }
 
-  /* ---- capa dos projetos: só neste navegador ---- */
-  function alterarCapa(projeto, arquivo) {
-    const definir = (imagem) => setCapas((c) => ({ ...c, [projeto.id]: imagem }));
-    if (!arquivo) { definir(undefined); showToast("Imagem de capa removida."); return; }
-    if (!arquivo.type.startsWith("image/")) { showToast("Escolha um arquivo de imagem (PNG, JPG…)."); return; }
-    if (arquivo.size > 3 * 1024 * 1024) { showToast("A imagem deve ter no máximo 3 MB."); return; }
-    const leitor = new FileReader();
-    leitor.onload = () => { definir(leitor.result); showToast("Imagem de capa atualizada."); };
-    leitor.onerror = () => showToast("Não foi possível ler a imagem.");
-    leitor.readAsDataURL(arquivo);
-  }
+  /* ---- capa dos projetos: mesma tabela e mesmo caminho das fotos de perfil ---- */
+  const alterarCapa = (projeto, arquivo) =>
+    arquivo
+      ? trocarFoto("projeto", projeto.id, arquivo, "Imagem de capa atualizada.")
+      : apagarFoto("projeto", projeto.id, "Imagem de capa removida.");
 
   function criarProjeto(p) {
     executar(() => apiPessoas.criarProjeto(p), (novo) => {
@@ -733,7 +827,6 @@ export default function App() {
   function salvarProjeto(p) {
     const original = projetos.find((x) => x.id === p.id) || projetosFinanceiros.find((x) => x.id === p.id);
     executar(() => apiPessoas.salvarProjeto(p, original), (salvo) => {
-      setCapas((c) => ({ ...c, [p.id]: p.imagem }));
       setProjetos((l) => l.map((x) => (x.id === salvo.id ? salvo : x)));
       setProjetosFinanceiros((l) => l.map((x) => (x.id === salvo.id ? { ...x, ...salvo } : x)));
       if (p.coordenadorId) {
@@ -892,7 +985,10 @@ export default function App() {
             : []),
       ];
 
-  const comCapa = (p) => (p && capas[p.id] ? { ...p, imagem: capas[p.id] } : p);
+  const comCapa = (p) => {
+    const imagem = p ? fotoDe("projeto", p.id) : undefined;
+    return imagem ? { ...p, imagem } : p;
+  };
   const projetosComCapa = projetos.map(comCapa);
   const projetosPorId = new Map(projetos.map((p) => [p.id, p]));
   const projetosFinanceirosComCapa = projetosFinanceiros.map((p) => {

@@ -36,6 +36,7 @@ let falhaDeleteAcesso;
 let avaliacaoOrcamentaria;
 let lancamentoCriado;
 let falhaCriarProjeto;
+let fotosNoServidor;
 
 function apiFalsa() {
   const porToken = {};
@@ -53,6 +54,17 @@ function apiFalsa() {
     const conta = porToken[(opcoes.headers?.Authorization || "").replace("Bearer ", "")];
     if (!conta) return json({ erro: { codigo: "nao_autenticado", mensagem: "Faça login" } }, 401);
     // ---- pessoas
+    // ---- fotos (spec 017): indice sem bytes, depois a imagem
+    if (caminho.startsWith(`${PES}/fotos/`)) {
+      const partes = caminho.slice(`${PES}/fotos/`.length).split("/");
+      const [tipo, alvo] = partes;
+      if (alvo === undefined) return json({ alvos: fotosNoServidor[tipo] ?? [] });
+      const id = Number(alvo);
+      if (metodo === "PUT") { fotosNoServidor[tipo] = [...new Set([...(fotosNoServidor[tipo] ?? []), id])]; return json(null, 204); }
+      if (metodo === "DELETE") { fotosNoServidor[tipo] = (fotosNoServidor[tipo] ?? []).filter((x) => x !== id); return json(null, 204); }
+      if (!(fotosNoServidor[tipo] ?? []).includes(id)) return json({ erro: { codigo: "nao_encontrado", mensagem: "Foto nao encontrada." } }, 404);
+      return { ok: true, status: 200, blob: async () => new Blob(["bytes"], { type: "image/jpeg" }) };
+    }
     if (caminho === `${PES}/auth/eu`) {
       // Quem recarrega a pagina volta por aqui: mesmo formato do login, sem senha.
       const email = Object.keys(CONTAS).find((e) => CONTAS[e].id === conta.id);
@@ -156,6 +168,7 @@ beforeEach(() => {
   avaliacaoOrcamentaria = { excede: false, requerConfirmacao: false, limite: null, consumoAtual: 0, consumoProposto: 0, saldoDisponivel: null, excedente: 0 };
   lancamentoCriado = null;
   falhaCriarProjeto = null;
+  fotosNoServidor = { pessoa: [], crianca: [], projeto: [] };
   apiFalsa();
 });
 
@@ -982,4 +995,64 @@ test("clicar no olho não tenta entrar", async () => {
   // o olho mandaria o login. Nenhuma chamada pode ter saído.
   expect(fetch.mock.calls.some(([url]) => url === `${PES}/auth/login`)).toBe(false);
   expect(campoSenha()).toBeVisible();
+});
+
+/* ------------------------------------------------- fotos vindas do servidor */
+/* jsdom nao implementa object URL. Stub que ainda permite CONTAR revogacoes —
+   e a revogacao que importa: sem ela o navegador segura a foto da conta que
+   saiu pelo resto da sessao. */
+function stubDeObjectURL() {
+  const criadas = [];
+  const revogadas = [];
+  let n = 0;
+  URL.createObjectURL = jest.fn(() => { const u = `blob:foto-${++n}`; criadas.push(u); return u; });
+  URL.revokeObjectURL = jest.fn((u) => revogadas.push(u));
+  return { criadas, revogadas };
+}
+
+test("foto de perfil vem do servidor e é revogada no logout", async () => {
+  const urls = stubDeObjectURL();
+  fotosNoServidor.pessoa = [101]; // Ana
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  await screen.findByText(/Olá, Ana/);
+
+  // O indice vem no login; os bytes so quando alguma tela pede a imagem.
+  await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === `${PES}/fotos/pessoa`)).toBe(true));
+  await waitFor(() => expect(urls.criadas.length).toBeGreaterThan(0));
+
+  await sair(user);
+  await screen.findByPlaceholderText("voce@mdca.org.br");
+  // Toda imagem criada tem de ter sido devolvida.
+  expect(urls.revogadas.sort()).toEqual(urls.criadas.sort());
+});
+
+test("conta sem foto não busca imagem nenhuma", async () => {
+  stubDeObjectURL();
+  const user = userEvent.setup();
+  render(<App />);
+  await entrar(user, "ana@seed.test");
+  await screen.findByText(/Olá, Ana/);
+  await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === `${PES}/fotos/pessoa`)).toBe(true));
+  // O indice veio vazio: pedir a imagem daria 404 a cada render.
+  expect(fetch.mock.calls.some(([u]) => String(u).startsWith(`${PES}/fotos/pessoa/`))).toBe(false);
+});
+
+test("fotos antigas do localStorage são apagadas no primeiro carregamento", async () => {
+  // Como ficavam antes: perfis e galeria no mesmo registro.
+  localStorage.setItem("mdca-fotos", JSON.stringify({
+    perfis: { "crianca:7": "data:image/jpeg;base64,AAAA", "pessoa:101": "data:image/jpeg;base64,BBBB" },
+    galeria: [{ id: "f1", projetoId: 1, src: "data:image/jpeg;base64,CCCC" }],
+  }));
+  stubDeObjectURL();
+  render(<App />);
+  await screen.findByPlaceholderText("voce@mdca.org.br");
+
+  const guardado = JSON.parse(localStorage.getItem("mdca-fotos"));
+  // Foto de crianca nao pode sobrar no navegador para a proxima pessoa.
+  expect(guardado.perfis).toBeUndefined();
+  expect(JSON.stringify(guardado)).not.toContain("AAAA");
+  // A galeria ainda nao foi migrada: e outra estrutura, e continua aqui.
+  expect(guardado.galeria).toHaveLength(1);
 });
