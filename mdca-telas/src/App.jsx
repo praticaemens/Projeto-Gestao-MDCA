@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import logo2 from "./assets/logo2.jpeg";
 import { PALETA_CLARA, PALETA_ESCURA, col, cssVars, type, sp, radius, shadow } from "./design/tokens.js";
 import { dataLocalISO, isoDe } from "./lib/datas.js";
@@ -13,7 +13,7 @@ import { inputStyle } from "./components/inputStyle.js";
 import { PERFIS } from "./components/status.jsx";
 import { ErrorBanner, Toast } from "./components/feedback.jsx";
 import { Modal } from "./components/Modal.jsx";
-import { NovoLancamentoModal, SidePanelLancamento, PainelFinanceiro, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen, CategoriasScreen, AcessosFinanceirosScreen } from "./features/financeiro/index.js";
+import { NovoLancamentoModal, SidePanelLancamento, LancamentosScreen, PrestacaoContasScreen, AuditoriaScreen, CategoriasScreen, AcessosFinanceirosScreen } from "./features/financeiro/index.js";
 import { InventarioScreen } from "./features/financeiro/InventarioScreen.jsx";
 import { OrcamentoScreen, AlertaExcessoOrcamento } from "./features/financeiro/OrcamentoScreen.jsx";
 import { PatrimonioScreen } from "./features/financeiro/PatrimonioScreen.jsx";
@@ -21,6 +21,14 @@ import { DoacoesScreen } from "./features/financeiro/DoacoesScreen.jsx";
 import { TransparenciaPublica } from "./features/financeiro/TransparenciaPublica.jsx";
 import { NovaPessoaModal, PessoasScreen, EquipeScreen, NovoProjetoModal, ConfigProjetoModal, AdicionarAoProjetoModal, ProjetosScreen, ProjetoDetalhe, ROTULO_DAS_ABAS, PainelAdm, CriancasScreen, NovaCriancaModal, SolicitacoesScreen, SolicitarAcessoScreen } from "./features/gestao/index.js";
 import { NovoAtendimentoModal, AtendimentosScreen, FichaEvolucaoScreen, FichasScreen } from "./features/psicologia/index.js";
+
+/* Sob demanda: o painel e a unica tela que usa `recharts`, que com o `d3`
+   junto pesa 466 KB — quase metade do que o site baixava. Quem entra no
+   portal administrativo ou na psicologia nunca precisa desse codigo, e agora
+   nao o baixa. Chega junto com a primeira visita ao painel financeiro. */
+const PainelFinanceiro = lazy(() =>
+  import("./features/financeiro/PainelFinanceiro.jsx").then((m) => ({ default: m.PainelFinanceiro })),
+);
 import { CalendarioScreen, NovoEventoModal, MarcarCalendarioVisto } from "./features/calendario/CalendarioScreen.jsx";
 import { eventosAniversario, chaveFiltro, VISTO_KEY, vistoInicial, FILTROS_KEY, filtrosIniciais } from "./features/calendario/modelo.js";
 import { ConfiguracoesScreen } from "./features/configuracoes/ConfiguracoesScreen.jsx";
@@ -956,16 +964,18 @@ export default function App() {
             )}
             {/* ---------------- FINANCEIRO ---------------- */}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "painel" && (
-              <PainelFinanceiro
-                nome={usuario.nome}
-                demonstrativo={false}
-                lancamentos={lancamentos}
-                projetos={projetosFinanceirosComCapa}
-                contasFinanceiras={contasFinanceiras}
-                carregarResumoPatrimonio={apiFinanceiro.carregarResumoPatrimonio}
-                onVerLancamentos={() => navegar("financeiro", "lancamentos")}
-                onAbrirLancamento={setLancamentoAberto}
-              />
+              <Suspense fallback={<div role="status" style={{ padding: sp.s5, color: col.n500 }}>Carregando o painel…</div>}>
+                <PainelFinanceiro
+                  nome={usuario.nome}
+                  demonstrativo={false}
+                  lancamentos={lancamentos}
+                  projetos={projetosFinanceirosComCapa}
+                  contasFinanceiras={contasFinanceiras}
+                  carregarResumoPatrimonio={apiFinanceiro.carregarResumoPatrimonio}
+                  onVerLancamentos={() => navegar("financeiro", "lancamentos")}
+                  onAbrirLancamento={setLancamentoAberto}
+                />
+              </Suspense>
             )}
             {!showConfig && !fichaProjeto && portal === "financeiro" && !projetoAberto && !donoDoPerfil && section === "lancamentos" && (
               <LancamentosScreen lancamentos={lancamentos} projetos={projetosFinanceirosComCapa} categorias={categorias} contasFinanceiras={contasFinanceiras} podeLancar={podeLancar} onOpen={setLancamentoAberto} onNovo={() => setModal({ tipo: "lancamento" })} onToast={showToast} />
