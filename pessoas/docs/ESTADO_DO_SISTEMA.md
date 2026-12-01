@@ -14,7 +14,7 @@ As seções abaixo são o retrato de 29/10 e continuam valendo para o que descre
   - **Matrículas (005, migration 0013):** uma ativa por criança e ciclo, vagas com aviso, desligamento, transferência, rematrícula; CRAS pendente bloqueia (RN11); **desativar a criança nas telas encerra as matrículas ativas**.
   - **Frequência (006, migration 0014):** educadores do ciclo, sessões pela grade, chamada só de quem estava matriculado na data, momento do lançamento pelo banco, aviso de atraso, relatório.
   - Todas as tabelas novas com **RLS, GRANT por coluna, sem `DELETE`** (exceto `ciclo_educador`, conjunto reescrito) e **nada para a Data API nem para o financeiro** — conferido por teste.
-- **Migrations:** `0009_telas_mdca → 0011 → 0012 → 0013 → 0014`. A `0010` fica livre de propósito: o financeiro tem uma `0010_leitura_equipe_financeiro` pendente; se ela entrar antes, a `0011` passa a apontar para ela.
+- **Migrations:** `0009_telas_mdca → 0010_leitura_equipe_financeiro → 0011 → 0012 → 0013 → 0014`. A `0010` é a leitura mínima de `projeto_membro` pelo financeiro (contrato de 2026-11-28).
 - **Testes:** **397 passando** nesta branch (os da `main` e os das specs 003 a 006 juntos), com `ruff`, `alembic check` e `testa_privilegios` limpos.
 
 ## 1. Em poucas linhas

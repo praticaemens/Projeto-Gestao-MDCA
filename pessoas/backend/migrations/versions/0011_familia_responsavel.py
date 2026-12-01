@@ -1,7 +1,7 @@
 """familias e responsaveis (spec 004), ligados a crianca das telas
 
 Revision ID: 0011_familia_responsavel
-Revises: 0009_telas_mdca
+Revises: 0010_leitura_equipe_financeiro
 Create Date: 2026-11-30
 
 A `crianca` ja existe desde a `0009_telas_mdca` (spec 016). Esta migration
@@ -14,16 +14,15 @@ RLS, politica por role, GRANT por coluna, sem DELETE (RN01: pessoa nao se
 exclui), nada para `anon`/`authenticated`/`service_role` nem para
 `financeiro_app`.
 
-**Numeracao:** a `0010` fica livre de proposito. O financeiro tem uma
-`0010_leitura_equipe_financeiro` pendente; se ela entrar antes, troque o
-`down_revision` abaixo por ela.
+Vem depois da `0010_leitura_equipe_financeiro` (leitura minima da equipe
+pelo financeiro, contrato de 2026-11-28).
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "0011_familia_responsavel"
-down_revision = "0009_telas_mdca"
+down_revision = "0010_leitura_equipe_financeiro"
 branch_labels = None
 depends_on = None
 
