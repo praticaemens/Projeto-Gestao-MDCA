@@ -40,14 +40,22 @@ class CriancaSaida(ModeloDaApi):
     nascimento: date
     responsavel: str
     projeto_id: int | None
+    # Spec 004: familia com os responsaveis legais (opcional).
+    familia_id: int | None = None
     ativo: bool
 
 
 class CriancaCriacao(EntradaDaApi):
+    """`familiaId` liga a crianca a familia (spec 004). Mesmo nome e mesmo
+    nascimento de outra crianca respondem 409 `possivel_duplicidade`;
+    reenviar com `confirmarDuplicidade: true` grava (gemeos, homonimos)."""
+
     nome: str = Field(min_length=1, max_length=TEXTO_CURTO)
     nascimento: date
     responsavel: str = Field(min_length=1, max_length=TEXTO_CURTO)
     projeto_id: int | None = None
+    familia_id: int | None = None
+    confirmar_duplicidade: bool = False
 
     _t = field_validator("nome", "responsavel")(_texto)
     _n = field_validator("nascimento")(_nascimento_valido)
@@ -67,8 +75,10 @@ class CriancaEdicao(EntradaDaApi):
     nascimento: date | None = None
     responsavel: str | None = Field(default=None, min_length=1, max_length=TEXTO_CURTO)
     projeto_id: int | None = None
+    familia_id: int | None = None
     ativo: bool | None = None
     motivo: str | None = Field(default=None, max_length=1000)
+    confirmar_duplicidade: bool = False
 
     _t = field_validator("nome", "responsavel", "motivo")(_texto)
     _n = field_validator("nascimento")(_nascimento_valido)

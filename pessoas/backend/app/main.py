@@ -20,7 +20,11 @@ from app.routers import (
     auth,
     criancas,
     eventos,
+    familias,
     fichas,
+    fila,
+    frequencia,
+    matriculas,
     organizacao,
     projetos,
     solicitacoes,
@@ -100,6 +104,8 @@ def criar_app() -> FastAPI:
     for router in (
         auth.router, usuarios.router, projetos.router, organizacao.router,
         criancas.router, eventos.router, solicitacoes.router, fichas.router, atendimentos.router,
+        # Specs 003 a 006: familias e ficha da crianca, fila, matriculas, frequencia.
+        familias.router, fila.router, matriculas.router, frequencia.router,
     ):
         app.include_router(router, prefix="/api/v1")
 
