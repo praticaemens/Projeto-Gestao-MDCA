@@ -1,0 +1,35 @@
+ENTREGA 4 – ENTREGA FINAL
+Prática em Engenharia de Software
+
+GRUPO: [preencher]
+
+INTEGRANTES:
+1. [Nome completo]
+2. [Nome completo]
+3. [Nome completo]
+4. [Nome completo]
+5. [Nome completo – se houver]
+6. [Nome completo – se houver]
+7. [Nome completo – se houver]
+
+REPOSITÓRIO GITHUB (público):
+https://github.com/praticaemens/Projeto-Gestao-MDCA
+
+LOCALIZAÇÃO NO REPOSITÓRIO:
+- Módulo Financeiro: financeiro/
+- Módulo de Administração: pessoas/
+- Interface (as telas dos dois módulos): mdca-telas/
+- Tutorial de instalação (Windows e Linux): docs/INSTALACAO.md
+- Tutorial de teste: docs/TESTE.md
+
+VÍDEO NO YOUTUBE (público ou não listado):
+- Link: https://youtu.be/b35h0xRQP-U
+- Duração: [mm:ss] (máximo 20 minutos)
+- Ambiente mostrado no vídeo: [ ] Windows  [ ] Linux
+
+CONFIRMAÇÕES (marcar com X):
+[ ] O repositório GitHub está público e acessível.
+[ ] O vídeo está acessível pelo link informado.
+[ ] O tutorial de instalação cobre Windows e Linux.
+[ ] O vídeo tem no máximo 20 minutos.
+[ ] Revisamos o vídeo: o áudio está claro e a tela está legível.
