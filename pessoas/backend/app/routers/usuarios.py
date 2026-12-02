@@ -159,6 +159,40 @@ def listar_usuarios(
     )
 
 
+@router.get("/usuarios/{usuario_id}", response_model=UsuarioNaLista)
+def obter_usuario(
+    usuario_id: int,
+    quem_pede: UsuarioLogado,
+    db: Annotated[Session, Depends(get_db)],
+) -> UsuarioNaLista:
+    """Perfil de um funcionario (spec 009). `admin` e `coordenacao` abrem o de
+    qualquer pessoa; os demais papeis so o proprio. A checagem vem ANTES da
+    consulta: quem nao pode ver recebe o mesmo 403 exista ou nao o id, para a
+    rota nao servir de sonda de cadastro."""
+    if usuario_id != quem_pede.id and {"admin", "coordenacao"}.isdisjoint(quem_pede.papeis):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "codigo": "sem_permissao",
+                "mensagem": "Seu perfil nao tem acesso a esta operacao.",
+            },
+        )
+    alvo = db.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"codigo": "usuario_nao_encontrado", "mensagem": "Usuario nao encontrado."},
+        )
+    return UsuarioNaLista(
+        id=alvo.id,
+        nome=alvo.nome,
+        email=alvo.email,
+        ativo=alvo.ativo,
+        papeis=_com_papeis(db, [alvo.id]).get(alvo.id, []),
+        criado_em=alvo.criado_em,
+    )
+
+
 @router.patch(
     "/usuarios/{usuario_id}", response_model=UsuarioNaLista, dependencies=[PodeEscrever]
 )
