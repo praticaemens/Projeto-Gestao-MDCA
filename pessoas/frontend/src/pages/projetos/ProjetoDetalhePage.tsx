@@ -20,6 +20,7 @@ import { FichasDoDono } from "@/pages/fichas/FichasDoDono";
 import { CriancasDoProjeto } from "./CriancasDoProjeto";
 import { EquipeDoProjeto } from "./EquipeDoProjeto";
 import { EventosDoProjeto } from "./EventosDoProjeto";
+import { FinanceiroDoProjeto } from "./FinanceiroDoProjeto";
 import { FormularioDeProjeto } from "./FormularioDeProjeto";
 
 /**
@@ -152,6 +153,7 @@ export default function ProjetoDetalhePage() {
         podeGerir={podeGerir}
       />
       <EventosDoProjeto projetoId={projeto.id} podeGerir={podeGerir} />
+      <FinanceiroDoProjeto projetoId={projeto.id} />
       {/* Ficha de Evolução é conteúdo psicossocial (RN08): só quem atende a vê e a preenche. */}
       {usuario?.permissoes?.atender && (
         <section className="ds-secao" aria-label="Fichas de evolução do projeto">

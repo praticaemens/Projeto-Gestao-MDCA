@@ -44,6 +44,9 @@ export interface PermissoesFinanceiro {
   lancar: boolean;
   prestacaoContas: boolean;
   administrar: boolean;
+  /** Pedido de verba (financeiro/docs/PEDIDOS_DE_VERBA.md). */
+  pedirVerba?: boolean;
+  aprovarVerba?: boolean;
 }
 
 /**
@@ -58,6 +61,8 @@ export interface UsuarioFinanceiro {
   papeis: string[];
   papelFinanceiro: PapelFinanceiro | null;
   permissoes: PermissoesFinanceiro;
+  /** Projetos de que a pessoa é membro: onde ela pode pedir verba. */
+  projetosMembroIds?: number[];
 }
 
 export interface Comprovante {
@@ -208,4 +213,71 @@ export interface PrestacaoDeContas {
   totalEntradas: number;
   totalSaidas: number;
   resultado: number;
+}
+
+/**
+ * Pedido de verba (financeiro/docs/PEDIDOS_DE_VERBA.md): quem trabalha no
+ * projeto pede; tesouraria, diretoria ou admin aprova — e a aprovação vira
+ * lançamento de saída `A pagar` no financeiro.
+ */
+export type StatusPedidoVerba = "pendente" | "aprovado" | "rejeitado" | "cancelado";
+
+export interface PedidoVerba {
+  id: number;
+  projetoId: number;
+  projeto: string;
+  cicloId: number | null;
+  categoriaId: number;
+  categoria: string;
+  descricao: string;
+  justificativa: string;
+  valor: number;
+  necessarioAte: string | null;
+  fornecedor: string;
+  status: StatusPedidoVerba;
+  solicitanteId: number;
+  solicitante: string;
+  decididoPorId: number | null;
+  decididoPor: string | null;
+  decididoEm: string | null;
+  motivoDecisao: string | null;
+  lancamentoId: number | null;
+  /** Status do lançamento gerado (`A pagar`, `Pago`, `Vencido`...). */
+  situacaoPagamento: string | null;
+  valorAprovado: number | null;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface PaginaPedidosVerba {
+  itens: PedidoVerba[];
+  total: number;
+  pagina: number;
+  tamanho: number;
+  porStatus: Record<StatusPedidoVerba, number>;
+}
+
+export interface NovoPedidoVerba {
+  projetoId: number;
+  cicloId?: number;
+  categoriaId: number;
+  descricao: string;
+  justificativa?: string;
+  valor: number;
+  necessarioAte?: string;
+  fornecedor?: string;
+}
+
+export interface AprovacaoDeVerba {
+  contaFinanceiraId: number;
+  formaPagamento: string;
+  valor?: number;
+  vencimentoISO?: string;
+  observacoes?: string;
+  confirmarExcesso?: boolean;
+}
+
+export interface CategoriaDoPedido {
+  id: number;
+  nome: string;
 }

@@ -28,6 +28,9 @@ const ConfiguracoesPage = lazy(() => import("@/pages/configuracoes/Configuracoes
 const PainelFinanceiroPage = lazy(() => import("@/pages/financeiro/PainelFinanceiroPage"));
 const LancamentosPage = lazy(() => import("@/pages/financeiro/LancamentosPage"));
 const PrestacaoContasPage = lazy(() => import("@/pages/financeiro/PrestacaoContasPage"));
+// Pedido de verba: telas daqui, API e decisao do financeiro.
+const PedidosVerbaPage = lazy(() => import("@/pages/verba/PedidosVerbaPage"));
+const AprovacoesVerbaPage = lazy(() => import("@/pages/verba/AprovacoesVerbaPage"));
 
 /**
  * A tabela, separada do router, para `rotas.test.tsx` poder conferir que cada
@@ -58,6 +61,7 @@ export const CONFIG_DE_ROTAS = [
               { path: "/criancas/:id", element: <CriancaPerfilPage /> },
               { path: "/calendario", element: <CalendarioPage /> },
               { path: "/fichas", element: <FichasPage /> },
+              { path: "/verba", element: <PedidosVerbaPage /> },
             ],
           },
           {
@@ -87,6 +91,7 @@ export const CONFIG_DE_ROTAS = [
               { path: "/financeiro", element: <PainelFinanceiroPage /> },
               { path: "/financeiro/lancamentos", element: <LancamentosPage /> },
               { path: "/financeiro/prestacao-contas", element: <PrestacaoContasPage /> },
+              { path: "/financeiro/aprovacoes", element: <AprovacoesVerbaPage /> },
             ],
           },
         ],

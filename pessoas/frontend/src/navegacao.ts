@@ -60,6 +60,14 @@ export const NAVEGACAO: GrupoDeNavegacao[] = [
         papeis: ["admin", "coordenacao"],
       },
       {
+        // Elo com o financeiro: quem trabalha no projeto pede verba; a API e
+        // a decisao sao do financeiro (financeiro/docs/PEDIDOS_DE_VERBA.md).
+        rota: "/verba",
+        label: "Pedidos de verba",
+        icone: "hand-heart",
+        papeis: ["admin", "coordenacao", "educador", "psicologo"],
+      },
+      {
         rota: "/solicitacoes",
         label: "Pedidos de acesso",
         icone: "tray",
@@ -74,6 +82,12 @@ export const NAVEGACAO: GrupoDeNavegacao[] = [
       { rota: "/financeiro", label: "Painel financeiro", icone: "chart-line" },
       { rota: "/financeiro/lancamentos", label: "Lançamentos", icone: "receipt" },
       { rota: "/financeiro/prestacao-contas", label: "Prestação de contas", icone: "file-text" },
+      {
+        rota: "/financeiro/aprovacoes",
+        label: "Aprovações de verba",
+        icone: "check-circle",
+        papeis: ["admin", "tesouraria", "diretoria"],
+      },
     ],
   },
   {
@@ -109,6 +123,8 @@ export const TITULO_DA_ROTA: Record<string, string> = {
   "/financeiro": "Painel financeiro",
   "/financeiro/lancamentos": "Lançamentos",
   "/financeiro/prestacao-contas": "Prestação de contas",
+  "/financeiro/aprovacoes": "Aprovações de verba",
+  "/verba": "Pedidos de verba",
 };
 
 /** Rotas com parâmetro: a trilha mostra o pai e "Detalhe". */

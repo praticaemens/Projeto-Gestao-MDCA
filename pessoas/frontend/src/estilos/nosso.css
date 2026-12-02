@@ -655,3 +655,39 @@ a.ds-btn {
 .ds-page {
   margin-inline: auto;
 }
+
+/* Pedidos de verba (pages/verba). */
+.verba__status {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.verba__pendente {
+  flex-direction: column;
+  align-items: stretch;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.verba__pendente:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.verba__decisao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+/* Conta, pagamento e valor lado a lado, não um por linha. */
+.verba__decisao > .ds-select,
+.verba__decisao > .ds-input {
+  width: auto;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+.verba__abas {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}

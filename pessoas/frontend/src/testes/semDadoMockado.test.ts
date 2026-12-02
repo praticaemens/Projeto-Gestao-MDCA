@@ -26,7 +26,9 @@ function arquivosDeCodigo(pasta: string): string[] {
     if (statSync(caminho).isDirectory()) {
       saida.push(...arquivosDeCodigo(caminho));
     } else if (/\.(ts|tsx)$/.test(nome)) {
-      saida.push(caminho);
+      // Barra normal sempre: no Windows o `join` usa `\`, e as comparações
+      // abaixo (`api/cliente.ts`, `/testes/`) nunca casariam.
+      saida.push(caminho.replaceAll("\\", "/"));
     }
   }
   return saida;

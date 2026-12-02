@@ -11,6 +11,7 @@ import {
 } from "@/components/ui";
 import { useEixos, useProjetos, useTodosOsCiclos } from "@/api/projetos";
 import { useUsuarios } from "@/api/usuarios";
+import { usePedidosVerba } from "@/api/pedidosVerba";
 import { useSessao } from "@/auth/useSessao";
 import type { Ciclo } from "@/types/projeto";
 import { ProjetoCard } from "./ProjetoCard";
@@ -36,6 +37,10 @@ export default function PainelPage() {
   const eixos = useEixos();
   const podeVerPessoas = temPapel("admin", "coordenacao");
   const usuarios = useUsuarios({ pagina: 1, tamanho: 100 }, podeVerPessoas);
+  // Elo com o financeiro: quem pede ve os pedidos dos seus projetos; quem
+  // aprova, a fila inteira. Perfil sem pedido de verba nao consulta.
+  const usaVerba = temPapel("admin", "coordenacao", "educador", "psicologo", "tesouraria", "diretoria");
+  const verba = usePedidosVerba({ tamanho: 1 }, usaVerba);
 
   const [situacao, setSituacao] = useState<Situacao>("ativos");
   const [busca, setBusca] = useState("");
@@ -78,6 +83,9 @@ export default function PainelPage() {
             label="Pessoas com acesso"
             value={usuarios.data?.itens.filter((u) => u.ativo).length ?? "—"}
           />
+        )}
+        {verba.isSuccess && (
+          <IndicatorCard label="Pedidos de verba aguardando" value={verba.data.porStatus.pendente} />
         )}
       </div>
 
