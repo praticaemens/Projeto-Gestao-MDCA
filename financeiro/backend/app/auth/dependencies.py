@@ -60,17 +60,16 @@ def obter_usuario_atual(
 
     papeis = sorted({linha.codigo for linha in linhas if linha.codigo})
     projetos_ids = []
-    if "coordenacao" in papeis:
-        projetos_ids = sorted(
-            set(
-                db.scalars(
-                    select(projeto_membro.c.projeto_id).where(
-                        projeto_membro.c.usuario_id == usuario_id,
-                        projeto_membro.c.papel == "coordenador",
-                    )
-                ).all()
+    projetos_membro_ids = []
+    if {"coordenacao", "educador", "psicologo"} & set(papeis):
+        vinculos = db.execute(
+            select(projeto_membro.c.projeto_id, projeto_membro.c.papel).where(
+                projeto_membro.c.usuario_id == usuario_id
             )
-        )
+        ).all()
+        projetos_membro_ids = sorted({v.projeto_id for v in vinculos})
+        if "coordenacao" in papeis:
+            projetos_ids = sorted({v.projeto_id for v in vinculos if v.papel == "coordenador"})
     return UsuarioAutenticado(
         id=linhas[0].id,
         nome=linhas[0].nome,
@@ -78,6 +77,7 @@ def obter_usuario_atual(
         papeis=papeis,
         papeis_financeiro=[p for p in papeis if p in set(PapelFinanceiro)],
         projetos_ids=projetos_ids,
+        projetos_membro_ids=projetos_membro_ids,
         permissoes=Permissoes(**permissoes.calcular(papeis)),
     )
 
@@ -89,6 +89,8 @@ _MENSAGENS = {
     "lancar": "Seu perfil nao pode registrar ou alterar lancamentos.",
     "prestacao_contas": "Seu perfil nao tem permissao para consultar a prestacao de contas.",
     "administrar": "So a administracao do portal pode fazer isso.",
+    "pedir_verba": "Seu perfil nao pode pedir verba.",
+    "aprovar_verba": "So o perfil financeiro (tesouraria, diretoria) aprova pedidos de verba.",
 }
 
 
@@ -110,3 +112,16 @@ PodeVer = Annotated[UsuarioAutenticado, Depends(exige("ver"))]
 PodeLancar = Annotated[UsuarioAutenticado, Depends(exige("lancar"))]
 PodePrestacao = Annotated[UsuarioAutenticado, Depends(exige("prestacao_contas"))]
 PodeAdministrar = Annotated[UsuarioAutenticado, Depends(exige("administrar"))]
+PodePedirVerba = Annotated[UsuarioAutenticado, Depends(exige("pedir_verba"))]
+PodeAprovarVerba = Annotated[UsuarioAutenticado, Depends(exige("aprovar_verba"))]
+
+
+def _pedir_ou_aprovar(atual: UsuarioLogado) -> UsuarioAutenticado:
+    """Lista e detalhe dos pedidos: quem pede ve os dos seus projetos; quem
+    aprova ve todos. O recorte e do servico (`pedidos_verba.consulta_visivel`)."""
+    if not (atual.permissoes.pedir_verba or atual.permissoes.aprovar_verba):
+        raise erro(status.HTTP_403_FORBIDDEN, "sem_permissao", "Seu perfil nao tem acesso a pedidos de verba.")
+    return atual
+
+
+PodeVerPedidos = Annotated[UsuarioAutenticado, Depends(_pedir_ou_aprovar)]

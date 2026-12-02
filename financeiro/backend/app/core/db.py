@@ -31,7 +31,7 @@ metadata = MetaData(naming_convention=NAMING_CONVENTION)
 # daqui. Tabela nova do financeiro entra aqui no mesmo PR que a cria.
 TABELAS_DO_MODULO = frozenset({
     "categoria", "conta_financeira", "lancamento", "comprovante", "orcamento", "item",
-    "mapeamento_categoria_publica", "snapshot_transparencia",
+    "mapeamento_categoria_publica", "snapshot_transparencia", "pedido_verba",
 })
 
 

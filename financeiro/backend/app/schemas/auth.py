@@ -9,6 +9,8 @@ class Permissoes(ModeloDaApi):
     lancar: bool
     prestacao_contas: bool
     administrar: bool
+    pedir_verba: bool
+    aprovar_verba: bool
 
 
 class UsuarioAutenticado(ModeloDaApi):
@@ -23,4 +25,8 @@ class UsuarioAutenticado(ModeloDaApi):
     # requisição. O cliente pode usar a lista para montar seletores; o servidor
     # sempre revalida o escopo antes de consultar ou gravar.
     projetos_ids: list[int] = []
+    # Projetos de que a pessoa e membro, em qualquer papel (`projeto_membro`):
+    # o escopo de quem pede verba. Mesma regra de `projetos_ids`: resolvido a
+    # cada requisicao, revalidado no servidor.
+    projetos_membro_ids: list[int] = []
     permissoes: Permissoes

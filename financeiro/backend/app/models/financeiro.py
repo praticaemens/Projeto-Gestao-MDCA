@@ -43,6 +43,7 @@ from app.models.dominio import (
     TIPOS_CATEGORIA,
     FonteRecurso,
     FormaPagamento,
+    StatusPedidoVerba,
     TipoLancamento,
 )
 
@@ -335,3 +336,61 @@ class Comprovante(Base):
     conteudo: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     enviado_por: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False)
     enviado_em: Mapped[datetime] = _carimbo()
+
+
+# Cada status carrega exatamente o que lhe cabe: o banco recusa "aprovado sem
+# lancamento" ou "rejeitado sem motivo", qualquer que seja o caminho de escrita.
+# O `IS NOT NULL` explicito no motivo nao e redundante: `length(btrim(NULL)) > 0`
+# da NULL, e CHECK que da NULL passa.
+SITUACAO_DO_PEDIDO = (
+    "(status = 'pendente' AND decidido_por IS NULL AND decidido_em IS NULL "
+    "AND motivo_decisao IS NULL AND lancamento_id IS NULL) "
+    "OR (status = 'aprovado' AND decidido_por IS NOT NULL AND decidido_em IS NOT NULL "
+    "AND lancamento_id IS NOT NULL) "
+    "OR (status = 'rejeitado' AND decidido_por IS NOT NULL AND decidido_em IS NOT NULL "
+    "AND lancamento_id IS NULL AND motivo_decisao IS NOT NULL AND length(btrim(motivo_decisao)) > 0) "
+    "OR (status = 'cancelado' AND decidido_por IS NOT NULL AND decidido_em IS NOT NULL "
+    "AND lancamento_id IS NULL)"
+)
+
+
+class PedidoVerba(Base):
+    """Pedido de dinheiro feito por quem trabalha no projeto (coordenacao,
+    educador, psicologo), decidido pelo perfil financeiro (tesouraria,
+    diretoria, admin). Aprovar cria o lancamento de saida `A pagar` na mesma
+    transacao, com `aprovado_por`; daí em diante o pagamento e o do lancamento.
+
+    Nunca e apagado (a role nem tem DELETE): rejeitado e cancelado ficam com
+    quem decidiu e quando. Spec em docs/PEDIDOS_DE_VERBA.md.
+    """
+
+    __tablename__ = "pedido_verba"
+    __table_args__ = (
+        CheckConstraint(f"status IN ({_em(StatusPedidoVerba)})", name="status"),
+        CheckConstraint("valor > 0", name="valor_positivo"),
+        CheckConstraint("length(btrim(descricao)) > 0", name="descricao"),
+        CheckConstraint(SITUACAO_DO_PEDIDO, name="situacao"),
+        UniqueConstraint("lancamento_id", name="uq_pedido_verba_lancamento_id"),
+        Index("ix_pedido_verba_status_criado_em", "status", "criado_em"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    projeto_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("projeto.id"), nullable=False, index=True)
+    ciclo_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("ciclo.id"), nullable=True)
+    categoria_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("categoria.id"), nullable=False)
+    descricao: Mapped[str] = mapped_column(String(200), nullable=False)
+    justificativa: Mapped[str] = mapped_column(Text, server_default="", nullable=False)
+    valor: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    necessario_ate: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fornecedor: Mapped[str] = mapped_column(String(200), server_default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), server_default=text("'pendente'"), nullable=False)
+    solicitante_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=False, index=True)
+    decidido_por: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuario.id"), nullable=True)
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    motivo_decisao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lancamento_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("lancamento.id"), nullable=True)
+    criado_em: Mapped[datetime] = _carimbo()
+    atualizado_em: Mapped[datetime] = _carimbo()
+
+    categoria: Mapped[Categoria] = relationship(Categoria, lazy="joined")
+    lancamento: Mapped["Lancamento | None"] = relationship(Lancamento, lazy="joined")

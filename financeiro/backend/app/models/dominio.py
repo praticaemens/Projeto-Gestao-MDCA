@@ -127,3 +127,20 @@ CATEGORIAS_INICIAIS: dict[TipoLancamento, tuple[str, ...]] = {
 
 # Contas criadas para um projeto novo (a tela faz o mesmo ao criar projeto).
 CONTAS_PADRAO = ("Conta corrente", "Poupança", "Caixa")
+
+
+class StatusPedidoVerba(StrEnum):
+    """Pedido de verba (docs/PEDIDOS_DE_VERBA.md). Quem trabalha no projeto
+    pede; o perfil financeiro (tesouraria, diretoria, admin) decide.
+
+    - pendente: aguardando decisao;
+    - aprovado: virou lancamento de saida `A pagar` (o pagamento segue o
+      status do lancamento: `Pago`, `Vencido`...);
+    - rejeitado: com motivo, obrigatorio;
+    - cancelado: retirado por quem pediu antes da decisao.
+    """
+
+    PENDENTE = "pendente"
+    APROVADO = "aprovado"
+    REJEITADO = "rejeitado"
+    CANCELADO = "cancelado"
