@@ -211,6 +211,7 @@ export default function App() {
   const [perfilAberto, setPerfilAberto] = useState(null); // { tipo: "crianca" | "pessoa", id }
   // Fotos e chamadas: só neste navegador (o backend ainda não guarda arquivos nem chamadas).
   const [fotos, setFotos] = useState(fotosIniciais);
+  const [contatos, setContatos] = useState({});
   const [chamadas, setChamadas] = useState(chamadasIniciais);
   // Quem pediu para o aniversário aparecer no calendário geral. Começa vazio: ninguém aparece sem pedir.
   const [aniversariosNoCalendario, setAniversariosNoCalendario] = useState(() => { const l = lerLocal(ANIVERSARIO_KEY, []); return Array.isArray(l) ? l : []; });
@@ -456,7 +457,7 @@ export default function App() {
     for (const url of Object.values(urlsDeFoto.current)) URL.revokeObjectURL(url);
     urlsDeFoto.current = {};
     fotosTentadas.current = new Set();
-    setFotosRemotas({}); setAlvosComFoto(new Set());
+    setFotosRemotas({}); setAlvosComFoto(new Set()); setContatos({});
     setContas([]); setProjetos([]); setProjetosFinanceiros([]); setEixos([]); setContasFinanceiras([]); setLancamentos([]);
     setAtendimentos([]); setCriancas([]); setEventos([]); setSolicitacoes([]); setFichasPreenchidas([]);
     setCategorias(CATEGORIAS_VAZIAS); setCategoriasDetalhe([]); setPrestacao({ estado: "ok", relatorio: null });
@@ -653,13 +654,41 @@ export default function App() {
   }
 
   /* ---- crianças ---- */
-  function salvarCrianca(c) {
-    executar(() => apiPessoas.salvarCrianca(c), (salva) => {
+  function salvarCrianca({ telefone, contato, ...c }) {
+    executar(async () => {
+      const salva = await apiPessoas.salvarCrianca(c);
+      // O telefone é do responsável da família, não da criança: outra rota.
+      // Se ela falhar, a criança já foi salva — o aviso diz isso.
+      if (telefone !== undefined) {
+        try { await apiPessoas.salvarTelefoneDoResponsavel(salva, contato || {}, telefone); }
+        catch (erro) { if (cancelada(erro)) throw erro; return { salva, falhaTelefone: mensagemDeErro(erro) }; }
+        setContatos((m) => { const { [salva.id]: _antigo, ...resto } = m; return resto; });
+      }
+      return { salva };
+    }, ({ salva, falhaTelefone }) => {
       setCriancas((l) => (l.some((x) => x.id === salva.id) ? l.map((x) => (x.id === salva.id ? salva : x)) : [...l, salva]));
       setModal(null);
-      showToast(`${salva.nome} salva.`);
+      showToast(falhaTelefone ? `${salva.nome} salva, mas o telefone não: ${falhaTelefone}` : `${salva.nome} salva.`);
     });
   }
+
+  /* Contato e projetos da criança (matrícula), pedidos quando a ficha ou a
+     edição abrem. Fica em cache por criança e é descartado ao trocar o
+     telefone; sai junto com a sessão. */
+  const carregarContato = useCallback((id) => {
+    const sessao = sessaoRef.current;
+    return apiPessoas.detalheDaCrianca(id).then((d) => {
+      if (sessao !== sessaoRef.current) return null;
+      setContatos((m) => ({ ...m, [id]: d }));
+      return d;
+    });
+  }, []);
+  const abrirPerfilDeCrianca = perfilAberto?.tipo === "crianca" ? perfilAberto.id : null;
+  const contatoJaPedido = abrirPerfilDeCrianca != null && contatos[abrirPerfilDeCrianca] !== undefined;
+  useEffect(() => {
+    if (abrirPerfilDeCrianca == null || contatoJaPedido) return;
+    carregarContato(abrirPerfilDeCrianca).catch(() => {});
+  }, [abrirPerfilDeCrianca, contatoJaPedido, carregarContato]);
 
   /* ---- adicionar ao projeto ---- */
   function adicionarCriancasAoProjeto(projeto, ids) {
@@ -1213,14 +1242,18 @@ export default function App() {
               const { tipo, id } = perfilAberto;
               const alvoDe = (f) => FICHAS.find((m) => m.key === f.modelo)?.alvo;
               const doDono = fichasPreenchidas.filter((f) => f.modelo !== "evolucao" && alvoDe(f) === tipo && (f.alvos || []).includes(id));
+              const contato = tipo === "crianca" ? contatos[id] : undefined;
+              // Criança está em vários projetos: valem as matrículas ativas e,
+              // enquanto não chegam, o vínculo antigo (`projetoId`).
+              const idsDeProjeto = new Set([...(contato?.projetosIds || []), ...(donoDoPerfil.projetoId != null ? [donoDoPerfil.projetoId] : [])]);
               const projetosDoDono = tipo === "crianca"
-                ? projetos.filter((p) => p.id === donoDoPerfil.projetoId)
+                ? projetos.filter((p) => idsDeProjeto.has(p.id))
                 : projetos.filter((p) => (donoDoPerfil.projetos || []).includes(p.id));
               const podeTrocarFoto = tipo === "crianca" ? gestao : perm.administrar || id === usuario.id;
               const podeEditar = tipo === "crianca" ? gestao : perm.administrar;
               return (
                 <PerfilScreen
-                  tipo={tipo} dono={donoDoPerfil} projetosDoDono={projetosDoDono} fichas={doDono}
+                  tipo={tipo} dono={contato ? { ...donoDoPerfil, telefoneResponsavel: contato.telefone } : donoDoPerfil} projetosDoDono={projetosDoDono} fichas={doDono}
                   fotos={fotosDaPessoa(fotos.galeria, tipo, id)} foto={fotoDe(tipo, id)}
                   podeTrocarFoto={podeTrocarFoto} onTrocarFoto={(arq) => trocarFotoDoPerfil(tipo, id, arq)} onRemoverFoto={() => removerFotoDoPerfil(tipo, id)}
                   onEditar={podeEditar ? () => setModal({ tipo: tipo === "crianca" ? "crianca" : "pessoa", payload: donoDoPerfil }) : undefined}
@@ -1284,7 +1317,7 @@ export default function App() {
           <NovaPessoaModal projetos={projetosComCapa} pessoa={modal.payload} papeis={fichaPessoa(modal.payload).papeis} rotuloPapel={ROTULO_PAPEL} onCancel={() => setModal(null)} onSave={salvarPessoa} />
         )}
         {modal?.tipo === "crianca" && (
-          <NovaCriancaModal projetos={projetosComCapa} crianca={modal.payload} projetoInicial={modal.projetoInicial} onCancel={() => setModal(null)} onSave={salvarCrianca} />
+          <NovaCriancaModal carregarContato={carregarContato} crianca={modal.payload} projetoInicial={modal.projetoInicial} onCancel={() => setModal(null)} onSave={salvarCrianca} />
         )}
         {modal?.tipo === "addCriancaProjeto" && (
           <AdicionarAoProjetoModal
